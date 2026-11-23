@@ -48,7 +48,7 @@ import { OffseasonMarketDialog } from "@/components/lol/offseason-market";
 import { TeamProfileDrawer } from "@/components/lol/team-profile-drawer";
 import { CountryFlag } from "@/components/lol/country-flag";
 import { PlayerAvatar } from "@/components/lol/player-avatar";
-import type { GroupsConfig, Phase } from "@/lib/lol/types";
+import type { GroupsConfig, Phase, Team } from "@/lib/lol/types";
 import {
   automaticPlayInAdvanceCount,
   getQualifiers,

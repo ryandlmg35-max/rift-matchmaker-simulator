@@ -1123,7 +1123,12 @@ function replenishSellerTeam(params: {
   }
 
   // 3. Garantia absoluta: sobe um rookie da base da própria região
-  const rookie = generateAcademyRookie(soldPlayer.role, sellerRegion, seller.name);
+  const rookie = generateAcademyRookie({
+    role: soldPlayer.role,
+    region: sellerRegion,
+    seedKey: `${seller.id}:${soldPlayer.id}:${Date.now()}`,
+    usedIgns,
+  });
   usedIgns.add(rookie.ign.trim().toLowerCase());
   return {
     updatedSeller: {

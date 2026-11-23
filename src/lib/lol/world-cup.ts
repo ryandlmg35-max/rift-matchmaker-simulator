@@ -1,6 +1,6 @@
 import type { CareerLedger, Championship, Player, PlayerRole, Team } from "./types";
 import { uid } from "./generate";
-import { ensureRoster, getResolvedAttrs, hashStr } from "./players";
+import { attrsFromIdentity, ensureRoster, getResolvedAttrs, hashStr } from "./players";
 import { REAL_ROSTERS } from "./real-rosters";
 import { GLOBAL_FREE_AGENT_POOL } from "./transfers";
 
@@ -406,6 +406,7 @@ export function buildWorldCupNationalTeams(
           role: rp.role,
           country,
           sub: rp.sub,
+          attrs: attrsFromIdentity(rp.ign, rp.role, country),
         };
         const overall = computePlayerOverall(playerObj);
         const list = candidatesByCountry.get(country) ?? [];

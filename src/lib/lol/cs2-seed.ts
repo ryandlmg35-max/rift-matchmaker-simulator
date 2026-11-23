@@ -1048,8 +1048,8 @@ function buildCs2Phases(tpl: Cs2TournamentTemplate, teamIds: string[]): Phase[] 
     const perGroup = Math.ceil(tpl.teamCount / numGroups);
     const groupsConfig = {
       kind: "groups" as const,
-      numGroups,
-      advancePerGroup: numGroups === 1 ? 4 : tpl.teamCount >= 12 ? 4 : 2,
+      groupCount: numGroups,
+      qualifiersPerGroup: numGroups === 1 ? 4 : tpl.teamCount >= 12 ? 4 : 2,
       bestOf: 3 as const,
       doubleRoundRobin: false,
     };

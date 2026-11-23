@@ -11,8 +11,10 @@ import {
 import type {
   CareerLedger,
   CareerTeam,
+  CareerTitle,
   Championship,
   ChampionHistoryEntry,
+  GameId,
   GroupsConfig,
   InternationalLevel,
   IntlEditionRecord,
@@ -21,6 +23,7 @@ import type {
   MomentumEvent,
   MomentumState,
   Phase,
+  Player,
   PlayoffsConfig,
   SerieB,
   SwissConfig,
@@ -980,7 +983,7 @@ function sanitizePlayInPhase(phase: Phase): Phase {
   const properAdvance = automaticPlayInAdvanceCount(entrants.length);
   // Se o advanceCount for >= total de participantes, ninguém seria eliminado!
   const invalidAdvance = !phase.advanceCount || phase.advanceCount >= entrants.length;
-  const advanceCount = invalidAdvance ? properAdvance : phase.advanceCount;
+  const advanceCount = invalidAdvance ? properAdvance : (phase.advanceCount ?? 0);
 
   let config = phase.config;
   const groups = phase.groups;
@@ -1695,7 +1698,6 @@ function sanitizeLegacyClonedRosters(list: Championship[]): Championship[] {
               ign: fa.ign,
               country: fa.country,
               attrs: { ...fa.attrs },
-              pot: fa.pot,
               age: fa.age,
             };
           }
@@ -1746,7 +1748,7 @@ function sanitizeLegacyClonedRosters(list: Championship[]): Championship[] {
       }));
 
     const nextTransferHistory = c.transferHistory?.filter((item) => {
-      const k = item.playerName.trim().toLowerCase();
+      const k = item.playerIgn.trim().toLowerCase();
       if (LEGACY_FICTIONAL_FREE_AGENTS.has(k)) return false;
       if (k === "aegis" && item.role === "support") return false;
       return true;
