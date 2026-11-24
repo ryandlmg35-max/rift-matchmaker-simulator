@@ -1037,7 +1037,7 @@ function replenishSellerTeam(params: {
 }): { updatedSeller: Team; replacementNews?: TransferNews } {
   const { seller, soldPlayer, sellerRegion, isSerieB, pool, usedIgns, career, game } = params;
   const remainingRoster = (ensureRoster(seller) ?? []).filter((p) => p.id !== soldPlayer.id);
-  const currentStarters = pickStarters(remainingRoster);
+  const currentStarters = pickStarters(remainingRoster.filter((p) => !p.sub));
   const needsStarterForRole = !currentStarters.some((p) => p.role === soldPlayer.role);
 
   if (!needsStarterForRole && currentStarters.length >= 5) {
@@ -1126,7 +1126,7 @@ function replenishSellerTeam(params: {
   const rookie = generateAcademyRookie({
     role: soldPlayer.role,
     region: sellerRegion,
-    seedKey: `${seller.id}:${soldPlayer.id}:${Date.now()}`,
+    seedKey: `${seller.id}:${soldPlayer.id}`,
     usedIgns,
   });
   usedIgns.add(rookie.ign.trim().toLowerCase());
@@ -1333,7 +1333,8 @@ function moveSingleTeam(params: {
       };
       const buyerRoster = roster.map((p) => (p.id === targetStarter.id ? bought : p));
       const sellerNeedsSub = !candidate.sub;
-      const swappedForSeller: Player = { ...targetStarter, sub: false };
+      const swappedForSeller: Player = { ...targetStarter, sub: false, contractSplits: playerOverall(targetStarter) >= 82 ? 3 : 2 };
+      if (sellerNeedsSub) lockedIgns?.add(targetStarter.ign.trim().toLowerCase());
       const updatedSellerRoster = sellerNeedsSub
         ? otherRoster.map((p) => (p.id === candidate.id ? swappedForSeller : p))
         : otherRoster.filter((p) => p.id !== candidate.id);
@@ -1585,7 +1586,7 @@ function moveSingleTeam(params: {
 
   for (let i = 0; i < pool.length; i++) {
     const fa = pool[i];
-    if (leagueIgns.has(fa.ign.trim().toLowerCase())) continue;
+    if (leagueIgns.has(fa.ign.trim().toLowerCase()) || lockedIgns?.has(fa.ign.trim().toLowerCase())) continue;
     const target = starterByRole.get(fa.role);
     if (!target) continue;
 

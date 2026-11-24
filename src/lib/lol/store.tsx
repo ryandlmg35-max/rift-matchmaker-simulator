@@ -11,7 +11,6 @@ import {
 import type {
   CareerLedger,
   CareerTeam,
-  CareerTitle,
   Championship,
   ChampionHistoryEntry,
   GameId,
@@ -88,9 +87,8 @@ import {
 } from "./players";
 import { classifyLoLIntlTournament, extractSeasonYear, playerGoatKey } from "./goats";
 import {
-  advanceChampionshipToNextSplit,
   advanceChampionshipWithGlobalMarket,
-  buildNextSplitChampionship,
+  buildNextSplitWithGlobalMarket,
   archiveCompletedChampions,
   buildPromotionBracket,
   promotionOutcome,
@@ -329,7 +327,7 @@ function upsertIntlPlayerRecord(
   return { ...ledger, intlPlayers: map };
 }
 
-function creditMatch(
+export function creditMatch(
   ledger: CareerLedger,
   c: Championship,
   match: Pick<Match, "id" | "teamAId" | "teamBId" | "bye" | "mvp">,
@@ -451,9 +449,9 @@ function creditMatch(
   table[normKey(loser.name)] = l;
   next[game] = table;
 
-  // ---------- Desempenho INTERNACIONAL das regiões (Copa do Mundo de Seleções tem prestígio separado) ----------
+  // ---------- Desempenho INTERNACIONAL das regiões ----------
   let result = next;
-  if (isInternationalChamp(c) && !isWorldCupChamp(c)) {
+  if (isInternationalChamp(c)) {
     const intlTable = { ...(result.international?.[game] ?? {}) };
     const creditIntl = (
       region: string | undefined,
@@ -641,9 +639,9 @@ function creditBonus(
     next[game] = table;
   }
 
-  // ---------- Desempenho INTERNACIONAL da região (Copa do Mundo de Seleções não altera vagas de clubes) ----------
+  // ---------- Desempenho INTERNACIONAL da região ----------
   let result = next;
-  if (isInternationalChamp(c) && !isWorldCupChamp(c)) {
+  if (isInternationalChamp(c)) {
     const region = normalizeRegion(team.region || entry.region || inferTeamRegion(team.name));
     if (region && region !== "OUTROS") {
       const intlTable = { ...(result.international?.[game] ?? {}) };
@@ -983,14 +981,14 @@ function sanitizePlayInPhase(phase: Phase): Phase {
   const properAdvance = automaticPlayInAdvanceCount(entrants.length);
   // Se o advanceCount for >= total de participantes, ninguém seria eliminado!
   const invalidAdvance = !phase.advanceCount || phase.advanceCount >= entrants.length;
-  const advanceCount = invalidAdvance ? properAdvance : (phase.advanceCount ?? 0);
+  const advanceCount = invalidAdvance ? properAdvance : phase.advanceCount;
 
   let config = phase.config;
   const groups = phase.groups;
 
   if (phase.kind === "groups" && groups && groups.length > 0) {
     const groupCfg = config as GroupsConfig;
-    const perGroup = Math.max(1, Math.round(advanceCount / groups.length));
+    const perGroup = Math.max(1, Math.round((advanceCount ?? 0) / groups.length));
     const allQualifyInGroup = groups.some(
       (g) => (groupCfg.qualifiersPerGroup ?? 0) >= g.teamIds.length,
     );
@@ -1245,11 +1243,14 @@ const Ctx = createContext<StoreCtx | null>(null);
  */
 function ensureTeamRosters(c: Championship): Championship {
   const fix = (t: Team): Team => {
+    if (t.manualRoster) return { ...t, game: c.game ?? "lol" };
+    if (c.game === "cs2") {
+      return { ...t, game: "cs2", roster: t.roster?.length ? t.roster : getCs2TeamRoster(t.name, t.tag) ?? ensureRoster(t) };
+    }
     if (t.roster && t.roster.length > 0 && !isGenericRoster(t.roster, t.name, t.tag)) {
       return t;
     }
-    const cs2Roster = c.game === "cs2" ? getCs2TeamRoster(t.name, t.tag) : undefined;
-    return { ...t, roster: cs2Roster ?? ensureRoster(t) };
+    return { ...t, roster: ensureRoster(t) };
   };
   return {
     ...c,
@@ -1510,7 +1511,7 @@ function syncTeamRostersAcrossChampionships(
  * Garante que nenhum jogador (mesmo IGN) apareça duplicado em dois times
  * diferentes dentro do mesmo campeonato (Série A + Série B).
  */
-function deduplicateChampionshipRosters(c: Championship): Championship {
+export function deduplicateChampionshipRosters(c: Championship): Championship {
   const allTeams = [...c.teams, ...(c.serieB?.teams ?? [])];
   if (allTeams.length < 2) return c;
 
@@ -1698,6 +1699,7 @@ function sanitizeLegacyClonedRosters(list: Championship[]): Championship[] {
               ign: fa.ign,
               country: fa.country,
               attrs: { ...fa.attrs },
+              pot: fa.pot,
               age: fa.age,
             };
           }
@@ -1748,7 +1750,7 @@ function sanitizeLegacyClonedRosters(list: Championship[]): Championship[] {
       }));
 
     const nextTransferHistory = c.transferHistory?.filter((item) => {
-      const k = item.playerIgn.trim().toLowerCase();
+      const k = (item.playerName ?? item.playerIgn).trim().toLowerCase();
       if (LEGACY_FICTIONAL_FREE_AGENTS.has(k)) return false;
       if (k === "aegis" && item.role === "support") return false;
       return true;
@@ -1838,7 +1840,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
   // Ranking de carreira: créditos PERMANENTES (nunca recalculados).
-  const [career, setCareer] = useState<CareerLedger>(() => loadCareer());
+  const [career, setCareer] = useState<CareerLedger>(() => emptyLedger());
   const championshipsRef = useRef<Championship[]>([]);
   const careerRef = useRef<CareerLedger>(career);
   /** Recuperação automática de cota: só tenta comprimir 1x por episódio. */
@@ -1917,8 +1919,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           titles: hasCs2Titles ? existingTitles : [...initCs2.titles, ...existingTitles],
         };
       };
+      // Remove títulos "da vida real" semeados antigamente: o histórico de
+      // campeões vem apenas do próprio save (career.titles).
       const stripRealLifeSeedTitles = (ledger: CareerLedger): CareerLedger => {
-        const isSeededRl = (t: CareerTitle) =>
+        const isSeededRl = (t: NonNullable<CareerLedger["titles"]>[number]) =>
           (t.game ?? "lol") === "lol" &&
           t.points === undefined &&
           /^20(1[1-9]|2[0-5])-.*T12:00:00\.000Z$/.test(t.at || "");
@@ -1930,7 +1934,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setCareer(stripRealLifeSeedTitles(seedCs2IfEmpty(seedCareer(next))));
         window.localStorage.setItem(CAREER_SEED_FLAG, "1");
       } else {
-        setCareer((prev) => stripRealLifeSeedTitles(seedCs2IfEmpty(backfillIntlHistory(prev, next))));
+        setCareer(stripRealLifeSeedTitles(seedCs2IfEmpty(backfillIntlHistory(loadCareer(), next))));
       }
     } catch {
       /* ignore */
@@ -2310,7 +2314,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
         const withExternal = applyExternalUpdatesToChampionships(nextList, pendingExternalUpdates);
         const targetChamp = withExternal.find((x) => x.id === championshipId);
-        let synced = targetChamp ? syncTeamRostersAcrossChampionships(nextList, targetChamp) : nextList;
+        let synced = targetChamp ? syncTeamRostersAcrossChampionships(withExternal, targetChamp) : withExternal;
         if (targetChamp && isWorldCupChamp(targetChamp) && winnerId) {
           const lastBracket = [...targetChamp.phases].reverse().find((p) => p.kind === "bracket");
           const decisive = lastBracket
@@ -2977,6 +2981,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             return {
               ...t,
               roster: nextRoster,
+              manualRoster: true,
               players: starterIgns.length > 0 ? starterIgns : nextRoster.map((p) => p.ign),
               synergy: Math.max(0, (t.synergy ?? 15) - 5),
             };
@@ -2986,6 +2991,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             return {
               ...t,
               roster: filtered,
+              manualRoster: true,
               players: filtered.filter((p) => !p.sub).map((p) => p.ign),
             };
           }
@@ -3485,7 +3491,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Arquive-o antes de recriar as fases, para que resetar/zerar o split
       // nunca apague título ou pontos do ranking global.
       const archived = archiveCompletedChampions(c);
-      const next = buildNextSplitChampionship(archived, careerRef.current, prev);
+      const { next, externalUpdates } = buildNextSplitWithGlobalMarket(archived, careerRef.current, prev);
       if (!next) return prev;
       newId = next.id;
       setCareer((prevCareer) =>
@@ -3495,7 +3501,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           `${next.id}:${next.season ?? Date.now()}`,
         ),
       );
-      return prev.map((item) => (item.id === championshipId ? archived : item)).concat(next);
+      return applyExternalUpdatesToChampionships(
+        prev.map((item) => (item.id === championshipId ? archived : item)).concat(next),
+        externalUpdates,
+      );
     });
     return newId;
   }, []);

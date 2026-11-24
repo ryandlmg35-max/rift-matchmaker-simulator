@@ -70,6 +70,7 @@ type CreateSearch = {
 type Division = 1 | 2;
 
 export const Route = createFileRoute("/create")({
+  head: () => ({ meta: [{"title": "Criar Campeonato — LOL Esports"}, {"name": "description", "content": "Crie campeonatos, configure fases e escolha equipes ou seleções para competir."}, {"property": "og:title", "content": "Criar Campeonato — LOL Esports"}, {"property": "og:description", "content": "Crie campeonatos, configure fases e escolha equipes ou seleções para competir."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: CreatePage,
   validateSearch: (s: Record<string, unknown>): CreateSearch => ({
     game: s.game === "cs2" ? "cs2" : "lol",

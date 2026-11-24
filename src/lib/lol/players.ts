@@ -498,6 +498,8 @@ export function deriveRoster(team: Team): Player[] | undefined {
  * senão deriva do banco oficial real. Nenhum time real fica com elenco genérico.
  */
 export function ensureRoster(team: Team): Player[] | undefined {
+  if (team.manualRoster) return team.roster ?? [];
+  if (team.game === "cs2" && team.roster?.length) return team.roster;
   if (team.roster && team.roster.length > 0 && !isGenericRoster(team.roster, team.name, team.tag)) {
     return team.roster;
   }
@@ -538,7 +540,7 @@ function samePlayerContent(a: Player, b: Player): boolean {
 const stripCache = new WeakMap<Team, Team>();
 
 export function stripDerivedRoster(team: Team): Team {
-  if (!team.roster || team.roster.length === 0) return team;
+  if (team.manualRoster || !team.roster || team.roster.length === 0) return team;
   const cached = stripCache.get(team);
   if (cached) return cached;
 

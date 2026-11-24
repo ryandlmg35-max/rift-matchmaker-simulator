@@ -1,13 +1,16 @@
+import { defineConfig } from "vitest/config";
+import react from "@vitejs/plugin-react";
 import path from "node:path";
 
-// scripts/tests/engine.test.ts roda no runner nativo do Node (npm test),
-// não no vitest — por isso fica fora do include.
-export default {
-  resolve: {
-    alias: { "@": path.resolve(__dirname, "src") },
-  },
+export default defineConfig({
+  plugins: [react()],
   test: {
-    include: ["src/test/**/*.test.{ts,tsx}"],
-    environment: "node",
+    environment: "jsdom",
+    globals: true,
+    setupFiles: ["./src/test/setup.ts"],
+    include: ["src/**/*.{test,spec}.{ts,tsx}"],
   },
-};
+  resolve: {
+    alias: { "@": path.resolve(__dirname, "./src") },
+  },
+});

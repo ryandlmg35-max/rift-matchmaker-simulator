@@ -8,7 +8,7 @@ import type {
   Team,
 } from "./types";
 import { buildPhaseMatches, uid } from "./generate";
-import { getOfficialLogo } from "./official-logos";
+import { getCs2OfficialLogo as getOfficialLogo } from "./cs2-logos";
 import { playerId } from "./players";
 
 interface Cs2SeedPlayerSpec {
@@ -728,6 +728,7 @@ export const CS2_ALL_TEAMS_DB: Cs2SeedTeamSpec[] = [...CS2_TEAMS_DB, ...CS2_TIER
 function specToTeam(spec: Cs2SeedTeamSpec): Team {
   return {
     id: uid(),
+    game: "cs2",
     name: spec.name,
     tag: spec.tag,
     region: spec.region,
@@ -961,7 +962,7 @@ function buildCs2Phases(tpl: Cs2TournamentTemplate, teamIds: string[]): Phase[] 
       kind: "swiss" as const,
       winsToAdvance: 3,
       lossesToEliminate: 3,
-      bestOf: 1 as const,
+      defaultBestOf: 1 as const,
       deciderBestOf: 3 as const,
     };
     const playoffsConfig = {
@@ -1014,7 +1015,7 @@ function buildCs2Phases(tpl: Cs2TournamentTemplate, teamIds: string[]): Phase[] 
       kind: "swiss" as const,
       winsToAdvance: 3,
       lossesToEliminate: 3,
-      bestOf: 1 as const,
+      defaultBestOf: 1 as const,
       deciderBestOf: 3 as const,
     };
     const playoffsConfig = {

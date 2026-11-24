@@ -1,10 +1,15 @@
 import { useState, useEffect, memo } from "react";
 import type { Team } from "@/lib/lol/types";
 import { getOfficialLogo } from "@/lib/lol/official-logos";
+import { getCs2OfficialLogo } from "@/lib/lol/cs2-logos";
 
-export const TeamLogo = memo(function TeamLogo({ team, size = 32 }: { team?: Team | null; size?: number }) {
+export const TeamLogo = memo(function TeamLogo({ team, size = 32 }: { team?: Team | null; size?: number; className?: string }) {
   const [hasError, setHasError] = useState(false);
-  const logoUrl = team ? team.logo || getOfficialLogo(team.name, team.tag) : undefined;
+  const logoUrl = team
+    ? team.game === "cs2"
+      ? getCs2OfficialLogo(team.name, team.tag) || team.logo
+      : team.logo || getOfficialLogo(team.name, team.tag)
+    : undefined;
 
   // Hooks must run in the same order on every render. This effect used to sit
   // after the `!team` early return, so a slot going from TBD to a filled team

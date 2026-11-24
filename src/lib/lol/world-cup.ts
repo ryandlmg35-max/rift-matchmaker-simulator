@@ -1,6 +1,6 @@
 import type { CareerLedger, Championship, Player, PlayerRole, Team } from "./types";
 import { uid } from "./generate";
-import { attrsFromIdentity, ensureRoster, getResolvedAttrs, hashStr } from "./players";
+import { ensureRoster, attrsFromIdentity, getResolvedAttrs, hashStr } from "./players";
 import { REAL_ROSTERS } from "./real-rosters";
 import { GLOBAL_FREE_AGENT_POOL } from "./transfers";
 

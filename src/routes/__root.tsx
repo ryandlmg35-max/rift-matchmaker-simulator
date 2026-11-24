@@ -13,6 +13,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { StoreProvider } from "../lib/lol/store";
 import { Toaster } from "../components/ui/sonner";
+import { AccountButton } from "../components/cloud/account-button";
 
 function NotFoundComponent() {
   return (
@@ -110,16 +111,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         content:
           "Simule campeonatos de League of Legends: CBLoL, LCS, LEC, LCK, LPL, MSI e Worlds. Edite times, marque resultados e defina o campeão.",
       },
-      {
-        property: "og:image",
-        content:
-          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/c5d60788-7011-46c3-8539-9c362199907e/id-preview-9680f4f6--cdc94875-36ce-4d0a-adc5-5a9c2f4af4bf.lovable.app-1783207028356.png",
-      },
-      {
-        name: "twitter:image",
-        content:
-          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/c5d60788-7011-46c3-8539-9c362199907e/id-preview-9680f4f6--cdc94875-36ce-4d0a-adc5-5a9c2f4af4bf.lovable.app-1783207028356.png",
-      },
+
     ],
     links: [
       {
@@ -163,7 +155,11 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <StoreProvider>
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-        <Outlet />
+        {/* pb-16 keeps page content clear of the fixed cloud-save pill at the bottom-left. */}
+        <div className="pb-16">
+          <Outlet />
+        </div>
+        <AccountButton />
       </StoreProvider>
     </QueryClientProvider>
   );

@@ -23,6 +23,9 @@ import { effectiveRating, ensureRoster, pickStarters, rosterAverageAttrs } from 
 import { useStore } from "@/lib/lol/store";
 import { seriesRanking } from "@/lib/lol/promotion";
 import { detectEliteEventType, getEliteArena } from "@/lib/lol/international";
+import worldsArena from "@/assets/worlds-arena.jpg.asset.json";
+import msiArena from "@/assets/msi-arena.jpg.asset.json";
+import { Button } from "@/components/ui/button";
 
 interface LiveFeedItem {
   id: string;
@@ -663,11 +666,11 @@ export function LiveFinalModal({
       );
     const ctx: MatchSimulationContext = {
       isIntl: !!isIntl,
-      isEliteEvent: !!detectEliteEventType(championship.name),
+      isEliteEvent: championship.game !== "cs2" && !!detectEliteEventType(championship.name),
       isPlayoff: true,
       isFinal: isGrandFinal,
       hostRegion: championship.hostRegion,
-      game: (championship.game ?? "lol") as "lol" | "cs2",
+      game: championship.game ?? "lol",
       rosterA: ensureRoster(teamA),
       rosterB: ensureRoster(teamB),
       teamA,
@@ -871,51 +874,19 @@ export function LiveFinalModal({
   const liveInGameB = snapshot.inGameB;
   const liveClockMins = snapshot.clockMins;
   const probAPct = Math.round(snapshot.liveProbA * 100);
-
-  const eliteEventType = detectEliteEventType(championship.name);
+  const eliteEventType = championship.game === "cs2" ? null : detectEliteEventType(championship.name);
   const eliteArena = eliteEventType ? getEliteArena(championship.hostCity, eliteEventType) : null;
 
   const modalContent = (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
-      <div
-        className={`relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden border-2 ${
-          eliteEventType === "worlds"
-            ? "border-sky-400/70 bg-[#040a18] shadow-[0_0_60px_rgba(56,189,248,0.28)]"
-            : eliteEventType === "msi"
-              ? "border-amber-400/80 bg-[#0b0804] shadow-[0_0_60px_rgba(234,179,8,0.28)]"
-              : "border-gold bg-[#0b0d13] shadow-[0_0_50px_rgba(200,170,110,0.25)]"
-        }`}
-      >
-        {eliteEventType ? (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 opacity-20 bg-cover bg-center"
-            style={{
-              backgroundImage: `url('/themes/${eliteEventType === "worlds" ? "worlds-arena.jpg" : "msi-arena.jpg"}')`,
-            }}
-          />
-        ) : null}
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/85 p-4 backdrop-blur-sm">
+      <div role="dialog" aria-modal="true" aria-label={`Transmissão ao vivo — ${championship.name}`} data-arena={eliteEventType ?? undefined}
+        className={`relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden border-2 border-gold bg-background text-foreground ${eliteEventType ? "elite-arena live-elite-arena" : ""}`}>
+        {eliteEventType ? <img aria-hidden="true" alt="" src={eliteEventType === "worlds" ? worldsArena.url : msiArena.url} className="pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover opacity-20" /> : null}
         {/* Top Broadcast Bar */}
-        <div
-          className={`relative z-10 flex items-center justify-between border-b px-5 py-3 ${
-            eliteEventType === "worlds"
-              ? "border-sky-400/35 bg-gradient-to-r from-sky-500/25 via-slate-950/90 to-amber-500/15"
-              : eliteEventType === "msi"
-                ? "border-amber-400/35 bg-gradient-to-r from-amber-500/25 via-stone-950/90 to-yellow-500/15"
-                : "border-gold/30 bg-gradient-to-r from-blood/25 via-gold/10 to-blood/25"
-          }`}
-        >
-          <div className="flex items-center gap-3">
+        <div className={`flex items-center justify-between gap-2 border-b border-gold/30 px-5 py-3 ${eliteEventType ? "elite-arena-heading" : "bg-gradient-to-r from-blood/25 via-gold/10 to-blood/25"}`}>
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
             {!seriesWinnerSide ? (
-              <span
-                className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-white ${
-                  eliteEventType === "worlds"
-                    ? "bg-sky-600"
-                    : eliteEventType === "msi"
-                      ? "bg-amber-600"
-                      : "bg-blood"
-                }`}
-              >
+              <span className="inline-flex items-center gap-1.5 rounded bg-primary px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-primary-foreground">
                 <Radio className="h-3 w-3 animate-pulse" /> AO VIVO
               </span>
             ) : (
@@ -924,22 +895,16 @@ export function LiveFinalModal({
               </span>
             )}
             <div>
-              <p
-                className={`font-display text-sm font-bold uppercase tracking-widest ${
-                  eliteEventType === "worlds" ? "text-sky-300" : "text-gold"
-                }`}
-              >
+              <p className="font-display text-sm font-bold uppercase tracking-widest text-gold">
                 {championship.name} {championship.season ? `· ${championship.season}` : ""}
               </p>
               <p className="text-[10px] uppercase tracking-widest text-muted-foreground">
                 {isGrandFinal ? "Grande Final" : match.roundName || "Partida Oficial"} • Melhor de {match.bestOf} (Vence quem fizer {needed})
-                {eliteArena
-                  ? ` • ${eliteArena.arena}${championship.hostCity ? ` (${championship.hostCity})` : ""}`
-                  : ""}
+                {eliteArena ? ` • ${eliteArena.arena}${championship.hostCity ? ` (${championship.hostCity})` : ""}` : ""}
               </p>
             </div>
           </div>
-          <button
+          <Button variant="ghost" size="icon"
             type="button"
             onClick={handleConfirmAndClose}
             className="rounded border border-border p-1.5 text-muted-foreground transition-colors hover:border-gold hover:text-bone"
@@ -952,12 +917,12 @@ export function LiveFinalModal({
             }
           >
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
 
         {/* Main Scoreboard */}
-        <div className="border-b border-border/60 bg-gradient-to-b from-[#131722] to-[#0b0d13] px-6 py-5">
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
+        <div className="border-b border-border/60 bg-card/70 px-3 py-5 sm:px-6">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1 sm:gap-4">
             {/* Team A */}
             <div className="flex flex-col items-center text-center">
               <div

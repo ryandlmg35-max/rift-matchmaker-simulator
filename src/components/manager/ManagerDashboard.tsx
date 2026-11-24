@@ -455,14 +455,14 @@ export function ManagerDashboard({
                 <div className="border-2 border-emerald-500/60 bg-emerald-950/20 p-5">
                   <div className="mb-3 flex items-center justify-between">
                     <h3 className="flex items-center gap-2 font-display text-lg uppercase tracking-wider text-emerald-300">
-                      <Handshake className="h-5 w-5" /> Propostas Oficialmente Recebidas ({state.incomingOffers.length})
+                      <Handshake className="h-5 w-5" /> Propostas Oficialmente Recebidas ({(state.incomingOffers ?? []).length})
                     </h3>
                     <span className="border border-emerald-500/50 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-emerald-300">
                       Ofertas de Compra na Mesa
                     </span>
                   </div>
                   <div className="space-y-3">
-                    {state.incomingOffers.map((offer) => (
+                    {(state.incomingOffers ?? []).map((offer) => (
                       <div
                         key={offer.id}
                         className="border border-emerald-500/40 bg-black/65 p-4 text-xs"
@@ -587,7 +587,7 @@ export function ManagerDashboard({
                       </div>
                       <div className="text-right">
                         <div className="font-mono text-sm font-bold text-emerald-400">
-                          +{formatMoneyK(state.activeSponsor.perRoundIncomeK)} / rodada
+                          +{formatMoneyK(state.activeSponsor.perRoundIncomeK ?? state.activeSponsor.perRoundBonusK)} / rodada
                         </div>
                         <div className="text-[11px] text-gold">
                           Bônus Meta: +{formatMoneyK(state.activeSponsor.rewardBonusK)}
@@ -620,7 +620,7 @@ export function ManagerDashboard({
                                     : "Ambicioso"}
                               </span>
                               <span className="font-mono text-[11px] font-bold text-emerald-400">
-                                +{formatMoneyK(sp.perRoundIncomeK)}/rod
+                                +{formatMoneyK(sp.perRoundIncomeK ?? sp.perRoundBonusK)}/rod
                               </span>
                             </div>
                             <h4 className="mt-2 font-display text-base uppercase text-bone">

@@ -83,7 +83,7 @@ export function initControlledClub(
     alerts: [
       {
         id: uid(),
-        kind: "sponsor",
+        kind: "sponsor" as const,
         title: `Contrato com ${sp.name}`,
         message: `Você assumiu o comando de ${team.name}. Patrocínio ativo: +$${sponsorPerSplit}k por split.`,
         createdAt: now,
@@ -273,7 +273,7 @@ export function applyControlledPlacementReward(
     alerts: [
       {
         id: uid(),
-        kind: "prize",
+        kind: "prize" as const,
         title: titleText,
         message: `O clube recebeu +$${amount}k pela campanha em ${champ.name}.`,
         createdAt: new Date().toISOString(),
@@ -306,7 +306,7 @@ export function applyControlledSplitSponsor(
     alerts: [
       {
         id: uid(),
-        kind: "sponsor",
+        kind: "sponsor" as const,
         title: `Patrocínio ${club.sponsorName}`,
         message: `Repasse de novo split recebido: +$${amount}k no caixa do clube.`,
         createdAt: new Date().toISOString(),

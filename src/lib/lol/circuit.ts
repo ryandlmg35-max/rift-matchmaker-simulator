@@ -788,7 +788,7 @@ export function pickInternationalTeams(
     }
 
     // 2. Depois puxa clubes da Série B das ligas ativas
-    for (const c of existingChamps) {
+    for (const c of allChampionships) {
       if ((c.game ?? "lol") !== "lol" || !c.serieB) continue;
       const reg = normalizeRegion(c.region ?? "");
       for (const t of c.serieB.teams) {
@@ -817,7 +817,7 @@ export function pickInternationalTeams(
   } else if (def.id === "worlds") {
     // 🏆 WORLDS: Vagas dinâmicas por região do Hall da Fama + bônus de +1 vaga ao campeão do MSI!
     const officialRanking = getOfficialRegionRanking(career, "lol");
-    const msiBonus = getMsiChampionBonusRegion(career, existingChamps, "lol");
+    const msiBonus = getMsiChampionBonusRegion(career, allChampionships, "lol");
     for (const reg of officialRegions) {
       const ranking = regionalRankings.get(reg);
       if (!ranking || ranking.length === 0) continue;

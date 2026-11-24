@@ -44,10 +44,13 @@ export interface Player {
   custom?: boolean;
   /** Nome civil (quando o scrape trouxe). */
   real?: string;
+  /** Potencial de evolução (teto de crescimento do jogador). */
+  pot?: number;
 }
 
 export interface Team {
   id: string;
+  game?: GameId;
   name: string;
   tag: string;
   region?: string;
@@ -60,6 +63,8 @@ export interface Team {
    * Preenchido pelo banco real (real-rosters.ts) ou editado à mão.
    */
   roster?: Player[];
+  /** Preserve manual edits, including intentionally empty rosters, during hydration. */
+  manualRoster?: boolean;
   /** Sinergia (0–50): splits jogados juntos com ESTE elenco. Zera ao remontar. */
   synergy?: number;
   /** Cultura/vestiário (0–100, neutro = 50). Sobe com títulos, cai com crises. */
@@ -75,6 +80,8 @@ export interface TransferNews {
   fromTeam?: string;
   toTeam: string;
   playerIgn: string;
+  /** Nome do jogador (alias de exibição usado em saves antigos). */
+  playerName?: string;
   role: PlayerRole;
   kind: "signing" | "release" | "trade" | "promotion" | "retirement";
   value?: number;
@@ -112,6 +119,8 @@ export interface Match {
   mvp?: MatchMvp;
   /** Confronto sem adversário possível (bye) — o time passa direto e o card fica oculto. */
   bye?: boolean;
+  /** Faixa de vitórias-derrotas no Suíço (ex.: "2-1"). */
+  swissBucket?: string;
   /**
    * Slot RESERVADO: vazio de propósito, esperando o classificado do play-in
    * internacional. Não é bye (só se resolve quando o classificado entra) e
@@ -215,6 +224,7 @@ export interface Phase {
   directTeamIds?: string[];
   /** Quantos times sobrevivem desta fase para a próxima (play-in entrega 4). */
   advanceCount?: number;
+  banner?: string;
 }
 
 export interface ChampionHistoryEntry {
@@ -287,6 +297,8 @@ export interface CareerTeam {
   titles: number;
   /** Rating ELO do time (0–100, começa em 50). É o "nível real" — persiste. */
   rating?: number;
+  matchesWon?: number;
+  matchesLost?: number;
 }
 
 /** Título de campeonato creditado na carreira (alimento do pódio). */
@@ -463,6 +475,8 @@ export interface Championship {
   formerTeams?: Team[];
   /** Momento da última alteração (ms) — ordena a página inicial. */
   updatedAt?: number;
+  circuitId?: string;
+  format?: string;
   /** Histórico de campeões de splits da Série A */
   history?: ChampionHistoryEntry[];
   /** Histórico e notícias das janelas de transferências */
@@ -475,3 +489,5 @@ export interface Championship {
    */
   scheduledMonth?: number;
 }
+
+export type DraftPhase = Phase;

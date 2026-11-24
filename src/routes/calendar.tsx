@@ -36,6 +36,7 @@ import { toast } from "sonner";
 type Search = { game?: GameId; year?: number };
 
 export const Route = createFileRoute("/calendar")({
+  head: () => ({ meta: [{"title": "Calendário da Temporada — LOL Esports"}, {"name": "description", "content": "Acompanhe o calendário anual de ligas e torneios internacionais do simulador."}, {"property": "og:title", "content": "Calendário da Temporada — LOL Esports"}, {"property": "og:description", "content": "Acompanhe o calendário anual de ligas e torneios internacionais do simulador."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: CalendarPage,
   validateSearch: (s: Record<string, unknown>): Search => ({
     game: s.game === "cs2" ? "cs2" : "lol",
@@ -293,15 +294,16 @@ function CalendarPage() {
   }, [visible]);
 
   // Eventos oficiais do circuito por mês
+  const annualCircuit = game === "lol" ? ANNUAL_CIRCUIT : [];
   const circuitByMonth = useMemo(() => {
     const grid: CircuitEventDef[][] = Array.from({ length: 12 }, () => []);
-    for (const event of ANNUAL_CIRCUIT) {
+    for (const event of annualCircuit) {
       if (event.month >= 1 && event.month <= 12) {
         grid[event.month - 1].push(event);
       }
     }
     return grid;
-  }, []);
+  }, [game]);
 
   // Verifica quais eventos do circuito já têm campeonato criado
   const isCircuitEventCreated = (def: CircuitEventDef): boolean => {
@@ -320,7 +322,7 @@ function CalendarPage() {
 
   // Gerar todos os torneios oficiais faltantes com 1 clique
   const handleGenerateAllMissingCircuit = () => {
-    const missing = ANNUAL_CIRCUIT.filter((event) => !isCircuitEventCreated(event));
+    const missing = annualCircuit.filter((event) => !isCircuitEventCreated(event));
     if (missing.length === 0) {
       toast.info("Todos os torneios internacionais da temporada já estão criados!");
       return;
@@ -340,7 +342,7 @@ function CalendarPage() {
     (c) => !c.scheduledMonth || c.scheduledMonth < 1 || c.scheduledMonth > 12,
   );
 
-  const missingCircuitEvents = ANNUAL_CIRCUIT.filter((e) => !isCircuitEventCreated(e));
+  const missingCircuitEvents = annualCircuit.filter((e) => !isCircuitEventCreated(e));
   const totalCreatedCount = visible.length;
 
   return (
@@ -386,13 +388,13 @@ function CalendarPage() {
         <div className="mb-8 flex flex-wrap items-center justify-between gap-6 border-b-2 border-gold/30 pb-6">
           <div>
             <div className="flex items-center gap-2 text-xs font-display uppercase tracking-widest text-gold mb-1 font-bold">
-              <span>Circuito Oficial de 3 Splits</span> · <span>Temporada {year}</span>
+              <span>{game === "cs2" ? "Circuito CS2 · VRS / HLTV" : "Circuito Oficial de 3 Splits"}</span> · <span>Temporada {year}</span>
             </div>
             <h1 className="font-display text-5xl uppercase tracking-tight text-bone drop-shadow">
               Calendário <span className="text-gold">Anual {year}</span>
             </h1>
             <p className="mt-2 text-sm text-muted-foreground max-w-2xl">
-              Estrutura de <strong>3 Splits regionais por ano</strong>. Cada torneio internacional acontece imediatamente após a sua respectiva etapa regional, recebendo os times classificados.
+              {game === "cs2" ? "Majors, grandes LANs internacionais e ligas regionais de Counter-Strike 2." : <>Estrutura de <strong>3 Splits regionais por ano</strong>. Cada torneio internacional acontece imediatamente após a sua respectiva etapa regional, recebendo os times classificados.</>}
             </p>
           </div>
 
@@ -559,7 +561,7 @@ function CalendarPage() {
                   filterMode === "c1" ? "bg-cyan-400 text-ink font-bold" : "text-muted-foreground hover:text-cyan-300"
                 }`}
               >
-                Split 1 + First Stand
+                {game === "cs2" ? "IEM Kraków + Circuit" : "Split 1 + First Stand"}
               </button>
               <button
                 onClick={() => setFilterMode("c2")}
@@ -567,7 +569,7 @@ function CalendarPage() {
                   filterMode === "c2" ? "bg-amber-400 text-ink font-bold" : "text-muted-foreground hover:text-amber-300"
                 }`}
               >
-                Split 2 + MSI
+                {game === "cs2" ? "Rio + Cologne Major" : "Split 2 + MSI"}
               </button>
               <button
                 onClick={() => setFilterMode("c3")}
@@ -575,7 +577,7 @@ function CalendarPage() {
                   filterMode === "c3" ? "bg-gold text-ink font-bold" : "text-muted-foreground hover:text-gold"
                 }`}
               >
-                Split 3 + Worlds
+                {game === "cs2" ? "EWC + Singapore Major" : "Split 3 + Worlds"}
               </button>
               <button
                 onClick={() => setFilterMode("intl")}
@@ -671,7 +673,7 @@ function CalendarPage() {
                 <div className="flex items-center gap-1.5">
                   <div className="h-3 w-3 bg-gray-500" />
                   <span className="font-display uppercase tracking-wider text-muted-foreground">
-                    Ligas Regionais (Split 1, Split 2, Split 3 · 1.0x)
+                    {game === "cs2" ? "Ligas Regionais & Qualifiers VRS · 1.0x" : "Ligas Regionais (Split 1, Split 2, Split 3 · 1.0x)"}
                   </span>
                 </div>
               </div>
@@ -691,7 +693,7 @@ function CalendarPage() {
               Roteiro dos 12 Meses do Ano
             </h2>
             <span className="text-xs font-display uppercase tracking-widest text-muted-foreground">
-              3 Splits Regionais + Torneios Internacionais Pós-Split
+              {game === "cs2" ? "Circuito VRS / HLTV + Majors Internacionais" : "3 Splits Regionais + Torneios Internacionais Pós-Split"}
             </span>
           </div>
 
@@ -700,7 +702,14 @@ function CalendarPage() {
               const monthNum = idx + 1;
               const userChamps = byMonth[idx];
               const circuitEvents = circuitByMonth[idx];
-              const theme = MONTH_THEMES[monthNum];
+              const lolTheme = MONTH_THEMES[monthNum];
+              const theme = game === "lol" ? lolTheme : {
+                ...lolTheme,
+                cycleBadge: `Ciclo ${lolTheme.cycleNumber} · CS2`,
+                title: "Circuito VRS / HLTV",
+                subtitle: "Majors, LANs e qualificatórias regionais de CS2",
+                isSplitStage: false,
+              };
 
               // Filtros
               if (filterMode === "active" && userChamps.length === 0) return null;
@@ -903,7 +912,7 @@ function CalendarPage() {
       </main>
 
       <footer className="mt-16 border-t border-border/60 py-8 text-center text-xs font-bold uppercase tracking-widest text-muted-foreground bg-ink">
-        Simulador de Campeonatos de Esports · Temporada Oficial de 3 Splits {year}
+        Simulador de Campeonatos de Esports · {game === "cs2" ? "Circuito CS2" : "Temporada Oficial de 3 Splits"} {year}
       </footer>
     </div>
   );

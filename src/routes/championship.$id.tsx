@@ -43,12 +43,13 @@ import { ChampionCelebrationModal } from "@/components/lol/champion-celebration-
 import { LiveFinalModal } from "@/components/lol/live-final-modal";
 import { PressConferenceModal } from "@/components/lol/press-conference-modal";
 import { EliteEventPanel } from "@/components/lol/elite-event-panel";
-import { detectEliteEventType } from "@/lib/lol/international";
+import worldsArena from "@/assets/worlds-arena.jpg.asset.json";
+import msiArena from "@/assets/msi-arena.jpg.asset.json";
 import { OffseasonMarketDialog } from "@/components/lol/offseason-market";
 import { TeamProfileDrawer } from "@/components/lol/team-profile-drawer";
 import { CountryFlag } from "@/components/lol/country-flag";
 import { PlayerAvatar } from "@/components/lol/player-avatar";
-import type { GroupsConfig, Phase, Team } from "@/lib/lol/types";
+import type { Championship, GroupsConfig, Phase, Team } from "@/lib/lol/types";
 import {
   automaticPlayInAdvanceCount,
   getQualifiers,
@@ -58,6 +59,7 @@ import {
 } from "@/lib/lol/generate";
 import {
   canonicalTournamentName,
+  detectEliteEventType,
   isPlayInPhase,
   phaseTeamIdsInOrder,
   planInternationalField,
@@ -67,6 +69,7 @@ import { buildLast5, simulateForMatch } from "@/lib/lol/momentum";
 import { computeChampionshipAwards } from "@/lib/lol/mvp";
 
 export const Route = createFileRoute("/championship/$id")({
+  head: () => ({ meta: [{"title": "Partidas e Classificação — LOL Esports"}, {"name": "description", "content": "Simule partidas, acompanhe a classificação e consulte os elencos do campeonato."}, {"property": "og:title", "content": "Partidas e Classificação — LOL Esports"}, {"property": "og:description", "content": "Simule partidas, acompanhe a classificação e consulte os elencos do campeonato."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: ChampionshipPage,
   notFoundComponent: () => (
     <div className="flex min-h-screen items-center justify-center text-muted-foreground">
@@ -77,9 +80,21 @@ export const Route = createFileRoute("/championship/$id")({
 
 function ChampionshipPage() {
   const { id } = Route.useParams();
+  const { getChampionship } = useStore();
+  const championship = getChampionship(id);
+  if (!championship) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-muted-foreground">
+        Carregando…
+      </div>
+    );
+  }
+  return <LoadedChampionshipPage championship={championship} />;
+}
+
+function LoadedChampionshipPage({ championship }: { championship: Championship }) {
   const navigate = useNavigate();
   const {
-    getChampionship,
     resetPhase,
     advanceToPhase,
     setMatchResult,
@@ -96,7 +111,6 @@ function ChampionshipPage() {
     createNextSplit,
     advanceInternationalEdition,
   } = useStore();
-  const championship = getChampionship(id);
   const isIntl = championship ? isInternationalChamp(championship) : false;
   const [activePhaseId, setActivePhaseId] = useState<string | null>(null);
   const [showTeamsTab, setShowTeamsTab] = useState(false);
@@ -403,14 +417,6 @@ function ChampionshipPage() {
     });
   }, [championship, divPhases, divTeams, career]);
 
-  if (!championship) {
-    return (
-      <div className="flex min-h-screen items-center justify-center text-muted-foreground">
-        Carregando…
-      </div>
-    );
-  }
-
   const hasSecondDivision = !!championship.hasSecondDivision;
 
   const poolPhases = divPhases;
@@ -567,33 +573,13 @@ function ChampionshipPage() {
   }, [poolPhases, currentPhase?.id, matchLookupTeams]);
 
   const divisionLabel = activeDivision === 1 ? "A" : "B";
-  const eliteEventType = detectEliteEventType(championship.name);
+  const eliteEventType = championship.game === "cs2" ? null : detectEliteEventType(championship.name);
 
   return (
-    <div className="relative min-h-screen">
+    <div className={`relative min-h-screen ${eliteEventType ? "elite-arena text-foreground" : ""}`} data-arena={eliteEventType ?? undefined}>
       {eliteEventType ? (
-        <div
-          aria-hidden
-          className="pointer-events-none fixed inset-0 -z-10"
-          style={{
-            backgroundColor: eliteEventType === "worlds" ? "#030816" : "#0a0804",
-          }}
-        >
-          <div
-            className="absolute inset-0 bg-cover bg-center bg-fixed opacity-45"
-            style={{
-              backgroundImage: `url('/themes/${eliteEventType === "worlds" ? "worlds-arena.jpg" : "msi-arena.jpg"}')`,
-            }}
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              backgroundImage:
-                eliteEventType === "worlds"
-                  ? "radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.24), transparent 52%), radial-gradient(circle at 85% 90%, rgba(200, 170, 110, 0.14), transparent 45%), linear-gradient(180deg, rgba(3, 8, 22, 0.45) 0%, rgba(3, 8, 22, 0.84) 60%, rgba(2, 6, 18, 0.96) 100%)"
-                  : "radial-gradient(circle at 50% 0%, rgba(234, 179, 8, 0.24), transparent 52%), radial-gradient(circle at 85% 90%, rgba(245, 158, 11, 0.12), transparent 45%), linear-gradient(180deg, rgba(10, 8, 4, 0.45) 0%, rgba(10, 8, 4, 0.85) 60%, rgba(8, 6, 3, 0.96) 100%)",
-            }}
-          />
+        <div aria-hidden="true" className="elite-arena-backdrop pointer-events-none fixed inset-0 -z-10">
+          <img src={eliteEventType === "worlds" ? worldsArena.url : msiArena.url} alt="" className="h-full w-full object-cover object-center opacity-45" />
         </div>
       ) : null}
       <ConfirmDialog {...confirmDialog} />
@@ -773,14 +759,9 @@ function ChampionshipPage() {
       ) : null}
 
       <section
-        className="border-b border-border/60"
-        style={{
-          background:
-            eliteEventType === "worlds"
-              ? "linear-gradient(180deg, rgba(56, 189, 248, 0.14) 0%, transparent 100%)"
-              : eliteEventType === "msi"
-                ? "linear-gradient(180deg, rgba(234, 179, 8, 0.15) 0%, transparent 100%)"
-                : `linear-gradient(180deg, ${championship.accentColor ?? "oklch(0.28 0.06 240)"}22 0%, transparent 100%)`,
+        className={`border-b border-border/60 ${eliteEventType ? "elite-arena-heading" : ""}`}
+        style={eliteEventType ? undefined : {
+          background: `linear-gradient(180deg, ${championship.accentColor ?? "oklch(0.28 0.06 240)"}22 0%, transparent 100%)`,
         }}
       >
         <div className="mx-auto max-w-6xl px-6 py-8">
@@ -793,10 +774,10 @@ function ChampionshipPage() {
               />
             ) : null}
             <div className="min-w-0">
-              <div className="flex items-baseline gap-3">
+              <div className="flex flex-wrap items-baseline gap-3">
                 <h1
-                  className="font-display text-4xl font-bold uppercase tracking-tight text-foreground"
-                  style={{ color: championship.accentColor }}
+                  className="font-display text-4xl font-bold uppercase tracking-normal text-foreground"
+                  style={eliteEventType ? undefined : { color: championship.accentColor }}
                 >
                   {championship.name}
                 </h1>
@@ -804,7 +785,7 @@ function ChampionshipPage() {
                   {championship.region} · {championship.season}
                 </span>
                 {championship.hostCity && (
-                  <span className="inline-flex items-center gap-1.5 rounded border border-border/60 bg-black/30 px-2 py-0.5 text-xs font-mono text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5 rounded border border-border/60 bg-background/30 px-2 py-0.5 text-xs font-mono text-muted-foreground">
                     {championship.hostCountry ? (
                       <CountryFlag code={championship.hostCountry} size="xs" />
                     ) : null}

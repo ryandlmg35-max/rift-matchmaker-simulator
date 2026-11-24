@@ -753,7 +753,7 @@ export function computeRegionSlots(
   }
 
   for (const raw of extraRegions) {
-    const key = normalizeRegion(raw);
+    const key = normalizeRegion(raw, game);
     if (key && !out.has(key)) {
       out.set(key, { region: key, intlPoints: 0, ratio: 0.5, worlds: 1, msi: 1 });
     }
@@ -779,7 +779,7 @@ export function regionProfile(
   eliteRegions: string[] = [],
   tournament: InternationalTournament = "worlds",
 ): RegionProfile {
-  const key = normalizeRegion(region) || "OUTROS";
+  const key = normalizeRegion(region, game) || "OUTROS";
   const ranking = getOfficialRegionRanking(career, game);
   const entry = ranking.find((e) => e.region === key);
   const rank = entry?.rank ?? 6;
@@ -1415,6 +1415,7 @@ export function getMsiChampionBonusRegion(
   championships?: Championship[],
   game: GameId = "lol",
 ): { region: string; teamName: string; season: string } | null {
+  if (game !== "lol") return null;
   const msiChamps = (championships ?? []).filter(
     (c) => (c.game ?? "lol") === game && detectEliteEventType(c.name) === "msi",
   );
@@ -1429,7 +1430,7 @@ export function getMsiChampionBonusRegion(
     if (grand?.winnerId) {
       const champTeam = [...msi.teams, ...(msi.formerTeams ?? [])].find((t) => t.id === grand.winnerId);
       if (champTeam) {
-        const reg = normalizeRegion(champTeam.region || inferTeamRegion(champTeam.name));
+        const reg = normalizeRegion(champTeam.region || inferTeamRegion(champTeam.name), game);
         if (reg && reg !== "OUTROS") {
           return { region: reg, teamName: champTeam.name, season: msi.season || "" };
         }
@@ -1448,6 +1449,7 @@ export function getMsiChampionBonusRegion(
         msi.teams.find((t) => t.name.toLowerCase() === lastEntry.teamName.toLowerCase())?.region ||
           msi.formerTeams?.find((t) => t.name.toLowerCase() === lastEntry.teamName.toLowerCase())?.region ||
           inferTeamRegion(lastEntry.teamName),
+        game,
       );
       if (reg && reg !== "OUTROS") {
         return { region: reg, teamName: lastEntry.teamName, season: lastEntry.splitLabel || msi.season || "" };
@@ -1461,7 +1463,7 @@ export function getMsiChampionBonusRegion(
   );
   const latest = msiTitles[msiTitles.length - 1];
   if (latest) {
-    const reg = normalizeRegion(inferTeamRegion(latest.teamName));
+    const reg = normalizeRegion(inferTeamRegion(latest.teamName), game);
     if (reg && reg !== "OUTROS") {
       return { region: reg, teamName: latest.teamName, season: latest.label || "" };
     }
@@ -1486,7 +1488,7 @@ export function computeElitePowerRankings(
       const rating = Math.round(
         effectiveRating(ledgerRating, ensureRoster(team), team.synergy, team.culture),
       );
-      const region = normalizeRegion(team.region || inferTeamRegion(team.name));
+      const region = normalizeRegion(team.region || inferTeamRegion(team.name), game);
       return { team, rating, region };
     })
     .sort((a, b) => b.rating - a.rating);
@@ -1513,7 +1515,7 @@ export function buildProtectedRound1Draw(
   game: GameId = "lol",
 ): Match[] {
   const r1 = matches.filter((m) => (m.round ?? 0) === 0 && !m.bye && m.teamAId && m.teamBId);
-  if (r1.length < 2) return matches;
+  if (r1.length < 2 || matches.some((m) => m.winnerId && !m.bye)) return matches;
 
   const byId = new Map(teams.map((t) => [t.id, t]));
   const scoreTeam = (id: string) => {
@@ -1524,11 +1526,11 @@ export function buildProtectedRound1Draw(
   };
   const regionOf = (id: string) => {
     const t = byId.get(id);
-    return normalizeRegion(t?.region || inferTeamRegion(t?.name || ""));
+    return normalizeRegion(t?.region || inferTeamRegion(t?.name || ""), game);
   };
 
   const poolIds = r1
-    .flatMap((m) => [m.teamAId!, m.teamBId!])
+    .flatMap((m) => m.teamAId && m.teamBId ? [m.teamAId, m.teamBId] : [])
     .sort((a, b) => scoreTeam(b) - scoreTeam(a));
 
   const half = Math.floor(poolIds.length / 2);
@@ -1565,15 +1567,18 @@ export function computeEliteAwards(champ: Championship): {
   campaignTag: string | null;
 } {
   const allPhases = champ.phases;
-  const lastPhase = [...allPhases].reverse().find((p) => p.kind === "bracket" && p.matches.length > 0);
+  const lastPhase = [...allPhases].reverse().find((p) => p.kind === "bracket" && !p.internationalPlayIn && p.matches.length > 0);
   if (!lastPhase) {
     return { champion: null, fmvp: null, allTournament: [], campaignTag: null };
   }
 
+  const terminalMatches = lastPhase.matches.filter((m) => !m.nextMatchId && !m.bye);
+  const lastRound = Math.max(...terminalMatches.map((m) => m.round ?? 0));
+  const finalMatch = terminalMatches.find((m) => (m.round ?? 0) === lastRound);
   const grandMatch =
     lastPhase.matches.find((m) => m.bracketSide === "reset" && m.winnerId) ??
     lastPhase.matches.find((m) => m.bracketSide === "grand" && m.winnerId) ??
-    lastPhase.matches.find((m) => !m.nextMatchId && m.winnerId);
+    (finalMatch?.winnerId ? finalMatch : undefined);
 
   if (!grandMatch?.winnerId) {
     return { champion: null, fmvp: null, allTournament: [], campaignTag: null };

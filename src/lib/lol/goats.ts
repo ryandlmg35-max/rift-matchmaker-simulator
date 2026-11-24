@@ -7,7 +7,7 @@ import type {
   Team,
 } from "./types";
 import { getOfficialLogo } from "./official-logos";
-import { playerOverall } from "./players";
+import { pickStarters, playerOverall } from "./players";
 
 function finalDecidedMatch(c: Championship) {
   const lastPhase = c.phases[c.phases.length - 1];
@@ -145,8 +145,7 @@ function teamPlayoffIds(c: Championship): Set<string> {
 
 function startersOf(team: Team): Player[] {
   const roster = team.roster ?? [];
-  const starters = roster.filter((p) => !p.isSub);
-  return (starters.length >= 5 ? starters : roster).slice(0, 5);
+  return pickStarters(roster);
 }
 
 /**

@@ -22,6 +22,7 @@ import { ManagerSetupWizard } from "@/components/manager/ManagerSetupWizard";
 import { ManagerDashboard } from "@/components/manager/ManagerDashboard";
 
 export const Route = createFileRoute("/manager")({
+  head: () => ({ meta: [{"title": "Modo Manager — LOL Esports"}, {"name": "description", "content": "Gerencie sua carreira, elenco, transferências e temporadas no Modo Manager."}, {"property": "og:title", "content": "Modo Manager — LOL Esports"}, {"property": "og:description", "content": "Gerencie sua carreira, elenco, transferências e temporadas no Modo Manager."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: ManagerCareerPage,
 });
 

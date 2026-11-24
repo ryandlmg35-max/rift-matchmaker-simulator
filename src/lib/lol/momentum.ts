@@ -156,13 +156,13 @@ export function winProbability(
 
       // Fator sede (torcida em casa) e leve favoritismo das regiões Major:
       const regA = normalizeRegion(
-        ctx.teamA?.region || inferTeamRegion(ctx.teamA?.name || ""),
+        ctx.teamA?.region || inferTeamRegion(ctx.teamA?.name || ""), ctx.game ?? "lol",
       );
       const regB = normalizeRegion(
-        ctx.teamB?.region || inferTeamRegion(ctx.teamB?.name || ""),
+        ctx.teamB?.region || inferTeamRegion(ctx.teamB?.name || ""), ctx.game ?? "lol",
       );
       if (ctx.hostRegion) {
-        const hostNorm = normalizeRegion(ctx.hostRegion);
+        const hostNorm = normalizeRegion(ctx.hostRegion, ctx.game ?? "lol");
         if (regA === hostNorm && regB !== hostNorm) prob += 0.035;
         else if (regB === hostNorm && regA !== hostNorm) prob -= 0.035;
       }

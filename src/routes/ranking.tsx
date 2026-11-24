@@ -7,12 +7,14 @@ import type { Championship, Team } from "@/lib/lol/types";
 import { canonicalTournamentName, computeRegionSlots, getOfficialRegionRanking, normalizeRegion } from "@/lib/lol/international";
 import { RegionalPowerChart } from "@/components/lol/regional-power-chart";
 import { TeamProfileDrawer } from "@/components/lol/team-profile-drawer";
+import { Button } from "@/components/ui/button";
 import { LolGoatsView } from "@/components/lol/lol-goats-view";
 import { computeHeadToHead } from "@/lib/lol/h2h";
 
 type Search = { game?: "lol" | "cs2"; tab?: "hall" | "goats" };
 
 export const Route = createFileRoute("/ranking")({
+  head: () => ({ meta: [{"title": "Hall da Fama e Ranking — LOL Esports"}, {"name": "description", "content": "Consulte o prestígio de clubes, títulos e desempenho das regiões no simulador."}, {"property": "og:title", "content": "Hall da Fama e Ranking — LOL Esports"}, {"property": "og:description", "content": "Consulte o prestígio de clubes, títulos e desempenho das regiões no simulador."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: RankingPage,
   validateSearch: (s: Record<string, unknown>): Search => ({
     game: s.game === "cs2" ? "cs2" : "lol",
@@ -22,8 +24,8 @@ export const Route = createFileRoute("/ranking")({
 
 function RankingPage() {
   const { game = "lol", tab = "hall" } = Route.useSearch();
-  const [subTab, setSubTab] = useState<"hall" | "goats">(tab);
-  const activeTab = game === "lol" ? subTab : "hall";
+  const navigate = Route.useNavigate();
+  const activeTab = game === "lol" ? tab : "hall";
   const { career, championships, hydrated, resetCareer } = useStore();
 
   const [resetModalOpen, setResetModalOpen] = useState(false);
@@ -84,7 +86,7 @@ function RankingPage() {
   // exatamente as vagas que o MSI/Worlds vão usar.
   const regionSlotTable = computeRegionSlots(career, game, Array.from(intlByRegion.keys()));
   const regionSlot = (region: string): { worlds: number; msi: number; ratio: number } => {
-    const info = regionSlotTable.get(normalizeRegion(region));
+    const info = regionSlotTable.get(normalizeRegion(region, game));
     if (!info) return { worlds: 1, msi: 1, ratio: 0 };
     return { worlds: info.worlds, msi: info.msi, ratio: info.ratio };
   };
@@ -128,6 +130,7 @@ function RankingPage() {
     region?: string;
   }): Team => ({
     id: `career:${c.name.toLowerCase()}`,
+    game,
     name: c.name,
     tag: c.tag ?? "",
     logo: c.logo,
@@ -219,28 +222,30 @@ function RankingPage() {
       <main className="mx-auto max-w-6xl space-y-12 px-6 py-10">
         {game === "lol" ? (
           <div className="flex flex-wrap items-center gap-2 border-b border-gold/30 pb-3">
-            <button
+            <Button
+              variant="ghost"
               type="button"
-              onClick={() => setSubTab("hall")}
+              onClick={() => void navigate({ search: { game, tab: "hall" } })}
               className={`flex items-center gap-2 border px-4 py-2 font-display text-xs uppercase tracking-[0.2em] transition-all ${
                 activeTab === "hall"
                   ? "border-gold bg-gold text-ink font-bold"
-                  : "border-border bg-black/40 text-muted-foreground hover:border-gold/50 hover:text-bone"
+                  : "border-border bg-background/40 text-muted-foreground hover:border-gold/50 hover:text-bone"
               }`}
             >
               <Trophy className="h-4 w-4" /> Hall da Fama & Ranking
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="ghost"
               type="button"
-              onClick={() => setSubTab("goats")}
+              onClick={() => void navigate({ search: { game, tab: "goats" } })}
               className={`flex items-center gap-2 border px-4 py-2 font-display text-xs uppercase tracking-[0.2em] transition-all ${
                 activeTab === "goats"
                   ? "border-gold bg-gold text-ink font-bold"
-                  : "border-border bg-black/40 text-muted-foreground hover:border-gold/50 hover:text-gold"
+                  : "border-border bg-background/40 text-muted-foreground hover:border-gold/50 hover:text-gold"
               }`}
             >
               <Crown className="h-4 w-4" /> GOATs (Lendas Históricas)
-            </button>
+            </Button>
           </div>
         ) : null}
 

@@ -60,6 +60,60 @@
   --bone: oklch(0.97 0.01 90);
 }
 
+/* International arenas isolate their palette from the domestic red theme. */
+.elite-arena {
+  isolation: isolate;
+  --arena-shade: linear-gradient(180deg, transparent, var(--background));
+  --arena-heading: linear-gradient(180deg, color-mix(in oklab, var(--primary) 14%, transparent), transparent);
+}
+.elite-arena[data-arena="worlds"] {
+  --background: #030816;
+  --foreground: #edf5ff;
+  --card: #0c1729;
+  --card-foreground: var(--foreground);
+  --popover: #0c1729;
+  --popover-foreground: var(--foreground);
+  --primary: #38bdf8;
+  --primary-foreground: #030816;
+  --muted: #142238;
+  --muted-foreground: #a6b8cd;
+  --border: #2b405c;
+  --gold: #c7d5e5;
+  --ring: var(--primary);
+  --accent: var(--primary);
+}
+.elite-arena[data-arena="msi"] {
+  --background: #0a0804;
+  --foreground: #fff6dc;
+  --card: #19160e;
+  --card-foreground: var(--foreground);
+  --popover: #19160e;
+  --popover-foreground: var(--foreground);
+  --primary: #eab308;
+  --primary-foreground: #0a0804;
+  --muted: #272115;
+  --muted-foreground: #c6b88f;
+  --border: #4c4023;
+  --gold: #eab308;
+  --ring: var(--primary);
+  --accent: var(--primary);
+}
+.elite-arena-backdrop {
+  background-color: var(--background);
+}
+.elite-arena-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: var(--arena-shade);
+}
+.elite-arena-heading {
+  background-image: var(--arena-heading);
+}
+.live-elite-arena {
+  box-shadow: 0 0 60px color-mix(in oklab, var(--primary) 28%, transparent);
+}
+
 @utility slant-r {
   clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%);
 }

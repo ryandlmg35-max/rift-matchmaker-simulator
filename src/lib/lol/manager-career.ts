@@ -301,6 +301,8 @@ export interface SponsorContract {
   goalType: "regular_top6" | "playoffs_top4" | "finalist_top2";
   rewardBonusK: number;
   penaltyK: number;
+  sector?: string;
+  perRoundIncomeK?: number;
   status: "pending" | "active" | "fulfilled" | "failed";
 }
 
@@ -2929,7 +2931,7 @@ export function advanceCareerRound(
               : userLs.runnerUpId === state.userTeamId
                 ? "🥈 Vice-Campeão"
                 : `#${userLs.standingsIds.indexOf(state.userTeamId) + 1}`,
-        } as SeasonHistoryEntry);
+        } as (typeof nextHistory)[number]);
       }
     }
 

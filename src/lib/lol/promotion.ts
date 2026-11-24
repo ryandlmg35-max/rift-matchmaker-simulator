@@ -391,6 +391,14 @@ export function buildNextSplitChampionship(
   career?: CareerLedger,
   allChampionships?: Championship[],
 ): Championship | null {
+  return buildNextSplitWithGlobalMarket(c, career, allChampionships).next;
+}
+
+export function buildNextSplitWithGlobalMarket(
+  c: Championship,
+  career?: CareerLedger,
+  allChampionships?: Championship[],
+): { next: Championship | null; externalUpdates: ExternalLeagueUpdate[] } {
   let teamA = c.teams;
   let teamB: Team[] | null = null;
   // Quem caiu da Série A para a Série B neste recesso (abala a cultura).
@@ -647,10 +655,10 @@ function advanceChampionshipToNextSplitInternal(
   career?: CareerLedger,
   allChampionships?: Championship[],
 ): { next: Championship | null; externalUpdates: ExternalLeagueUpdate[] } {
-  const next = buildNextSplitChampionship(c, career, allChampionships);
-  if (!next) return null;
+  const result = buildNextSplitWithGlobalMarket(c, career, allChampionships);
+  if (!result.next) return result;
   return {
-    ...next,
-    id: c.id, // Mantém o ID original do campeonato!
+    next: { ...result.next, id: c.id },
+    externalUpdates: result.externalUpdates,
   };
 }

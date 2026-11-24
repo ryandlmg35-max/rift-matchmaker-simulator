@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Plus, RotateCcw, Trophy, Trash2, CalendarDays, Briefcase, Database, Download, Upload, X, Crown, ArrowLeftRight } from "lucide-react";
 import { useStore } from "@/lib/lol/store";
@@ -8,30 +8,18 @@ import { TeamLogo } from "@/components/lol/team-logo";
 import { ConfirmDialog } from "@/components/lol/confirm-dialog";
 import { useConfirm } from "@/components/lol/use-confirm";
 import type { GameId } from "@/lib/lol/types";
+import { Button } from "@/components/ui/button";
 
 type Search = { game?: GameId };
 
 const LAST_GAME_KEY = "lol-esports-sim:last-game";
 
 export const Route = createFileRoute("/")({
+  head: () => ({ meta: [{"title": "Campeonatos — LOL Esports"}, {"name": "description", "content": "Gerencie campeonatos de LoL e CS2, ligas de clubes e a Copa do Mundo de Seleções."}, {"property": "og:title", "content": "Campeonatos — LOL Esports"}, {"property": "og:description", "content": "Gerencie campeonatos de LoL e CS2, ligas de clubes e a Copa do Mundo de Seleções."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: Index,
-  validateSearch: (s: Record<string, unknown>): Search => {
-    if (s.game === "cs2" || s.game === "lol") {
-      try {
-        window.localStorage.setItem(LAST_GAME_KEY, s.game);
-      } catch {
-        /* ignore */
-      }
-      return { game: s.game };
-    }
-    try {
-      const saved = window.localStorage.getItem(LAST_GAME_KEY);
-      if (saved === "cs2" || saved === "lol") return { game: saved };
-    } catch {
-      /* ignore */
-    }
-    return { game: "lol" };
-  },
+  validateSearch: (s: Record<string, unknown>): Search => ({
+    game: s.game === "cs2" || s.game === "lol" ? s.game : undefined,
+  }),
 });
 
 const GAMES: Array<{ id: GameId; label: string; accent: string; badge: string }> = [
@@ -146,7 +134,23 @@ function Index() {
     selected.forEach((id) => resetChampionship(id));
     exitResetMode();
   };
-  const { game = "lol" } = Route.useSearch();
+  const { game: selectedGame } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const game = selectedGame ?? "lol";
+  useEffect(() => {
+    try {
+      if (selectedGame) {
+        window.localStorage.setItem(LAST_GAME_KEY, selectedGame);
+      } else {
+        const saved = window.localStorage.getItem(LAST_GAME_KEY);
+        if (saved === "cs2" || saved === "lol") {
+          void navigate({ search: { game: saved }, replace: true });
+        }
+      }
+    } catch {
+      // A seleção explícita continua funcionando se o armazenamento estiver indisponível.
+    }
+  }, [selectedGame, navigate]);
   const activeGame = GAMES.find((g) => g.id === game) ?? GAMES[0];
   // Mais recentes primeiro: o split/edição que você acabou de usar fica no
   // topo — sem confundir com a edição antiga de mesmo nome.
@@ -223,7 +227,9 @@ function Index() {
                 <Crown className="h-4 w-4" /> GOATs
               </Link>
             ) : null}
-            <button
+            <Button
+              variant="outline"
+              disabled={!hydrated}
               type="button"
               onClick={() => {
                 const moves = runGlobalTransferWindow(game);
@@ -233,11 +239,11 @@ function Index() {
                   toast.info("Janela Global rodada: nenhuma transferência vantajosa encontrada no momento.");
                 }
               }}
-              className="flex items-center gap-2 border border-gold/40 bg-black/50 px-4 py-2 font-display text-sm uppercase tracking-[0.2em] text-gold transition-all hover:bg-gold/10"
+              className="rounded-none border-gold/40 bg-ink/50 font-display uppercase tracking-[0.2em] text-gold hover:bg-gold/10"
               title="Roda uma janela de transferências global independente em todas as ligas locais (simuladas ou não), com reposição automática inteligente"
             >
               <ArrowLeftRight className="h-4 w-4" /> Janela Global
-            </button>
+            </Button>
             <button
               type="button"
               onClick={() => setSuperBackupOpen(true)}

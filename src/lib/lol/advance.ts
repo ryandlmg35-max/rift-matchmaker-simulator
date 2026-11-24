@@ -81,8 +81,8 @@ export function planPhaseAdvance(params: {
 
   const previousIdSet = new Set(previousIds);
   const isPlayIn = !!previous.internationalPlayIn || isPlayInPhase(previous);
-  // Em Suíça/Grupos → Playoffs (!isPlayIn), nunca reaproveita times já presentes em `target`
-  // nem os demais times da divisão — apenas `target.directTeamIds` (se houver) + `qualified`.
+  // Após Suíça/Grupos, apenas diretos explícitos + classificados: nunca
+  // reaproveitar times antigos da chave nem os demais times da divisão.
   const directIds = isPlayIn
     ? (target.directTeamIds ??
         phaseTeamIdsInOrder(target).filter(

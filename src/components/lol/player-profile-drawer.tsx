@@ -21,6 +21,7 @@ import { CS2_ALL_TEAMS_DB, getCs2TeamRoster } from "@/lib/lol/cs2-seed";
 import { PlayerAvatar } from "./player-avatar";
 import { CountryFlag } from "./country-flag";
 import { TeamLogo } from "./team-logo";
+import { Button } from "@/components/ui/button";
 
 function roleLabel(role: PlayerRole, game: GameId): string {
   if (game === "cs2") {
@@ -252,16 +253,16 @@ export function PlayerProfileDrawer({
   ];
 
   const modalContent = (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-      <div className="relative flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-gold/40 bg-background shadow-2xl">
+    <div role="dialog" aria-modal="true" aria-label={`Perfil de ${player.ign}`} onClick={(e) => e.stopPropagation()} className="fixed inset-0 z-[120] flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm">
+      <div className="relative flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-gold/40 bg-background shadow-2xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-border/60 bg-card/50 p-5">
-          <div className="flex items-center gap-4 min-w-0">
+          <div className="flex flex-1 items-center gap-3 min-w-0">
             <PlayerAvatar ign={player.ign} role={player.role} size="lg" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <CountryFlag code={player.country} size="sm" />
-                <h2 className="font-display text-2xl font-black uppercase tracking-tight text-foreground truncate">
+                <h2 className="font-display text-2xl font-black uppercase tracking-normal text-foreground truncate">
                   {player.ign}
                 </h2>
                 <span className="rounded border border-gold/40 bg-gold/15 px-2 py-0.5 text-[11px] font-mono font-bold uppercase text-gold">
@@ -277,7 +278,7 @@ export function PlayerProfileDrawer({
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 {player.real && <span>{player.real}</span>}
                 {player.age ? <span className="font-mono">{player.age} anos</span> : null}
-                <span className="font-mono text-gold font-bold">OVR {ovr}</span>
+                <span className="font-mono text-gold font-bold">OVR {Math.round(ovr)}</span>
                 <span className="font-mono">Salário est.: ${salary}k/ano</span>
                 {currentTeam ? (
                   <span className="font-mono">
@@ -290,12 +291,12 @@ export function PlayerProfileDrawer({
 
               <div className="mt-2 flex items-center gap-2 text-xs">
                 {currentTeam ? (
-                  <span className="inline-flex items-center gap-1.5 rounded border border-border/60 bg-black/30 px-2 py-0.5 font-medium text-foreground">
+                  <span className="inline-flex items-center gap-1.5 rounded border border-border/60 bg-background/30 px-2 py-0.5 font-medium text-foreground">
                     <TeamLogo team={currentTeam} size={16} />
                     <span>{currentTeam.name}</span>
                   </span>
                 ) : (
-                  <span className="rounded border border-border/50 bg-black/25 px-2 py-0.5 text-[11px] font-mono text-muted-foreground">
+                  <span className="rounded border border-border/50 bg-background/25 px-2 py-0.5 text-[11px] font-mono text-muted-foreground">
                     Sem clube atual
                   </span>
                 )}
@@ -303,18 +304,18 @@ export function PlayerProfileDrawer({
             </div>
           </div>
 
-          <button
+          <Button variant="ghost" size="sm"
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-border/60 bg-black/30 p-1.5 text-muted-foreground hover:border-gold/50 hover:text-foreground"
+            className="rounded-lg border border-border/60 bg-background/30 p-1.5 text-muted-foreground hover:border-gold/50 hover:text-foreground"
             aria-label="Fechar perfil do jogador"
           >
             <X className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
 
         {/* Resumo rápido */}
-        <div className="grid grid-cols-3 divide-x divide-border/50 border-b border-border/60 bg-black/25 text-center">
+        <div className="grid grid-cols-3 divide-x divide-border/50 border-b border-border/60 bg-background/25 text-center">
           <div className="py-2.5">
             <span className="block text-[10px] font-mono uppercase text-muted-foreground">Títulos</span>
             <span className="font-display text-lg font-extrabold text-gold">{titlesWon.length}</span>
@@ -325,14 +326,14 @@ export function PlayerProfileDrawer({
           </div>
           <div className="py-2.5">
             <span className="block text-[10px] font-mono uppercase text-muted-foreground">MVPs / Prêmios</span>
-            <span className="font-display text-lg font-extrabold text-amber-300">
+            <span className="font-display text-lg font-extrabold text-gold">
               {awards.splitMvpTitles.length + awards.allProSelections.length + awards.matchMvpCount}
             </span>
           </div>
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-border/60 bg-card/30 px-4">
+        <div className="flex flex-wrap border-b border-border/60 bg-card/30 px-2">
           {[
             { id: "overview" as const, label: "Atributos & Prêmios", icon: User },
             { id: "teams" as const, label: `Times (${teamsHistory.length})`, icon: History },
@@ -340,7 +341,7 @@ export function PlayerProfileDrawer({
           ].map((tab) => {
             const Icon = tab.icon;
             return (
-              <button
+              <Button variant="ghost" size="sm"
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
@@ -352,7 +353,7 @@ export function PlayerProfileDrawer({
               >
                 <Icon className="h-3.5 w-3.5" />
                 {tab.label}
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -363,7 +364,7 @@ export function PlayerProfileDrawer({
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {attrRows.map((a) => (
-                  <div key={a.label} className="rounded-xl border border-border/50 bg-card/40 p-2.5">
+                  <div key={a.label} className="rounded-lg border border-border/50 bg-card/40 p-2.5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-muted-foreground">{a.label}</span>
                       <span
@@ -371,21 +372,21 @@ export function PlayerProfileDrawer({
                           a.val >= 85
                             ? "text-gold"
                             : a.val >= 72
-                              ? "text-emerald-300"
+                              ? "text-primary"
                               : "text-foreground"
                         }`}
                       >
                         {a.val}
                       </span>
                     </div>
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-black/40">
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-background/40">
                       <div
                         className={`h-full rounded-full ${
                           a.val >= 85
                             ? "bg-gold"
                             : a.val >= 72
-                              ? "bg-emerald-400"
-                              : "bg-zinc-400"
+                              ? "bg-primary"
+                              : "bg-muted-foreground"
                         }`}
                         style={{ width: `${Math.min(100, Math.max(5, a.val))}%` }}
                       />
@@ -397,7 +398,7 @@ export function PlayerProfileDrawer({
               {(awards.splitMvpTitles.length > 0 ||
                 awards.allProSelections.length > 0 ||
                 awards.matchMvpCount > 0) && (
-                <div className="rounded-xl border border-gold/30 bg-card/40 p-3.5 space-y-2">
+                <div className="rounded-lg border border-gold/30 bg-card/40 p-3.5 space-y-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gold">
                     <Sparkles className="h-3.5 w-3.5" /> Prêmios Individuais
                   </span>
@@ -413,13 +414,13 @@ export function PlayerProfileDrawer({
                     {awards.allProSelections.map((t, i) => (
                       <span
                         key={i}
-                        className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-bold text-amber-300"
+                        className="inline-flex items-center gap-1 rounded border border-gold/40 bg-gold/10 px-2 py-1 text-[11px] font-bold text-gold"
                       >
                         ⭐ All-Pro · {t}
                       </span>
                     ))}
                     {awards.matchMvpCount > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded border border-border bg-black/40 px-2 py-1 text-[11px] font-mono text-muted-foreground">
+                      <span className="inline-flex items-center gap-1 rounded border border-border bg-background/40 px-2 py-1 text-[11px] font-mono text-muted-foreground">
                         🎖️ {awards.matchMvpCount}× MVP de Série
                       </span>
                     )}
@@ -432,7 +433,7 @@ export function PlayerProfileDrawer({
           {activeTab === "teams" && (
             <div className="space-y-2.5">
               {teamsHistory.length === 0 ? (
-                <div className="rounded-xl border border-border/50 bg-card/30 p-6 text-center text-xs text-muted-foreground">
+                <div className="rounded-lg border border-border/50 bg-card/30 p-6 text-center text-xs text-muted-foreground">
                   <Shield className="mx-auto mb-2 h-7 w-7 opacity-30" />
                   Nenhum registro de clube encontrado para este jogador.
                 </div>
@@ -440,7 +441,7 @@ export function PlayerProfileDrawer({
                 teamsHistory.map((item) => (
                   <div
                     key={item.teamName}
-                    className={`flex items-center justify-between gap-3 rounded-xl border p-3 ${
+                    className={`flex items-center justify-between gap-3 rounded-lg border p-3 ${
                       item.isCurrent
                         ? "border-gold/50 bg-gold/10"
                         : "border-border/50 bg-card/40"
@@ -450,7 +451,7 @@ export function PlayerProfileDrawer({
                       {item.team ? (
                         <TeamLogo team={item.team} size={32} />
                       ) : (
-                        <div className="flex h-8 w-8 items-center justify-center rounded border border-border/60 bg-black/30 text-xs font-mono text-muted-foreground">
+                        <div className="flex h-8 w-8 items-center justify-center rounded border border-border/60 bg-background/30 text-xs font-mono text-muted-foreground">
                           {item.teamName.slice(0, 3).toUpperCase()}
                         </div>
                       )}
@@ -462,7 +463,7 @@ export function PlayerProfileDrawer({
                           {item.badges.map((b, i) => (
                             <span
                               key={i}
-                              className="rounded border border-border/50 bg-black/30 px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground"
+                              className="rounded border border-border/50 bg-background/30 px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground"
                             >
                               {b}
                             </span>
@@ -471,7 +472,7 @@ export function PlayerProfileDrawer({
                       </div>
                     </div>
                     {item.isCurrent && (
-                      <span className="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                      <span className="shrink-0 rounded border border-primary/40 bg-primary/15 px-2 py-0.5 text-[10px] font-bold uppercase text-primary">
                         Atual
                       </span>
                     )}
@@ -484,7 +485,7 @@ export function PlayerProfileDrawer({
           {activeTab === "titles" && (
             <div className="space-y-2.5">
               {titlesWon.length === 0 ? (
-                <div className="rounded-xl border border-border/50 bg-card/30 p-6 text-center text-xs text-muted-foreground">
+                <div className="rounded-lg border border-border/50 bg-card/30 p-6 text-center text-xs text-muted-foreground">
                   <Trophy className="mx-auto mb-2 h-7 w-7 opacity-30" />
                   Nenhum título oficial registrado ainda para os clubes deste jogador.
                 </div>
@@ -492,7 +493,7 @@ export function PlayerProfileDrawer({
                 titlesWon.map((t, i) => (
                   <div
                     key={`${t.tourney}-${t.split}-${i}`}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-gold/30 bg-card/40 p-3"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-gold/30 bg-card/40 p-3"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="rounded-lg border border-gold/40 bg-gold/15 p-2 text-gold shrink-0">

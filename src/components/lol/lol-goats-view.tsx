@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { Crown, Flame, Medal, ShieldCheck, Sparkles, Trophy, Users } from "lucide-react";
 import type { CareerLedger, Championship, PlayerRole, Team } from "@/lib/lol/types";
 import { computeLoLGoats } from "@/lib/lol/goats";
@@ -25,7 +26,7 @@ export function LolGoatsView({ career, championships, onSelectTeam }: LolGoatsVi
   return (
     <div className="space-y-12">
       {/* Regras de Ouro Anti-Poluição */}
-      <div className="border-2 border-gold/50 bg-gradient-to-r from-gold/10 via-card to-blood/10 p-5 shadow-[6px_6px_0_0_var(--gold)]">
+      <div className="border-b border-gold/50 pb-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
@@ -42,13 +43,13 @@ export function LolGoatsView({ career, championships, onSelectTeam }: LolGoatsVi
             </p>
           </div>
           <div className="flex flex-wrap gap-2 text-[10px] font-bold uppercase tracking-widest">
-            <span className="inline-flex items-center gap-1 border border-gold/40 bg-black/40 px-2.5 py-1 text-gold">
+            <span className="inline-flex items-center gap-1 border border-gold/40 bg-background/40 px-2.5 py-1 text-gold">
               <ShieldCheck className="h-3.5 w-3.5" /> Só Internacional
             </span>
-            <span className="inline-flex items-center gap-1 border border-amber-400/40 bg-black/40 px-2.5 py-1 text-amber-300">
+            <span className="inline-flex items-center gap-1 border border-gold/40 bg-background/40 px-2.5 py-1 text-gold">
               <Flame className="h-3.5 w-3.5" /> 2+ Anos no Topo
             </span>
-            <span className="inline-flex items-center gap-1 border border-blood/50 bg-black/40 px-2.5 py-1 text-bone">
+            <span className="inline-flex items-center gap-1 border border-blood/50 bg-background/40 px-2.5 py-1 text-bone">
               Top 8 Times · Top 10 Players
             </span>
           </div>
@@ -87,7 +88,8 @@ export function LolGoatsView({ career, championships, onSelectTeam }: LolGoatsVi
             {teamGoats.map((t) => {
               const isTop1 = t.rank === 1;
               return (
-                <button
+                <Button
+                  variant="ghost"
                   key={t.name}
                   type="button"
                   onClick={() =>
@@ -99,10 +101,10 @@ export function LolGoatsView({ career, championships, onSelectTeam }: LolGoatsVi
                       region: t.region,
                     })
                   }
-                  className={`group flex items-center justify-between gap-4 border-2 p-4 text-left transition-all hover:border-gold ${
+                  className={`group flex h-auto w-full whitespace-normal items-center justify-between gap-4 rounded-none border-2 p-4 text-left transition-all hover:border-gold ${
                     isTop1
                       ? "border-gold bg-gradient-to-r from-gold/15 via-card to-card shadow-[6px_6px_0_0_var(--gold)]"
-                      : "border-ink bg-card shadow-[4px_4px_0_0_rgba(0,0,0,0.6)] hover:bg-white/5"
+                      : "border-ink bg-card shadow-sm hover:bg-accent/5"
                   }`}
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
@@ -112,7 +114,7 @@ export function LolGoatsView({ career, championships, onSelectTeam }: LolGoatsVi
                           ? "bg-gold text-ink"
                           : t.rank <= 3
                             ? "border border-gold/60 bg-gold/15 text-gold"
-                            : "border border-border bg-black/40 text-muted-foreground"
+                            : "border border-border bg-background/40 text-muted-foreground"
                       }`}
                     >
                       #{t.rank}
@@ -133,7 +135,7 @@ export function LolGoatsView({ career, championships, onSelectTeam }: LolGoatsVi
                           {t.name}
                         </span>
                         {t.region ? (
-                          <span className="border border-border/60 bg-black/40 px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">
+                          <span className="border border-border/60 bg-background/40 px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">
                             {t.region}
                           </span>
                         ) : null}
@@ -143,10 +145,10 @@ export function LolGoatsView({ career, championships, onSelectTeam }: LolGoatsVi
                           <span className="font-bold text-gold">🏆 {t.worldsTitles}x Worlds</span>
                         )}
                         {t.msiTitles > 0 && (
-                          <span className="font-bold text-amber-300">👑 {t.msiTitles}x MSI</span>
+                          <span className="font-bold text-gold">👑 {t.msiTitles}x MSI</span>
                         )}
                         {t.minorIntlTitles > 0 && (
-                          <span className="text-cyan-300">🌐 {t.minorIntlTitles}x Int.</span>
+                          <span className="text-primary">🌐 {t.minorIntlTitles}x Int.</span>
                         )}
                         {t.majorFinals > 0 && (
                           <span>🥈 {t.majorFinals}x Final Major</span>
@@ -161,7 +163,7 @@ export function LolGoatsView({ career, championships, onSelectTeam }: LolGoatsVi
                     </div>
                     <div className="font-display text-2xl text-gold">{t.goatScore}</div>
                   </div>
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -205,7 +207,7 @@ export function LolGoatsView({ career, championships, onSelectTeam }: LolGoatsVi
                   className={`flex items-center justify-between gap-4 border-2 p-4 ${
                     isTop1
                       ? "border-gold bg-gradient-to-r from-gold/15 via-card to-card shadow-[6px_6px_0_0_var(--gold)]"
-                      : "border-ink bg-card shadow-[4px_4px_0_0_rgba(0,0,0,0.6)]"
+                      : "border-ink bg-card shadow-sm"
                   }`}
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
@@ -215,29 +217,27 @@ export function LolGoatsView({ career, championships, onSelectTeam }: LolGoatsVi
                           ? "bg-gold text-ink"
                           : p.rank <= 3
                             ? "border border-gold/60 bg-gold/15 text-gold"
-                            : "border border-border bg-black/40 text-muted-foreground"
+                            : "border border-border bg-background/40 text-muted-foreground"
                       }`}
                     >
                       #{p.rank}
                     </div>
                     <PlayerAvatar
-                      name={p.ign}
-                      real={p.real}
+                      ign={p.ign}
                       role={p.role}
-                      game="lol"
-                      size={44}
+                      size="sm"
                     />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="truncate font-display text-xl uppercase tracking-wider text-bone">
                           {p.ign}
                         </span>
-                        {p.country ? <CountryFlag code={p.country} size={14} /> : null}
+                        {p.country ? <CountryFlag code={p.country} size="sm" /> : null}
                         <span className="border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-gold">
                           {ROLE_LABEL[p.role]}
                         </span>
                         {p.retired ? (
-                          <span className="border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-300">
+                          <span className="border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-gold">
                             Aposentado
                           </span>
                         ) : null}
@@ -251,13 +251,13 @@ export function LolGoatsView({ career, championships, onSelectTeam }: LolGoatsVi
                           <span className="font-bold text-gold">🏆 {p.worldsTitles}x Worlds</span>
                         )}
                         {p.msiTitles > 0 && (
-                          <span className="font-bold text-amber-300">👑 {p.msiTitles}x MSI</span>
+                          <span className="font-bold text-gold">👑 {p.msiTitles}x MSI</span>
                         )}
                         {p.minorIntlTitles > 0 && (
-                          <span className="text-cyan-300">🌐 {p.minorIntlTitles}x Int.</span>
+                          <span className="text-primary">🌐 {p.minorIntlTitles}x Int.</span>
                         )}
                         {p.intlMvps > 0 && (
-                          <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-400">
+                          <span className="inline-flex items-center gap-0.5 font-semibold text-primary">
                             <Sparkles className="h-3 w-3" /> {p.intlMvps}x MVP Int.
                           </span>
                         )}
