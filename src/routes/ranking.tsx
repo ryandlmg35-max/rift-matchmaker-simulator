@@ -136,6 +136,10 @@ function RankingPage() {
         .map((x) => x.w),
     );
   }
+  const sortedWorldCupPodium = worldCupPodium
+    .map((w, i) => ({ w, i }))
+    .sort((a, b) => titleYear(b.w.label) - titleYear(a.w.label) || b.i - a.i)
+    .map((x) => x.w);
 
   const teamFromCareer = (c: {
     name: string;
@@ -535,7 +539,7 @@ function RankingPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {worldCupPodium.map((w, i) => (
+              {sortedWorldCupPodium.map((w, i) => (
                 <div
                   key={`${w.champName}-${w.label}-${i}`}
                   className="flex items-center justify-between border-2 border-sky-400/50 bg-card p-4 shadow-[4px_4px_0_0_#38bdf8]"
