@@ -122,6 +122,20 @@ function RankingPage() {
     arr.push({ label: t.label, teamName: t.teamName, teamTag: t.teamTag, teamLogo: t.teamLogo });
     podium.set(champKey, arr);
   }
+  // Mais recentes primeiro: ordena pelo ano do rótulo; empates mantêm o último salvo no topo.
+  const titleYear = (label: string) => {
+    const years = label.match(/\d{4}/g);
+    return years ? Math.max(...years.map(Number)) : -Infinity;
+  };
+  for (const [key, arr] of podium) {
+    podium.set(
+      key,
+      arr
+        .map((w, i) => ({ w, i }))
+        .sort((a, b) => titleYear(b.w.label) - titleYear(a.w.label) || b.i - a.i)
+        .map((x) => x.w),
+    );
+  }
 
   const teamFromCareer = (c: {
     name: string;
