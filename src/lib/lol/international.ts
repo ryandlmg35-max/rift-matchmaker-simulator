@@ -677,6 +677,11 @@ export function getOfficialRegionRanking(
     return s.momentumScore + base + legacyIntl;
   };
 
+  // Pseudo-regiões (INT, OUTROS…) não existem no simulador: fora do ranking.
+  for (const fake of ["INT", "OUTROS", "INTERNACIONAL", "INTERNATIONAL", "GLOBAL", "WORLD"]) {
+    statsMap.delete(fake);
+  }
+
   const sorted = Array.from(statsMap.entries()).sort(([regA, a], [regB, b]) => {
     if (hasAnyIntlActivity) {
       const scoreA = consolidatedScore(regA, a);

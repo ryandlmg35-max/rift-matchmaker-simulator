@@ -1,50 +1,132 @@
-import type { Championship, Phase, SwissConfig, Team } from "@/lib/lol/types";
+import { useState } from "react";
+import type { Championship, Match, Phase, SwissConfig, Team } from "@/lib/lol/types";
 import { TeamLogo } from "./team-logo";
 
-/** Recorde (V-D) de cada time na fase suíça. */
-function swissRecords(phase: Phase): Map<string, { w: number; l: number }> {
-  const rec = new Map<string, { w: number; l: number }>();
-  const ensure = (id: string) => {
+type Rec = { w: number; l: number };
+
+/**
+ * Calcula, rodada a rodada, o recorde PRÉ-jogo de cada partida e o recorde
+ * final de cada time — base para montar o chaveamento suíço em colunas.
+ */
+function buildSwiss(phase: Phase) {
+  const rec = new Map<string, Rec>();
+  const get = (id: string) => {
     if (!rec.has(id)) rec.set(id, { w: 0, l: 0 });
     return rec.get(id)!;
   };
-  for (const m of phase.matches) {
-    // Vaga (bye) conta vitória sem adversário — igual aos outros leitores.
-    if (m.bye && m.winnerId) {
-      ensure(m.winnerId).w++;
-      continue;
+  const pre = new Map<string, { a: Rec; b: Rec }>();
+  /** Rodada (índice) após a qual o time encerrou sua campanha. */
+  const finishedAt = new Map<string, number>();
+  const rounds = Array.from(new Set(phase.matches.map((m) => m.round ?? 0))).sort((a, b) => a - b);
+  for (const r of rounds) {
+    for (const m of phase.matches.filter((x) => (x.round ?? 0) === r)) {
+      if (m.bye) {
+        if (m.winnerId) get(m.winnerId).w++;
+        continue;
+      }
+      if (!m.teamAId || !m.teamBId) continue;
+      const a = get(m.teamAId);
+      const b = get(m.teamBId);
+      pre.set(m.id, { a: { ...a }, b: { ...b } });
+      if (!m.winnerId) continue;
+      const [win, lose] = m.winnerId === m.teamAId ? [a, b] : [b, a];
+      win.w++;
+      lose.l++;
+      finishedAt.set(m.teamAId, r);
+      finishedAt.set(m.teamBId, r);
     }
-    if (!m.winnerId || !m.teamAId || !m.teamBId) continue;
-    const loser = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
-    ensure(m.winnerId).w++;
-    ensure(loser).l++;
   }
-  return rec;
+  return { rec, pre, rounds, finishedAt };
 }
 
-function RecordBadge({ rec }: { rec: { w: number; l: number } | undefined }) {
-  if (!rec) return null;
-  const qualified = rec.w >= 3;
-  const eliminated = rec.l >= 3;
+function MatchRow({
+  m,
+  teamById,
+  open,
+  onToggle,
+}: {
+  m: Match;
+  teamById: Map<string, Team>;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const side = (id: string | null | undefined) => {
+    const t = id ? teamById.get(id) : undefined;
+    const won = !!m.winnerId && m.winnerId === id;
+    const lost = !!m.winnerId && !!id && m.winnerId !== id;
+    return (
+      <span
+        className={`grid h-11 w-11 place-items-center rounded-full border-2 bg-background/60 transition ${
+          won
+            ? "border-emerald-500 bg-emerald-500/25 shadow-[0_0_12px_-2px] shadow-emerald-500/70"
+            : "border-border"
+        } ${lost ? "opacity-40 grayscale" : ""}`}
+        title={t?.name}
+      >
+        {t ? <TeamLogo team={t} size={28} /> : <span className="text-xs text-muted-foreground">?</span>}
+      </span>
+    );
+  };
   return (
-    <span
-      className={`inline-block border px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-        qualified
-          ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-400"
-          : eliminated
-            ? "border-blood/60 bg-blood/20 text-red-400"
-            : "border-border bg-black/40 text-muted-foreground"
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className={`flex w-full items-center justify-between gap-2 border bg-card/80 px-3 py-1.5 transition hover:border-gold/60 ${
+        open ? "border-gold" : "border-border"
       }`}
     >
-      {rec.w}-{rec.l}
-    </span>
+      {side(m.teamAId)}
+      <span className="font-display text-sm font-bold uppercase text-muted-foreground">vs</span>
+      {side(m.teamBId)}
+    </button>
   );
 }
 
-/**
- * Visual completo da fase suíça: mostra classificados, eliminados e o
- * recorde de cada time em cada confronto (estilo Worlds/MSI).
- */
+function ResultBox({
+  label,
+  ids,
+  slots,
+  tone,
+  teamById,
+}: {
+  label: string;
+  ids: string[];
+  slots: number;
+  tone: "win" | "lose";
+  teamById: Map<string, Team>;
+}) {
+  const filled = [...ids, ...Array(Math.max(0, slots - ids.length)).fill(null)] as (string | null)[];
+  return (
+    <div
+      className={`border-2 p-2 ${
+        tone === "win" ? "border-emerald-400 bg-emerald-600/80" : "border-red-400 bg-red-700/80"
+      }`}
+    >
+      <div className="mb-1 text-center font-display text-lg font-bold text-foreground">{label}</div>
+      <div className="flex flex-wrap justify-center gap-2">
+        {filled.map((id, i) => {
+          const t = id ? teamById.get(id) : undefined;
+          return (
+            <span
+              key={id ?? `e${i}`}
+              className="grid h-10 w-10 place-items-center rounded-full border border-foreground/30 bg-background/40"
+              title={t?.name}
+            >
+              {t ? (
+                <TeamLogo team={t} size={26} />
+              ) : (
+                <span className="font-bold text-foreground/70">?</span>
+              )}
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Chaveamento suíço em colunas (estilo Major/Worlds). */
 export function SwissStageView({
   championship,
   phase,
@@ -53,241 +135,121 @@ export function SwissStageView({
 }: {
   championship: Championship;
   phase: Phase;
-  /** Times da série a que a fase pertence. */
   teams: Team[];
   renderMatch: (matchId: string) => React.ReactNode;
 }) {
   const cfg = phase.config as SwissConfig;
-  const records = swissRecords(phase);
-  const teamById = new Map(teams.map((t) => [t.id, t]));
-  const allTeams = [...teams, ...(championship.formerTeams ?? [])];
-  const teamByIdAll = new Map(allTeams.map((t) => [t.id, t]));
-
-  const qualified = Array.from(records.entries())
-    .filter(([, r]) => r.w >= cfg.winsToAdvance)
-    .sort((a, b) => b[1].w - a[1].w || a[1].l - b[1].l);
-
-  const eliminated = Array.from(records.entries())
-    .filter(([, r]) => r.l >= cfg.lossesToEliminate)
-    .sort((a, b) => a[1].l - b[1].l || b[1].w - a[1].w);
-
-  const alive = Array.from(records.entries()).filter(
-    ([, r]) => r.w < cfg.winsToAdvance && r.l < cfg.lossesToEliminate,
+  const W = cfg.winsToAdvance;
+  const L = cfg.lossesToEliminate;
+  const [openId, setOpenId] = useState<string | null>(null);
+  const teamById = new Map(
+    [...teams, ...(championship.formerTeams ?? [])].map((t) => [t.id, t] as const),
   );
+  const { rec, pre, rounds, finishedAt } = buildSwiss(phase);
+  const totalTeams = Math.max(rec.size, teams.length);
+  const maxRounds = W + L - 1;
+  const colCount = Math.max(rounds.length + 1, maxRounds + 1);
 
-  const rounds = Array.from(new Set(phase.matches.map((m) => m.round ?? 0))).sort((a, b) => a - b);
-
-  const roundLabel = (r: number) => {
-    const roundMatches = phase.matches.filter((m) => (m.round ?? 0) === r);
-    const recs = new Set(
-      roundMatches
-        .filter((m) => m.teamAId && m.teamBId)
-        .map((m) => {
-          const ra = records.get(m.teamAId!);
-          // O recorde ANTES do jogo é o recorde atual menos este resultado
-          const rb = records.get(m.teamBId!);
-          if (!ra || !rb) return "";
-          // Aproximação: mostra o grupo pelo maior recorde dos dois
-          const wa = m.winnerId === m.teamAId ? ra.w - 1 : ra.w;
-          const wb = m.winnerId === m.teamBId ? rb.w - 1 : rb.w;
-          const la = m.winnerId === m.teamAId ? ra.l : ra.l - 1;
-          const lb = m.winnerId === m.teamBId ? rb.l : rb.l - 1;
-          return `${wa}-${la} / ${wb}-${lb}`;
-        }),
-    );
-    return `Rodada ${r + 1}`;
+  // Quantos times terminam com cada recorde (estimativa binomial do suíço).
+  const expected = (w: number, l: number) => {
+    const games = w + l - 1;
+    let c = 1;
+    const k = w === W ? l : w;
+    for (let i = 0; i < k; i++) c = (c * (games - i)) / (i + 1);
+    return Math.round((totalTeams * c) / 2 ** (games + 1));
   };
 
-  return (
-    <div className="space-y-6">
-      {/* ===== Classificados / Eliminados ===== */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {/* Classificados */}
-        <div className="border-2 border-emerald-500/50 bg-emerald-500/5 p-3">
-          <div className="mb-2 flex items-center gap-2">
-            <span className="h-2 w-2 bg-emerald-500" />
-            <span className="font-display text-sm uppercase tracking-widest text-emerald-400">
-              ✅ Classificados ({qualified.length})
-            </span>
-          </div>
-          {qualified.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              Ninguém alcançou {cfg.winsToAdvance}V ainda.
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {qualified.map(([id, r]) => {
-                const t = teamByIdAll.get(id) ?? teamById.get(id);
-                return (
-                  <div key={id} className="flex items-center gap-2">
-                    <TeamLogo team={t} size={20} />
-                    <span className="flex-1 truncate font-display text-sm uppercase text-bone">
-                      {t?.tag || t?.name.slice(0, 4) || "?"}
-                    </span>
-                    <RecordBadge rec={r} />
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+  const finishBoxes = (col: number) => {
+    const boxes: React.ReactNode[] = [];
+    for (let l = 0; l < L; l++) {
+      if (W + l !== col) continue;
+      const ids = [...rec.entries()]
+        .filter(([id, r]) => r.w === W && r.l === l && finishedAt.has(id))
+        .map(([id]) => id);
+      boxes.push(
+        <ResultBox key={`w${l}`} label={`${W}-${l}`} ids={ids} slots={expected(W, l)} tone="win" teamById={teamById} />,
+      );
+    }
+    for (let w = 0; w < W; w++) {
+      if (w + L !== col) continue;
+      const ids = [...rec.entries()]
+        .filter(([id, r]) => r.l === L && r.w === w && finishedAt.has(id))
+        .map(([id]) => id);
+      boxes.push(
+        <ResultBox key={`l${w}`} label={`${w}-${L}`} ids={ids} slots={expected(w, L)} tone="lose" teamById={teamById} />,
+      );
+    }
+    return boxes;
+  };
 
-        {/* Em disputa */}
-        <div className="border-2 border-gold/40 bg-gold/5 p-3">
-          <div className="mb-2 flex items-center gap-2">
-            <span className="h-2 w-2 bg-gold" />
-            <span className="font-display text-sm uppercase tracking-widest text-gold">
-              ⏳ Em disputa ({alive.length})
-            </span>
-          </div>
-          {alive.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Fase encerrada.</p>
-          ) : (
-            <div className="space-y-1.5">
-              {alive.map(([id, r]) => {
-                const t = teamByIdAll.get(id) ?? teamById.get(id);
-                return (
-                  <div key={id} className="flex items-center gap-2">
-                    <TeamLogo team={t} size={20} />
-                    <span className="flex-1 truncate font-display text-sm uppercase text-bone">
-                      {t?.tag || t?.name.slice(0, 4) || "?"}
-                    </span>
-                    <RecordBadge rec={r} />
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Eliminados */}
-        <div className="border-2 border-blood/50 bg-blood/5 p-3">
-          <div className="mb-2 flex items-center gap-2">
-            <span className="h-2 w-2 bg-blood" />
-            <span className="font-display text-sm uppercase tracking-widest text-red-400">
-              ❌ Eliminados ({eliminated.length})
-            </span>
-          </div>
-          {eliminated.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              Ninguém alcançou {cfg.lossesToEliminate}D ainda.
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {eliminated.map(([id, r]) => {
-                const t = teamByIdAll.get(id) ?? teamById.get(id);
-                return (
-                  <div key={id} className="flex items-center gap-2">
-                    <TeamLogo team={t} size={20} />
-                    <span className="flex-1 truncate font-display text-sm uppercase text-muted-foreground line-through">
-                      {t?.tag || t?.name.slice(0, 4) || "?"}
-                    </span>
-                    <RecordBadge rec={r} />
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* ===== Rodadas com recordes ===== */}
-      {rounds.map((r) => {
-        const rm = phase.matches.filter((m) => (m.round ?? 0) === r && !m.bye);
-        // Agrupa por "confronto de mesma faixa de recorde"
-        const byRecordGroup = new Map<string, typeof rm>();
-        for (const m of rm) {
-          if (!m.teamAId || !m.teamBId) continue;
-          const ra = records.get(m.teamAId);
-          const rb = records.get(m.teamBId);
-          if (!ra || !rb) continue;
-          // Recorde pré-jogo (aproximação: recorde atual menos o resultado desta partida)
-          const wa = m.winnerId === m.teamAId ? ra.w - 1 : ra.w;
-          const la = m.winnerId === m.teamAId ? ra.l : ra.l - 1;
-          const wb = m.winnerId === m.teamBId ? rb.w - 1 : rb.w;
-          const lb = m.winnerId === m.teamBId ? rb.l : rb.l - 1;
-          const group = `${Math.max(wa, wb)}-${Math.min(la, lb)}`;
-          if (!byRecordGroup.has(group)) byRecordGroup.set(group, []);
-          byRecordGroup.get(group)!.push(m);
-        }
-
-        const isQualRound = (group: string) => {
-          const [w] = group.split("-").map(Number);
-          return w === cfg.winsToAdvance - 1;
-        };
-        const isElimRound = (group: string) => {
-          const [, l] = group.split("-").map(Number);
-          return l === cfg.lossesToEliminate - 1;
-        };
-
-        return (
-          <div key={r} className="rounded-lg border border-dashed border-border bg-card/40 p-4">
-            <div className="mb-3 flex items-center gap-3">
-              <span className="font-display text-sm uppercase tracking-widest text-gold">
-                Rodada {r + 1}
-              </span>
-              {Array.from(byRecordGroup.keys()).map((g) => (
-                <span
-                  key={g}
-                  className={`border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-widest ${
-                    isQualRound(g)
-                      ? "border-emerald-500/60 text-emerald-400"
-                      : isElimRound(g)
-                        ? "border-blood/60 text-red-400"
-                        : "border-border text-muted-foreground"
-                  }`}
-                >
-                  {isQualRound(g) ? "✅ " : isElimRound(g) ? "❌ " : ""}
-                  {g}
-                </span>
-              ))}
-            </div>
-
-            {/* Confrontos agrupados por faixa de recorde */}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {rm.map((m) => {
-                const ta = m.teamAId ? teamByIdAll.get(m.teamAId) : null;
-                const tb = m.teamBId ? teamByIdAll.get(m.teamBId) : null;
-                const ra = m.teamAId ? records.get(m.teamAId) : undefined;
-                const rb = m.teamBId ? records.get(m.teamBId) : undefined;
-                // Recorde pré-jogo
-                const wa = m.winnerId === m.teamAId ? (ra?.w ?? 0) - 1 : (ra?.w ?? 0);
-                const la = m.winnerId === m.teamAId ? (ra?.l ?? 0) : (ra?.l ?? 0) - 1;
-                const wb = m.winnerId === m.teamBId ? (rb?.w ?? 0) - 1 : (rb?.w ?? 0);
-                const lb = m.winnerId === m.teamBId ? (rb?.l ?? 0) : (rb?.l ?? 0) - 1;
-
-                const isQual = Math.max(wa, wb) === cfg.winsToAdvance - 1;
-                const isElim = Math.max(la, lb) === cfg.lossesToEliminate - 1;
-
-                return (
+  const columns = Array.from({ length: colCount }, (_, col) => {
+    const r = rounds[col];
+    const ms =
+      r === undefined
+        ? []
+        : phase.matches.filter((m) => (m.round ?? 0) === r && !m.bye && m.teamAId && m.teamBId);
+    const groups = new Map<string, Match[]>();
+    for (const m of ms) {
+      const p = pre.get(m.id);
+      const key = p ? `${Math.max(p.a.w, p.b.w)}-${Math.max(p.a.l, p.b.l)}` : "?";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(m);
+    }
+    const ordered = [...groups.entries()].sort(([a], [b]) => {
+      const [wa = 0, la = 0] = a.split("-").map(Number);
+      const [wb = 0, lb = 0] = b.split("-").map(Number);
+      return wb - wa || la - lb;
+    });
+    const wins = finishBoxes(col).filter((b) => (b as { key: string }).key.startsWith("w"));
+    const loses = finishBoxes(col).filter((b) => (b as { key: string }).key.startsWith("l"));
+    if (!ordered.length && !wins.length && !loses.length) return null;
+    return (
+      <div key={col} className="flex w-64 shrink-0 flex-col gap-4">
+        {wins}
+        {ordered.map(([key, list]) => {
+          const [gw, gl] = key.split("-").map(Number);
+          const decisive = gw === W - 1 || gl === L - 1;
+          return (
+            <div key={key}>
+              <div
+                className={`mb-1 font-display text-xl font-bold ${
+                  decisive ? "text-gold" : "text-foreground"
+                }`}
+              >
+                {key}
+              </div>
+              <div className="space-y-1">
+                {list.map((m) => (
                   <div key={m.id}>
-                    {/* Etiqueta do grupo de recorde */}
-                    <div
-                      className={`mb-1 flex items-center gap-1.5 border px-2 py-0.5 ${
-                        isQual
-                          ? "border-emerald-500/50 bg-emerald-500/10"
-                          : isElim
-                            ? "border-blood/50 bg-blood/10"
-                            : "border-border/50 bg-black/20"
-                      }`}
-                    >
-                      <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
-                        {isQual ? "✅ Classifica" : isElim ? "❌ Elimina" : "Em jogo"}
-                      </span>
-                      <span className="ml-auto flex items-center gap-1 text-[9px] font-mono text-muted-foreground">
-                        <RecordBadge rec={{ w: wa, l: la }} />
-                        <span>vs</span>
-                        <RecordBadge rec={{ w: wb, l: lb }} />
-                      </span>
-                    </div>
-                    {renderMatch(m.id)}
+                    <MatchRow
+                      m={m}
+                      teamById={teamById}
+                      open={openId === m.id}
+                      onToggle={() => setOpenId(openId === m.id ? null : m.id)}
+                    />
                   </div>
-                );
-              })}
+                ))}
+              </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
+        {loses}
+      </div>
+    );
+  });
+
+  const openMatch = openId ? phase.matches.find((m) => m.id === openId) : null;
+
+  return (
+    <div className="space-y-4">
+      <div className="overflow-x-auto rounded-lg border border-border bg-muted/30 p-4">
+        <div className="flex min-w-max items-start gap-6">{columns}</div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Toque num confronto para ver detalhes ou jogar a partida. {W} vitórias classificam, {L}{" "}
+        derrotas eliminam.
+      </p>
+      {openMatch && <div className="max-w-xl">{renderMatch(openMatch.id)}</div>}
     </div>
   );
 }
