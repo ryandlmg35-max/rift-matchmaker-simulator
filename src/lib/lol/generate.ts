@@ -744,7 +744,13 @@ export function automaticPlayInAdvanceCount(teamCount: number): number {
   if (teamCount === 2 || teamCount === 3) return 1;
   if (teamCount === 4 || teamCount === 5) return 2;
   if (teamCount === 6 || teamCount === 7) return 3;
-  return Math.min(4, Math.floor(teamCount / 2));
+  // Campeonatos livres: classifica a maior potência de 2 que caiba em metade
+  // dos inscritos (ex.: 50 times → 16), sem teto fixo. Worlds/MSI gravam o
+  // próprio advanceCount e não passam por aqui.
+  const half = Math.floor(teamCount / 2);
+  let power = 4;
+  while (power * 2 <= half) power *= 2;
+  return power;
 }
 
 type BracketLoss = {

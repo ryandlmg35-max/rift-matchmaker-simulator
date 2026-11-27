@@ -87,6 +87,8 @@ interface DraftPhase {
   kind: PhaseKind;
   config: PhaseConfig;
   groupAssignments?: Record<string, number>;
+  /** Play-in livre: quantos times avançam (vazio = automático). */
+  advanceCount?: number;
 }
 
 const defaultConfigFor = (kind: PhaseKind): PhaseConfig => {
@@ -539,7 +541,13 @@ function CreatePage() {
         matches,
         seededTeamIds: teamIdsForPhase,
         directTeamIds: isIntlMain ? plan.directTeamIds : undefined,
-        advanceCount: isIntlPlayIn ? (playInEmpty ? 0 : plan.qualifiersToMain) : undefined,
+        advanceCount: isIntlPlayIn
+          ? playInEmpty
+            ? 0
+            : plan.qualifiersToMain
+          : isPlayInPhaseName(dp.name) && dp.advanceCount && teamIdsForPhase.length > 1
+            ? Math.min(dp.advanceCount, teamIdsForPhase.length - 1)
+            : undefined,
         internationalPlayIn: isIntlPlayIn ? true : undefined,
         skipped: playInEmpty ? true : undefined,
       };
@@ -1657,7 +1665,7 @@ function CreatePage() {
                           ? previewPlanA.active && i === previewPlanA.playInPhaseIndex
                             ? previewPlanA.qualifiersToMain
                             : i === 0
-                              ? automaticPlayInAdvanceCount(teamsA.length)
+                              ? (p.advanceCount ?? automaticPlayInAdvanceCount(teamsA.length))
                               : undefined
                           : undefined
                       }
@@ -1668,6 +1676,11 @@ function CreatePage() {
                       }
                       onConfig={(patch) => updatePhaseConfigAt(1, i, patch)}
                       onAssignments={(a) => updatePhaseAt(1, i, { groupAssignments: a })}
+                      onAdvanceCount={
+                        isPlayInPhaseName(p.name) && !(previewPlanA.active && i === previewPlanA.playInPhaseIndex)
+                          ? (n) => updatePhaseAt(1, i, { advanceCount: n })
+                          : undefined
+                      }
                     />
                   ))}
                 </div>
@@ -1705,7 +1718,7 @@ function CreatePage() {
                             ? previewPlanB.active && i === previewPlanB.playInPhaseIndex
                               ? previewPlanB.qualifiersToMain
                               : i === 0
-                                ? automaticPlayInAdvanceCount(teamsB.length)
+                                ? (p.advanceCount ?? automaticPlayInAdvanceCount(teamsB.length))
                                 : undefined
                             : undefined
                         }
@@ -1716,6 +1729,11 @@ function CreatePage() {
                         }
                         onConfig={(patch) => updatePhaseConfigAt(2, i, patch)}
                         onAssignments={(a) => updatePhaseAt(2, i, { groupAssignments: a })}
+                        onAdvanceCount={
+                          isPlayInPhaseName(p.name) && !(previewPlanB.active && i === previewPlanB.playInPhaseIndex)
+                            ? (n) => updatePhaseAt(2, i, { advanceCount: n })
+                            : undefined
+                        }
                       />
                     ))}
                   </div>
@@ -2023,7 +2041,9 @@ function PhaseConfigBlock({
   accent,
   onConfig,
   onAssignments,
+  onAdvanceCount,
 }: {
+  onAdvanceCount?: (n: number | undefined) => void;
   index: number;
   isFirst: boolean;
   phase: DraftPhase;
@@ -2071,7 +2091,25 @@ function PhaseConfigBlock({
               {slotsNote}
             </div>
           ) : null}
-          {advanceCount !== undefined ? (
+          {onAdvanceCount ? (
+            <label className="mt-1 flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-gold">
+              Classificam
+              <input
+                type="number"
+                min={1}
+                max={Math.max(1, (entrantCount ?? teams.length) - 1)}
+                value={phase.advanceCount ?? ""}
+                placeholder={advanceCount !== undefined ? String(advanceCount) : "auto"}
+                onChange={(e) => {
+                  const n = parseInt(e.target.value, 10);
+                  onAdvanceCount(Number.isFinite(n) && n > 0 ? n : undefined);
+                }}
+                className="w-16 border border-gold bg-ink px-1 py-0.5 text-bone"
+                aria-label="Quantos times passam do play-in"
+              />
+              {phase.advanceCount ? "" : "(automático)"}
+            </label>
+          ) : advanceCount !== undefined ? (
             <div className="text-[10px] font-bold uppercase tracking-wider text-gold">
               {advanceCount} {advanceCount === 1 ? "classifica" : "classificam"} automaticamente
             </div>
