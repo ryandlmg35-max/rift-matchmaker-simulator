@@ -85,6 +85,9 @@ export function getPlayerSalary(
   career?: CareerLedger,
   game: GameId = "lol",
 ): number {
+  if (typeof player.salary === "number" && player.salary > 0) {
+    return Math.round(player.salary);
+  }
   const attrs = getResolvedAttrs(player.attrs, player.ign, player.role, player.country, player.age);
   const overall = Math.round(
     attrs.mechanics * 0.35 +

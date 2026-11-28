@@ -78,6 +78,13 @@ export function TeamProfileDrawer({
   const [customIgn, setCustomIgn] = useState("");
   const [customRole, setCustomRole] = useState<PlayerRole>("mid");
   const [customOvr, setCustomOvr] = useState<number>(65);
+  const [customSplits, setCustomSplits] = useState<number>(2);
+
+  // Modal de Negociação Contratual
+  const [negotiatingItem, setNegotiatingItem] = useState<MarketItem | null>(null);
+  const [contractSplits, setContractSplits] = useState<number>(2);
+  const [offeredSalary, setOfferedSalary] = useState<number>(100);
+  const [signOnBonus, setSignOnBonus] = useState<number>(0);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -95,6 +102,14 @@ export function TeamProfileDrawer({
       ? "cs2"
       : game);
 
+  const controlledClub = storeCareer.controlledClub;
+  const isMyClub =
+    !!controlledClub &&
+    controlledClub.game === activeGame &&
+    controlledClub.teamName.trim().toLowerCase() === normKey;
+  const anotherClubControlled = !!controlledClub && !isMyClub;
+  const isEffectiveManage = isMyClub || manageMode;
+
   const liveTeam =
     storeChampionships
       .filter((c) => (c.game ?? "lol") === activeGame)
@@ -103,7 +118,7 @@ export function TeamProfileDrawer({
 
   const roster = liveTeam.roster && liveTeam.roster.length > 0
     ? liveTeam.roster
-    : manageMode
+    : isEffectiveManage
       ? []
       : (ensureRoster(liveTeam) ?? []);
   const starters = pickStarters(roster);
@@ -129,13 +144,6 @@ export function TeamProfileDrawer({
     return role.toUpperCase();
   };
 
-  const controlledClub = storeCareer.controlledClub;
-  const isMyClub =
-    !!controlledClub &&
-    controlledClub.game === activeGame &&
-    controlledClub.teamName.trim().toLowerCase() === normKey;
-  const anotherClubControlled = !!controlledClub && !isMyClub;
-
   const handleFirePlayer = (playerId: string) => {
     if (!isMyClub) return;
     const fired = roster.find((p) => p.id === playerId);
@@ -156,11 +164,23 @@ export function TeamProfileDrawer({
     controlTeamRoster(activeGame, liveTeam.name, next);
   };
 
-  const handleHireFromMarket = (item: MarketItem) => {
+  const openNegotiation = (item: MarketItem) => {
+    setNegotiatingItem(item);
+    setContractSplits(2);
+    setOfferedSalary(item.salary);
+    setSignOnBonus(0);
+  };
+
+  const confirmHire = (
+    item: MarketItem,
+    splits: number,
+    salary: number,
+    bonus: number,
+  ) => {
     if (!isMyClub) return;
     const candidate = item.player;
-    const totalCost = item.salary + item.buyout;
-    if (totalCost > availableBudget) return;
+    const immediateCost = item.buyout + bonus;
+    if (immediateCost > availableBudget) return;
     const existingIds = new Set(roster.map((p) => p.ign.trim().toLowerCase()));
     if (existingIds.has(candidate.ign.trim().toLowerCase())) return;
     const hasStarterInRole = roster.some((p) => !p.sub && p.role === candidate.role);
@@ -168,17 +188,19 @@ export function TeamProfileDrawer({
       ...candidate,
       id: candidate.id || uid(),
       sub: hasStarterInRole,
-      contractSplits: playerOverall(candidate) >= 82 ? 3 : 2,
+      contractSplits: splits,
+      salary: salary,
     };
     controlTeamRoster(activeGame, liveTeam.name, [...roster, hired], {
       removePlayerIgnFromOthers: candidate.ign,
     });
     adjustControlledCash(
-      -totalCost,
-      item.buyout > 0
-        ? `Contratação: ${candidate.ign} ($${item.salary}k + $${item.buyout}k multa)`
-        : `Contratação: ${candidate.ign}`,
+      -immediateCost,
+      `Contratação: ${candidate.ign} (${splits} splits · $${salary}k/split${
+        item.buyout > 0 ? ` · Multa $${item.buyout}k` : ""
+      }${bonus > 0 ? ` · Luvas $${bonus}k` : ""})`,
     );
+    setNegotiatingItem(null);
   };
 
   const handleHireCustom = () => {
@@ -194,7 +216,8 @@ export function TeamProfileDrawer({
       age: 21,
       sub: hasStarterInRole,
       custom: true,
-      contractSplits: clamped >= 82 ? 3 : 2,
+      contractSplits: customSplits,
+      salary: customEstimatedSalary,
       attrs: {
         mechanics: clamped,
         gameIq: Math.max(20, Math.min(98, clamped - 1)),
@@ -207,7 +230,7 @@ export function TeamProfileDrawer({
       },
     };
     controlTeamRoster(activeGame, liveTeam.name, [...roster, newPlayer]);
-    adjustControlledCash(-customEstimatedSalary, `Contratação: ${ign}`);
+    adjustControlledCash(-customEstimatedSalary, `Contratação: ${ign} (${customSplits} splits)`);
     setCustomIgn("");
   };
 
@@ -269,7 +292,7 @@ export function TeamProfileDrawer({
   }
 
   const evaluatedMarket = useMemo<MarketItem[]>(() => {
-    if (!manageMode) return [];
+    if (!isEffectiveManage) return [];
     const currentIgns = new Set(roster.map((p) => p.ign.trim().toLowerCase()));
     const seen = new Set<string>();
     const raw: { player: Player; currentTeam: Team | null; teamName: string; isFree: boolean }[] = [];
@@ -412,7 +435,7 @@ export function TeamProfileDrawer({
       };
     });
   }, [
-    manageMode,
+    isEffectiveManage,
     roster,
     storeChampionships,
     activeGame,
@@ -803,34 +826,19 @@ export function TeamProfileDrawer({
                         setManageMode(true);
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 rounded border border-gold/50 bg-gold/10 px-2 py-1 text-[11px] font-mono text-gold transition-colors hover:bg-gold/20"
+                    className="inline-flex items-center gap-1.5 rounded border border-gold/50 bg-gold/10 px-2.5 py-1 text-[11px] font-mono font-bold text-gold transition-colors hover:bg-gold/20"
                   >
                     <SlidersHorizontal className="h-3 w-3" />
                     Assumir e controlar time
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setManageMode((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-mono transition-colors ${
-                      manageMode
-                        ? "border-gold/60 bg-gold/15 text-gold"
-                        : "border-border/50 bg-transparent text-muted-foreground hover:border-gold/40 hover:text-foreground"
-                    }`}
-                  >
-                    <SlidersHorizontal className="h-3 w-3" />
-                    {manageMode
-                      ? "Concluir"
-                      : `Controlar elenco${
-                          (controlledClub.offers.length + controlledClub.alerts.length) > 0
-                            ? ` (${controlledClub.offers.length + controlledClub.alerts.length})`
-                            : ""
-                        }`}
-                  </button>
-                )}
+                ) : isMyClub ? (
+                  <span className="inline-flex items-center gap-1.5 rounded border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-300">
+                    👑 Seu Clube Oficial
+                  </span>
+                ) : null}
               </div>
 
-              {manageMode && isMyClub && controlledClub && (
+              {isMyClub && controlledClub && (
                 <div className="space-y-3">
                   {/* Painel financeiro real do clube (Patrocínio + Premiação + Caixa) */}
                   <div className="rounded-xl border border-emerald-500/30 bg-card/50 p-3 space-y-2">
@@ -863,8 +871,10 @@ export function TeamProfileDrawer({
                         <button
                           type="button"
                           onClick={() => {
-                            releaseControlledClub();
-                            setManageMode(false);
+                            if (window.confirm(`Tem certeza que deseja renunciar e deixar o cargo de dono da equipe ${liveTeam.name}?`)) {
+                              releaseControlledClub();
+                              setManageMode(false);
+                            }
                           }}
                           className="rounded border border-blood/40 bg-blood/10 px-2 py-0.5 text-[10px] text-blood hover:bg-blood/20"
                         >
@@ -1105,18 +1115,18 @@ export function TeamProfileDrawer({
                                   <span className="text-[11px] font-mono font-bold text-gold">
                                     {item.ovr}
                                   </span>
-                                  {item.status === "accessible" ? (
+                                  {item.status === "accessible" || item.status === "expensive" ? (
                                     <button
                                       type="button"
-                                      onClick={() => handleHireFromMarket(item)}
-                                      className="rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300 hover:bg-emerald-500/25"
+                                      onClick={() => openNegotiation(item)}
+                                      className={`rounded border px-2.5 py-1 text-[10px] font-bold uppercase transition-all ${
+                                        item.status === "expensive"
+                                          ? "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                                          : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                                      }`}
                                     >
-                                      Contratar
+                                      Negociar
                                     </button>
-                                  ) : item.status === "expensive" ? (
-                                    <span className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-mono text-amber-300">
-                                      Caro
-                                    </span>
                                   ) : (
                                     <span className="rounded border border-border/40 bg-black/30 px-2 py-0.5 text-[10px] font-mono text-muted-foreground">
                                       Recusa
@@ -1189,9 +1199,25 @@ export function TeamProfileDrawer({
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-[11px] font-mono text-muted-foreground">
+                          <span>Duração:</span>
+                          {[1, 2, 3, 4].map((s) => (
+                            <button
+                              key={s}
+                              type="button"
+                              onClick={() => setCustomSplits(s)}
+                              className={`rounded border px-2 py-0.5 text-[10px] font-bold ${
+                                customSplits === s
+                                  ? "border-gold bg-gold/20 text-gold"
+                                  : "border-border/50 text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {s} {s === 1 ? "split" : "splits"}
+                            </button>
+                          ))}
+                        </div>
                         <div className="flex items-center gap-1 text-[10px] font-mono">
                           {[
-                            { label: "Fraco 42", val: 42 },
                             { label: "Médio 62", val: 62 },
                             { label: "Forte 78", val: 78 },
                             { label: "Craque 90", val: 90 },
@@ -1216,7 +1242,7 @@ export function TeamProfileDrawer({
                           disabled={!customIgn.trim() || customEstimatedSalary > availableBudget}
                           className="rounded border border-emerald-500/40 bg-emerald-500/20 px-3 py-1 text-[11px] font-bold uppercase text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-40"
                         >
-                          {customEstimatedSalary > availableBudget ? "Sem orçamento" : "Contratar"}
+                          {customEstimatedSalary > availableBudget ? "Sem orçamento" : `Contratar (${customSplits} splits)`}
                         </button>
                       </div>
                     </div>
@@ -1258,6 +1284,15 @@ export function TeamProfileDrawer({
                                   {player.real}
                                 </span>
                               ) : null}
+                              <div className="flex items-center gap-2 mt-0.5 text-[10px] font-mono text-muted-foreground">
+                                <span className="text-emerald-300 font-semibold">
+                                  ${getPlayerSalary(player, liveTeam.region, career, activeGame)}k/split
+                                </span>
+                                <span>·</span>
+                                <span>
+                                  Contrato: <strong className="text-foreground">{getPlayerContractSplits(player)}</strong> {getPlayerContractSplits(player) === 1 ? "split" : "splits"}
+                                </span>
+                              </div>
                             </div>
                           </div>
 
@@ -1286,7 +1321,7 @@ export function TeamProfileDrawer({
                                 {player.attrs.clutch}
                               </span>
                             </div>
-                            {manageMode && (
+                            {isEffectiveManage && (
                               <div
                                 className="flex items-center gap-1 pl-1 border-l border-border/50"
                                 onClick={(e) => e.stopPropagation()}
@@ -1361,15 +1396,20 @@ export function TeamProfileDrawer({
                           <span className="w-12 text-center rounded bg-muted/40 px-1 py-0.5 text-[11px] font-mono uppercase text-muted-foreground">
                             {roleLabel(player.role)}
                           </span>
-                          <span className="font-display text-xs font-semibold text-foreground">
-                            {player.ign}
-                          </span>
+                          <div>
+                            <span className="font-display text-xs font-semibold text-foreground block">
+                              {player.ign}
+                            </span>
+                            <span className="text-[10px] font-mono text-muted-foreground block">
+                              ${getPlayerSalary(player, liveTeam.region, career, activeGame)}k · {getPlayerContractSplits(player)}s
+                            </span>
+                          </div>
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-mono text-muted-foreground">
                             OVR {playerOverall(player)}
                           </span>
-                          {manageMode && (
+                          {isEffectiveManage && (
                             <div
                               className="flex items-center gap-1 pl-1 border-l border-border/50"
                               onClick={(e) => e.stopPropagation()}
@@ -1452,6 +1492,233 @@ export function TeamProfileDrawer({
           onClose={() => setSelectedPlayer(null)}
         />
       ) : null}
+
+      {negotiatingItem && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in"
+          onClick={() => setNegotiatingItem(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-gold/40 bg-[#0d0e12] p-5 shadow-2xl text-foreground space-y-4 animate-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-border/60 pb-3">
+              <div className="flex items-center gap-2.5">
+                <PlayerAvatar ign={negotiatingItem.player.ign} role={negotiatingItem.player.role} size="sm" />
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded bg-muted/60 px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase text-gold">
+                      {roleLabel(negotiatingItem.player.role)}
+                    </span>
+                    <CountryFlag code={negotiatingItem.player.country} size="xs" />
+                    <h3 className="font-display text-base font-bold text-foreground">
+                      {negotiatingItem.player.ign}
+                    </h3>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground font-mono">
+                    OVR <strong className="text-gold">{negotiatingItem.ovr}</strong> · {negotiatingItem.teamName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNegotiatingItem(null)}
+                className="rounded-lg p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Exigências & Condições */}
+            <div className="rounded-xl border border-border/50 bg-black/40 p-3 space-y-1.5 text-xs font-mono">
+              <div className="flex justify-between items-center text-muted-foreground">
+                <span>Salário base esperado:</span>
+                <strong className="text-emerald-300 font-bold">${negotiatingItem.salary}k / split</strong>
+              </div>
+              {negotiatingItem.buyout > 0 ? (
+                <div className="flex justify-between items-center text-muted-foreground">
+                  <span>Multa rescisória ({negotiatingItem.teamName}):</span>
+                  <strong className="text-amber-300 font-bold">${negotiatingItem.buyout}k à vista</strong>
+                </div>
+              ) : (
+                <div className="flex justify-between items-center text-emerald-400">
+                  <span>Status contratual:</span>
+                  <span className="font-bold">Agente Livre (Sem multa)</span>
+                </div>
+              )}
+            </div>
+
+            {/* 1. Duração do Contrato */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block font-mono">
+                Duração do Contrato
+              </label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {[
+                  { splits: 1, label: "1 Split" },
+                  { splits: 2, label: "2 Splits (1 Ano)" },
+                  { splits: 3, label: "3 Splits" },
+                  { splits: 4, label: "4 Splits" },
+                ].map((opt) => (
+                  <button
+                    key={opt.splits}
+                    type="button"
+                    onClick={() => setContractSplits(opt.splits)}
+                    className={`rounded-lg border px-1.5 py-2 text-[10px] font-mono font-bold transition-all text-center ${
+                      contractSplits === opt.splits
+                        ? "border-gold bg-gold/20 text-gold shadow-[0_0_10px_rgba(234,179,8,0.2)]"
+                        : "border-border/50 bg-black/20 text-muted-foreground hover:border-gold/30 hover:text-foreground"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 2. Salário Oferecido */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <label className="font-bold uppercase tracking-wider text-muted-foreground font-mono">
+                  Salário Oferecido
+                </label>
+                <span className="font-mono text-emerald-300 font-bold">
+                  ${offeredSalary}k <span className="text-[10px] text-muted-foreground">/ split</span>
+                </span>
+              </div>
+              <input
+                type="range"
+                min={Math.max(20, Math.round(negotiatingItem.salary * 0.5))}
+                max={Math.round(negotiatingItem.salary * 2.5)}
+                step={5}
+                value={offeredSalary}
+                onChange={(e) => setOfferedSalary(Number(e.target.value))}
+                className="w-full accent-gold cursor-pointer"
+              />
+              <div className="flex justify-between gap-1 text-[10px] font-mono text-muted-foreground">
+                <button
+                  type="button"
+                  onClick={() => setOfferedSalary(Math.round(negotiatingItem.salary * 0.85))}
+                  className="hover:text-gold"
+                >
+                  -15% (${Math.round(negotiatingItem.salary * 0.85)}k)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOfferedSalary(negotiatingItem.salary)}
+                  className="text-gold font-bold hover:underline"
+                >
+                  Pedida (${negotiatingItem.salary}k)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOfferedSalary(Math.round(negotiatingItem.salary * 1.25))}
+                  className="hover:text-gold"
+                >
+                  +25% (${Math.round(negotiatingItem.salary * 1.25)}k)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOfferedSalary(Math.round(negotiatingItem.salary * 1.5))}
+                  className="hover:text-gold"
+                >
+                  +50% (${Math.round(negotiatingItem.salary * 1.5)}k)
+                </button>
+              </div>
+            </div>
+
+            {/* 3. Luvas / Bônus de Assinatura */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <label className="font-bold uppercase tracking-wider text-muted-foreground font-mono">
+                  Luvas / Bônus de Assinatura (À vista)
+                </label>
+                <span className="font-mono text-amber-300 font-bold">${signOnBonus}k</span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {[0, 50, 150, 300].map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => setSignOnBonus(b)}
+                    className={`rounded-lg border px-2 py-1 text-[10px] font-mono transition-colors ${
+                      signOnBonus === b
+                        ? "border-amber-400 bg-amber-400/20 text-amber-300 font-bold"
+                        : "border-border/40 bg-black/20 text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {b === 0 ? "Sem luvas" : `+$${b}k`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Termômetro de Aceitação do Jogador */}
+            <div className="rounded-xl border border-border/40 bg-card/30 p-2.5 text-xs flex items-center justify-between font-mono">
+              <span className="text-muted-foreground">Disposição do jogador:</span>
+              {offeredSalary < negotiatingItem.salary * 0.75 && signOnBonus < 100 ? (
+                <span className="text-blood font-bold">
+                  ❌ Proposta muito baixa (recusará)
+                </span>
+              ) : offeredSalary < negotiatingItem.salary && signOnBonus === 0 ? (
+                <span className="text-amber-400 font-bold">
+                  ⚠️ Hesitante (ofereça luvas)
+                </span>
+              ) : offeredSalary >= negotiatingItem.salary * 1.2 ? (
+                <span className="text-gold font-bold">
+                  ⭐ Entusiasmado com o contrato!
+                </span>
+              ) : (
+                <span className="text-emerald-400 font-bold">
+                  ✅ Proposta aceita pelo jogador
+                </span>
+              )}
+            </div>
+
+            {/* Resumo do Caixa */}
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3 space-y-1 text-xs font-mono">
+              <div className="flex justify-between text-muted-foreground">
+                <span>Débito Imediato no Caixa (Multa + Luvas):</span>
+                <strong className="text-emerald-300 font-bold">
+                  -${negotiatingItem.buyout + signOnBonus}k
+                </strong>
+              </div>
+              <div className="flex justify-between text-muted-foreground">
+                <span>Seu Caixa Disponível:</span>
+                <strong className="text-foreground">${availableBudget}k</strong>
+              </div>
+              {negotiatingItem.buyout + signOnBonus > availableBudget && (
+                <p className="text-[11px] text-blood font-bold pt-1">
+                  ⚠️ Saldo em caixa insuficiente para cobrir os custos imediatos desta contratação.
+                </p>
+              )}
+            </div>
+
+            {/* Ações */}
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/50">
+              <button
+                type="button"
+                onClick={() => setNegotiatingItem(null)}
+                className="rounded-lg border border-border/60 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={
+                  (offeredSalary < negotiatingItem.salary * 0.75 && signOnBonus < 100) ||
+                  negotiatingItem.buyout + signOnBonus > availableBudget
+                }
+                onClick={() => confirmHire(negotiatingItem, contractSplits, offeredSalary, signOnBonus)}
+                className="rounded-lg border border-gold bg-gold/20 px-4 py-1.5 text-xs font-bold text-gold hover:bg-gold/30 disabled:opacity-40 disabled:cursor-not-allowed shadow-[0_0_15px_rgba(234,179,8,0.2)]"
+              >
+                ✍️ Assinar Contrato Oficial
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 

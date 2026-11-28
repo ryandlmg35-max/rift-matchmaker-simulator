@@ -46,6 +46,8 @@ export interface Player {
   real?: string;
   /** Potencial de evolução (teto de crescimento do jogador). */
   pot?: number;
+  /** Salário negociado em $k por split (se definido pelo usuário). */
+  salary?: number;
 }
 
 export interface Team {
