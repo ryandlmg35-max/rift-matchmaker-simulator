@@ -1103,7 +1103,7 @@ export function planInternationalField(params: {
   // O número de classificados não pode ultrapassar a cota ideal do formato nem
   // as vagas regionais sobrantes (se menores), garantindo que sempre haja eliminação.
   const targetQualifiers = computePlayInQualifiers(playInCount);
-  const qualifiersToMain =
+  let qualifiersToMain =
     playInCount <= 1
       ? 0
       : Math.max(
@@ -1114,6 +1114,18 @@ export function planInternationalField(params: {
             unusedRegionalSlots > 0 ? unusedRegionalSlots : targetQualifiers,
           ),
         );
+
+  // Na Fase Suíça, (diretos + classificados do play-in) precisa ser PAR;
+  // se ficar ímpar (ex: 15 diretos + 2 do play-in = 17), um time ganha BYE na
+  // rodada 1 e quebra todos os cruzamentos (1-0 × 0-1, 2-0 × 1-1).
+  const hasSwissPhase = phases.some((p) => p.kind === "swiss");
+  if (hasSwissPhase && playInCount >= 2 && (directCount + qualifiersToMain) % 2 === 1) {
+    if (qualifiersToMain + 1 <= playInCount - 1) {
+      qualifiersToMain += 1;
+    } else if (qualifiersToMain - 1 >= 1) {
+      qualifiersToMain -= 1;
+    }
+  }
 
   // ---------- TAMANHO DO EVENTO = VAGAS DO HALL DA FAMA ----------
   // Em evento internacional NÃO existe "número de vagas fixo": o tamanho do
