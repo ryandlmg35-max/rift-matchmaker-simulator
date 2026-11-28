@@ -379,6 +379,15 @@ export interface ClubAlert {
   createdAt: string;
 }
 
+export interface ClubHostilityEntry {
+  teamName: string;
+  /** 1 = Irritado (+60% multa), 2 = Em Guerra (+150% multa + contra-ataque), 3+ = Embargo / Inimigo Mortal (+250% multa) */
+  level: number;
+  raidedPlayers: string[];
+  lastStatement?: string;
+  updatedAt: string;
+}
+
 export interface ControlledClubState {
   game: GameId;
   teamName: string;
@@ -390,6 +399,8 @@ export interface ControlledClubState {
   alerts: ClubAlert[];
   ledgerLog?: { id: string; label: string; delta: number; at: string }[];
   claimedRewards?: Record<string, true>;
+  /** Clubes rivais furiosos por assédio / compra de jogadores (chave = nome minúsculo) */
+  hostility?: Record<string, ClubHostilityEntry>;
 }
 
 /**

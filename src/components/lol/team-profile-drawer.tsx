@@ -43,6 +43,7 @@ import { getPlayerCareerAwards } from "@/lib/lol/mvp";
 import {
   buildSimulatorUniverseContext,
   evaluateContractWithAI,
+  generateRivalRaidReactionWithAI,
   isGeminiEnabled,
   type ContractNegotiationAIResult,
 } from "@/lib/lol/ai-brain";
@@ -69,6 +70,7 @@ export function TeamProfileDrawer({
     claimControlledClub,
     releaseControlledClub,
     adjustControlledCash,
+    recordClubRaid,
     respondClubOffer,
     dismissClubAlert,
   } = useStore();
@@ -85,6 +87,13 @@ export function TeamProfileDrawer({
   const [marketView, setMarketView] = useState<"players" | "teams">("players");
   const [browseTeamKey, setBrowseTeamKey] = useState<string | null>(null);
   const [teamQuery, setTeamQuery] = useState("");
+  const [rivalRageBanner, setRivalRageBanner] = useState<{
+    teamName: string;
+    level: number;
+    headline: string;
+    quote: string;
+    counterAttackIgn?: string;
+  } | null>(null);
   const [customIgn, setCustomIgn] = useState("");
   const [customRole, setCustomRole] = useState<PlayerRole>("mid");
   const [customOvr, setCustomOvr] = useState<number>(65);
@@ -298,6 +307,76 @@ export function TeamProfileDrawer({
         item.buyout > 0 ? ` · Multa $${item.buyout}k` : ""
       }${bonus > 0 ? ` · Luvas $${bonus}k` : ""})`,
     );
+
+    // Se tirou jogador de outro clube ativo, o clube rival fica PUTO (e pode revidar!)
+    if (!item.isFree && item.teamName) {
+      const victimKey = item.teamName.trim().toLowerCase();
+      const prevHost = storeCareer.controlledClub?.hostility?.[victimKey];
+      const nextRaided = Array.from(new Set([...(prevHost?.raidedPlayers ?? []), candidate.ign]));
+      // Escolhe um titular nosso como alvo de revide caso chegue no nível 2 (Guerra)
+      const myStarters = pickStarters(roster).filter(
+        (p) => p.ign.trim().toLowerCase() !== candidate.ign.trim().toLowerCase(),
+      );
+      const revideTarget =
+        myStarters.length > 0
+          ? [...myStarters].sort((a, b) => playerOverall(b) - playerOverall(a))[0]
+          : undefined;
+      const revideOfferK = revideTarget
+        ? Math.round(getPlayerSalary(revideTarget, teamRegionEff, career, activeGame) * 3.5)
+        : 0;
+
+      const nextLevel = recordClubRaid({
+        victimTeamName: item.teamName,
+        playerIgn: candidate.ign,
+        playerOvr: item.ovr,
+        counterTarget: revideTarget
+          ? { playerIgn: revideTarget.ign, role: revideTarget.role, offerK: revideOfferK }
+          : undefined,
+      });
+
+      const fallbackHeadline =
+        nextLevel >= 3
+          ? `⛔ ${item.teamName.toUpperCase()} ROMPE RELAÇÕES COM A ${liveTeam.name.toUpperCase()}!`
+          : nextLevel === 2
+            ? `🔥 DIRETORIA DA ${item.teamName.toUpperCase()} DECLARA GUERRA!`
+            : `😠 ${item.teamName.toUpperCase()} FURIOSA COM ASSÉDIO POR ${candidate.ign.toUpperCase()}`;
+      const fallbackQuote =
+        nextLevel >= 3
+          ? `O que a ${liveTeam.name} está fazendo é vergonhoso. Não negociamos mais em condições normais com esse clube — multa triplicada!`
+          : nextLevel === 2
+            ? `Tirar ${candidate.ign} foi a gota d'água. A ${liveTeam.name} quer guerra de dinheiro? Então vamos atrás dos titulares deles também!`
+            : `A ${liveTeam.name} acha que pode comprar todo mundo no cheque. Perdemos ${candidate.ign}, mas não vai sair barato da próxima vez!`;
+
+      setRivalRageBanner({
+        teamName: item.teamName,
+        level: nextLevel,
+        headline: fallbackHeadline,
+        quote: fallbackQuote,
+        counterAttackIgn: nextLevel >= 2 ? revideTarget?.ign : undefined,
+      });
+
+      if (isGeminiEnabled()) {
+        void generateRivalRaidReactionWithAI({
+          victimTeamName: item.teamName,
+          buyerTeamName: liveTeam.name,
+          playerIgn: candidate.ign,
+          hostilityLevel: nextLevel,
+          raidedPlayers: nextRaided,
+          game: activeGame,
+        })
+          .then((aiRes) => {
+            if (aiRes?.ceoQuote) {
+              setRivalRageBanner((prev) =>
+                prev && prev.teamName === item.teamName
+                  ? { ...prev, headline: aiRes.headline || prev.headline, quote: aiRes.ceoQuote }
+                  : prev,
+              );
+            }
+          })
+          .catch(() => undefined);
+      }
+    }
+
     setNegotiatingItem(null);
   };
 
@@ -391,6 +470,7 @@ export function TeamProfileDrawer({
     contractSplits: number;
     status: MarketStatus;
     reason?: string;
+    hostilityLevel?: number;
   }
 
   const evaluatedMarket = useMemo<MarketItem[]>(() => {
@@ -457,9 +537,16 @@ export function TeamProfileDrawer({
       const ovr = playerOverall(player);
       const salary = getPlayerSalary(player, teamRegionEff, career, activeGame);
       const contractSplits = isFree ? 0 : getPlayerContractSplits(player);
-      const buyout = isFree
+      const rawBuyout = isFree
         ? 0
         : getPlayerBuyout(player, currentTeam?.region || teamRegionEff, career, activeGame);
+      const victimHost = !isFree
+        ? storeCareer.controlledClub?.hostility?.[teamName.trim().toLowerCase()]
+        : undefined;
+      const hostilityLevel = victimHost?.level ?? 0;
+      const antiPoachMult =
+        hostilityLevel >= 3 ? 3.5 : hostilityLevel === 2 ? 2.5 : hostilityLevel === 1 ? 1.6 : 1;
+      const buyout = Math.round(rawBuyout * antiPoachMult);
       const totalCost = salary + buyout;
       const isImp = isPlayerImport(player, teamRegionEff);
       const replacingStarter = starters.find((s) => s.role === player.role);
@@ -491,6 +578,15 @@ export function TeamProfileDrawer({
         }
       }
 
+      const hostilityNote =
+        hostilityLevel >= 3
+          ? `⛔ ${teamName} em EMBARGO contra você (multa +250%)`
+          : hostilityLevel === 2
+            ? `🔥 ${teamName} em GUERRA com você (multa +150%)`
+            : hostilityLevel === 1
+              ? `😠 ${teamName} irritada com você (multa +60%)`
+              : undefined;
+
       if (uninterestedReason) {
         return {
           player,
@@ -501,7 +597,8 @@ export function TeamProfileDrawer({
           buyout,
           contractSplits,
           status: "uninterested" as const,
-          reason: uninterestedReason,
+          reason: hostilityNote ? `${hostilityNote} · ${uninterestedReason}` : uninterestedReason,
+          hostilityLevel,
         };
       }
 
@@ -519,6 +616,7 @@ export function TeamProfileDrawer({
             buyout > 0
               ? `Sem orçamento (Salário $${salary}k + Multa $${buyout}k > $${availableBudget}k)`
               : `Sem orçamento ($${salary}k > $${availableBudget}k)`,
+          hostilityLevel,
         };
       }
 
@@ -531,7 +629,8 @@ export function TeamProfileDrawer({
         buyout,
         contractSplits,
         status: "accessible" as const,
-        reason: departureNote,
+        reason: hostilityNote ?? departureNote,
+        hostilityLevel,
       };
     });
   }, [
@@ -549,6 +648,7 @@ export function TeamProfileDrawer({
     currentStarterImports,
     isSerieB,
     availableBudget,
+    storeCareer.controlledClub?.hostility,
   ]);
 
   const marketCounts = useMemo(
@@ -1252,6 +1352,42 @@ export function TeamProfileDrawer({
                         </span>
                       </div>
 
+                      {/* Banner de Reação Furiosa da Diretoria Rival após compra de jogador */}
+                      {rivalRageBanner && (
+                        <div className="rounded-lg border-2 border-rose-500/70 bg-gradient-to-r from-rose-950/70 via-black/80 to-amber-950/40 p-3 space-y-1.5 shadow-[0_0_24px_-6px_rgba(244,63,94,0.6)]">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="font-display text-sm font-black uppercase tracking-wider text-rose-300">
+                              {rivalRageBanner.headline}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setRivalRageBanner(null)}
+                              className="text-muted-foreground hover:text-bone"
+                              aria-label="Fechar aviso"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <p className="text-xs italic text-bone/95">
+                            “{rivalRageBanner.quote}” — <span className="not-italic text-rose-300 font-semibold">CEO da {rivalRageBanner.teamName}</span>
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5 font-mono text-[10px]">
+                            <span className="rounded border border-rose-400/50 bg-rose-500/20 px-2 py-0.5 font-bold text-rose-200">
+                              {rivalRageBanner.level >= 3
+                                ? "⛔ EMBARGO · Multa +250%"
+                                : rivalRageBanner.level === 2
+                                  ? "🔥 EM GUERRA · Multa +150%"
+                                  : "😠 IRRITADO · Multa +60%"}
+                            </span>
+                            {rivalRageBanner.counterAttackIgn && (
+                              <span className="rounded border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 font-bold text-amber-200">
+                                ⚔️ REVIDE: Enviaram proposta pra roubar {rivalRageBanner.counterAttackIgn}!
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
                       {/* Alternar entre lista de jogadores e navegação por time */}
                       <div className="flex items-center gap-1 text-[10px] font-mono">
                         {[
@@ -1334,17 +1470,40 @@ export function TeamProfileDrawer({
                                   Nenhum time encontrado.
                                 </p>
                               ) : (
-                                visibleMarketTeams.map((e) => (
+                                visibleMarketTeams.map((e) => {
+                                  const host = storeCareer.controlledClub?.hostility?.[e.key];
+                                  return (
                                   <button
                                     key={e.key}
                                     type="button"
                                     onClick={() => setBrowseTeamKey(e.key)}
-                                    className="flex items-center gap-2.5 rounded border border-border/50 bg-black/25 px-2.5 py-2 text-left transition-colors hover:border-gold/50 hover:bg-gold/5"
+                                    className={`flex items-center gap-2.5 rounded border px-2.5 py-2 text-left transition-colors ${
+                                      host && host.level >= 2
+                                        ? "border-rose-500/60 bg-rose-950/20 hover:border-rose-400"
+                                        : host && host.level === 1
+                                          ? "border-amber-500/50 bg-amber-950/15 hover:border-amber-400"
+                                          : "border-border/50 bg-black/25 hover:border-gold/50 hover:bg-gold/5"
+                                    }`}
                                   >
                                     <TeamLogo team={e.team} size={32} />
                                     <div className="min-w-0 flex-1">
-                                      <div className="truncate text-xs font-bold uppercase text-foreground">
-                                        {e.team.name}
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="truncate text-xs font-bold uppercase text-foreground">
+                                          {e.team.name}
+                                        </span>
+                                        {host && host.level >= 1 && (
+                                          <span
+                                            className={`shrink-0 rounded px-1 py-0.5 font-mono text-[8px] font-bold uppercase ${
+                                              host.level >= 3
+                                                ? "bg-rose-500/30 text-rose-200"
+                                                : host.level === 2
+                                                  ? "bg-rose-500/20 text-rose-300"
+                                                  : "bg-amber-500/20 text-amber-300"
+                                            }`}
+                                          >
+                                            {host.level >= 3 ? "⛔ Inimigo" : host.level === 2 ? "🔥 Guerra" : "😠 Puto"}
+                                          </span>
+                                        )}
                                       </div>
                                       <div className="text-[10px] font-mono text-muted-foreground">
                                         {e.region} · {e.items.length} jogadores
@@ -1359,7 +1518,8 @@ export function TeamProfileDrawer({
                                       </div>
                                     </div>
                                   </button>
-                                ))
+                                  );
+                                })
                               )}
                             </div>
                           </div>

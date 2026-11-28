@@ -305,6 +305,28 @@ export function buildSimulatorUniverseContext(params: {
     }
   }
 
+  // 8. Guerras de Diretoria / Assédio no Mercado (clubes furiosos com o clube controlado)
+  const hostilityMap = career?.controlledClub?.hostility;
+  if (hostilityMap && career?.controlledClub?.game === game) {
+    const angryClubs = Object.values(hostilityMap)
+      .filter((h) => h.level >= 1)
+      .sort((a, b) => b.level - a.level)
+      .slice(0, 4);
+    if (angryClubs.length > 0) {
+      const buyer = career.controlledClub.teamName;
+      lines.push(
+        `- GUERRA DE MERCADO / CLUBES FURIOSOS com ${buyer}: ${angryClubs
+          .map(
+            (h) =>
+              `${h.teamName} (${
+                h.level >= 3 ? "EMBARGO/INIMIGO MORTAL" : h.level === 2 ? "EM GUERRA" : "IRRITADO"
+              } porque ${buyer} roubou ${h.raidedPlayers.join(", ")})`,
+          )
+          .join("; ")}`,
+      );
+    }
+  }
+
   return lines.length > 0 ? `\nMEMÓRIA GLOBAL DO SIMULADOR (HALL DA FAMA & HISTÓRIA DO SAVE):\n${lines.join("\n")}\n` : "";
 }
 
@@ -878,4 +900,42 @@ Retorne EXCLUSIVAMENTE JSON válido:
 }`;
 
   return callGeminiJson<AISplitAwardsCommentary>(prompt, 360);
+}
+
+// ---------------------------------------------------------------------------
+// 9. Reação Furiosa da Diretoria Rival (Assédio / Roubo de Jogadores)
+// ---------------------------------------------------------------------------
+
+export async function generateRivalRaidReactionWithAI(params: {
+  victimTeamName: string;
+  buyerTeamName: string;
+  playerIgn: string;
+  hostilityLevel: number;
+  raidedPlayers: string[];
+  game: GameId;
+}): Promise<{ headline: string; ceoQuote: string }> {
+  const gameName = params.game === "cs2" ? "CS2" : "League of Legends";
+  const levelDesc =
+    params.hostilityLevel >= 3
+      ? "EMBARGO TOTAL E ÓDIO MORTAL (já roubaram vários jogadores deles!)"
+      : params.hostilityLevel === 2
+        ? "GUERRA DECLARADA (segundo ataque ao elenco deles, prometeram revidar!)"
+        : "DIRETORIA MUITO IRRITADA (reclamando do assédio financeiro agressivo)";
+
+  const prompt = `Você é o CEO / Diretor furioso do clube ${params.victimTeamName} (${gameName}) dando uma declaração explosiva à imprensa em português do Brasil.
+O clube rival ${params.buyerTeamName} acabou de usar dinheiro pesado para tirar ${params.playerIgn} do seu elenco!
+Jogadores que ${params.buyerTeamName} já tirou de vocês: ${params.raidedPlayers.join(", ")}.
+Nível de fúria da diretoria: ${levelDesc}.
+
+REGRAS:
+1. Seja ácido, indignado, dramático e divertido (estilo diretor de futebol/esports pistolando em entrevista coletiva).
+2. CURTO E DIRETO: máx 24 palavras na fala do CEO! PROIBIDO citar OVR ou números internos.
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "headline": "Manchete explosiva (máx 7 palavras)",
+  "ceoQuote": "Declaração furiosa do CEO da ${params.victimTeamName} em primeira pessoa (máx 24 palavras)"
+}`;
+
+  return callGeminiJson<{ headline: string; ceoQuote: string }>(prompt, 180);
 }

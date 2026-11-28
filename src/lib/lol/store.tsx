@@ -1196,6 +1196,13 @@ interface StoreCtx {
     cashDeltaK: number;
     label: string;
   }) => void;
+  recordClubRaid: (params: {
+    victimTeamName: string;
+    playerIgn: string;
+    playerOvr: number;
+    statement?: string;
+    counterTarget?: { playerIgn: string; role: Player["role"]; offerK: number };
+  }) => number;
   respondClubOffer: (offerId: string, accept: boolean) => void;
   dismissClubAlert: (alertId: string) => void;
   assignSlotTeam: (
@@ -4033,6 +4040,91 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [adjustControlledCash],
   );
 
+  const recordClubRaid = useCallback<StoreCtx["recordClubRaid"]>(
+    ({ victimTeamName, playerIgn, playerOvr, statement, counterTarget }) => {
+      const victimKey = normKey(victimTeamName);
+      const prevEntry = careerRef.current.controlledClub?.hostility?.[victimKey];
+      const nextLevel = Math.min(4, (prevEntry?.level ?? 0) + (playerOvr >= 82 ? 1 : 1));
+      const now = new Date().toISOString();
+
+      setCareer((prev) => {
+        const club = prev.controlledClub;
+        if (!club) return prev;
+        const curHostility = club.hostility ?? {};
+        const cur = curHostility[victimKey];
+        const raidedPlayers = Array.from(new Set([...(cur?.raidedPlayers ?? []), playerIgn]));
+        const computedLevel = Math.min(4, (cur?.level ?? 0) + 1);
+
+        const defaultMsg =
+          computedLevel >= 3
+            ? `⛔ EMBARGO & INIMIGO MORTAL: ${victimTeamName} rompeu relações com a ${club.teamName} após você levar ${playerIgn} (${raidedPlayers.length} jogadores roubados)!`
+            : computedLevel === 2
+              ? `🔥 GUERRA DE DIRETORIAS: ${victimTeamName} está furiosa após você tirar ${playerIgn}! Multas subiram +150% e eles prometeram revidar.`
+              : `😠 DIRETORIA IRRITADA: ${victimTeamName} não gostou nada de perder ${playerIgn} para a ${club.teamName}. Próximas multas +60%!`;
+
+        const nextAlerts = [
+          {
+            id: uid(),
+            title:
+              computedLevel >= 2
+                ? `🔥 Guerra aberta com ${victimTeamName}!`
+                : `😠 ${victimTeamName} irritada no mercado`,
+            detail: statement || defaultMsg,
+            kind: "warning" as const,
+            createdAt: now,
+          },
+          ...(club.alerts ?? []),
+        ].slice(0, 8);
+
+        let nextOffers = club.offers ?? [];
+        if (computedLevel >= 2 && counterTarget) {
+          const alreadyHas = nextOffers.some(
+            (o) =>
+              normKey(o.buyerTeamName) === victimKey &&
+              normKey(o.playerIgn) === normKey(counterTarget.playerIgn),
+          );
+          if (!alreadyHas) {
+            nextOffers = [
+              {
+                id: uid(),
+                buyerTeamName: victimTeamName,
+                buyerRegion: "RIVAL",
+                playerIgn: counterTarget.playerIgn,
+                playerRole: counterTarget.role,
+                offerAmount: counterTarget.offerK,
+                reason: `🔥 REVIDE! ${victimTeamName} quer dar o troco e roubar ${counterTarget.playerIgn} da ${club.teamName}!`,
+                createdAt: now,
+              },
+              ...nextOffers,
+            ].slice(0, 8);
+          }
+        }
+
+        return {
+          ...prev,
+          controlledClub: {
+            ...club,
+            alerts: nextAlerts,
+            offers: nextOffers,
+            hostility: {
+              ...curHostility,
+              [victimKey]: {
+                teamName: victimTeamName,
+                level: computedLevel,
+                raidedPlayers,
+                lastStatement: statement || cur?.lastStatement || defaultMsg,
+                updatedAt: now,
+              },
+            },
+          },
+        };
+      });
+
+      return nextLevel;
+    },
+    [],
+  );
+
   useEffect(() => {
     if (!liveLocalSim.active || liveLocalSim.paused) return;
     const intervalMs = liveLocalSim.speed === 2 ? 900 : 1800;
@@ -4159,6 +4251,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       releaseControlledClub,
       adjustControlledCash,
       applyClubDilemmaEffect,
+      recordClubRaid,
       respondClubOffer,
       dismissClubAlert,
       assignSlotTeam,
@@ -4233,6 +4326,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       releaseControlledClub,
       adjustControlledCash,
       applyClubDilemmaEffect,
+      recordClubRaid,
       respondClubOffer,
       dismissClubAlert,
       assignSlotTeam,
