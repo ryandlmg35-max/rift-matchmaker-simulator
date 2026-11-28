@@ -2,11 +2,29 @@ import type { Championship, GameId, Match, Player, Team } from "./types";
 
 const AI_KEY_STORAGE = "lol-esports-sim:gemini-api-key";
 const AI_ENABLED_STORAGE = "lol-esports-sim:gemini-enabled";
+const AI_MODEL_STORAGE = "lol-esports-sim:gemini-model";
+
+export type GeminiModelId = "gemini-3-flash-preview" | "gemini-flash-lite-latest";
 
 /**
- * Modelo mais barato e rápido da linha Gemini Flash-Lite (econômico para cota Pro).
+ * Modelo padrão mais inteligente e rápido testado na API Google AI (Gemini 3 Flash).
  */
-export const GEMINI_MODEL = "gemini-flash-lite-latest";
+export const GEMINI_MODEL: GeminiModelId = "gemini-3-flash-preview";
+
+export function getGeminiModel(): GeminiModelId {
+  if (typeof window !== "undefined") {
+    const saved = window.localStorage.getItem(AI_MODEL_STORAGE);
+    if (saved === "gemini-3-flash-preview" || saved === "gemini-flash-lite-latest") {
+      return saved;
+    }
+  }
+  return GEMINI_MODEL;
+}
+
+export function setGeminiModel(model: GeminiModelId): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(AI_MODEL_STORAGE, model);
+}
 
 export function getGeminiApiKey(): string {
   if (typeof window !== "undefined") {
@@ -48,61 +66,90 @@ async function callGeminiJson<T>(prompt: string, maxOutputTokens = 450): Promise
     throw new Error("Chave da API Google Gemini não configurada.");
   }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0.75,
-        maxOutputTokens,
-      },
-    }),
-  });
+  const primaryModel = getGeminiModel();
+  const modelsToTry: GeminiModelId[] =
+    primaryModel === "gemini-3-flash-preview"
+      ? ["gemini-3-flash-preview", "gemini-flash-lite-latest"]
+      : ["gemini-flash-lite-latest"];
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`Erro na API Gemini (${res.status}): ${errText.slice(0, 180)}`);
+  let lastError = "Erro desconhecido na API Gemini.";
+
+  for (const model of modelsToTry) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const generationConfig: Record<string, unknown> = {
+      responseMimeType: "application/json",
+      temperature: 0.75,
+      maxOutputTokens,
+    };
+    if (model === "gemini-3-flash-preview") {
+      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
+
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig,
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      lastError = `Erro na API Gemini (${res.status}): ${errText.slice(0, 180)}`;
+      continue;
+    }
+
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!rawText) {
+      lastError = "Resposta vazia da API Gemini.";
+      continue;
+    }
+
+    const cleaned = rawText
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/```\s*$/i, "")
+      .trim();
+
+    return JSON.parse(cleaned) as T;
   }
 
-  const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!rawText) {
-    throw new Error("Resposta vazia da API Gemini.");
-  }
-
-  // Limpa eventuais cercas markdown se vierem
-  const cleaned = rawText
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/```\s*$/i, "")
-    .trim();
-
-  return JSON.parse(cleaned) as T;
+  throw new Error(lastError);
 }
 
-export async function testGeminiConnection(keyOverride?: string): Promise<{ ok: boolean; model?: string; error?: string }> {
+export async function testGeminiConnection(
+  keyOverride?: string,
+  modelOverride?: GeminiModelId,
+): Promise<{ ok: boolean; model?: string; error?: string }> {
   const key = (keyOverride ?? getGeminiApiKey()).trim();
+  const model = modelOverride ?? getGeminiModel();
   if (!key) return { ok: false, error: "Cole uma chave da API Google AI primeiro." };
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+    const generationConfig: Record<string, unknown> = {
+      responseMimeType: "application/json",
+      maxOutputTokens: 32,
+    };
+    if (model === "gemini-3-flash-preview") {
+      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: 'Responda apenas JSON: {"ok": true}' }] }],
-        generationConfig: { responseMimeType: "application/json", maxOutputTokens: 32 },
+        generationConfig,
       }),
     });
     if (!res.ok) {
       return { ok: false, error: `Status ${res.status} — verifique se a chave está correta.` };
     }
     const json = (await res.json()) as { modelVersion?: string };
-    return { ok: true, model: json.modelVersion || GEMINI_MODEL };
+    return { ok: true, model: json.modelVersion || model };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Erro de rede" };
   }

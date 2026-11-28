@@ -3,21 +3,26 @@ import { Sparkles, X, CheckCircle2, AlertCircle, KeyRound } from "lucide-react";
 import {
   GEMINI_MODEL,
   getGeminiApiKey,
+  getGeminiModel,
   isGeminiEnabled,
   setGeminiApiKey,
   setGeminiEnabled,
+  setGeminiModel,
   testGeminiConnection,
+  type GeminiModelId,
 } from "@/lib/lol/ai-brain";
 
 export function AiSettingsButton() {
   const [open, setOpen] = useState(false);
   const [apiKey, setApiKey] = useState("");
+  const [model, setModel] = useState<GeminiModelId>(GEMINI_MODEL);
   const [enabled, setEnabled] = useState(false);
   const [testing, setTesting] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
   useEffect(() => {
     setApiKey(getGeminiApiKey());
+    setModel(getGeminiModel());
     setEnabled(isGeminiEnabled());
   }, [open]);
 
@@ -31,13 +36,14 @@ export function AiSettingsButton() {
     }
     setTesting(true);
     setStatus(null);
-    const res = await testGeminiConnection(clean);
+    const res = await testGeminiConnection(clean, model);
     setTesting(false);
     if (res.ok) {
       setGeminiApiKey(clean);
+      setGeminiModel(model);
       setGeminiEnabled(true);
       setEnabled(true);
-      setStatus({ ok: true, msg: `Conectado! Modelo econômico ativo: ${res.model ?? GEMINI_MODEL}` });
+      setStatus({ ok: true, msg: `Conectado! Modelo ativo: ${res.model ?? model}` });
     } else {
       setStatus({ ok: false, msg: res.error ?? "Falha ao validar a chave." });
     }
@@ -98,14 +104,41 @@ export function AiSettingsButton() {
               <strong>coletivas de imprensa dinâmicas</strong>.
             </p>
 
-            <div className="rounded-xl border border-border/50 bg-black/40 p-3 text-[11px] font-mono space-y-1">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Modelo configurado:</span>
-                <strong className="text-emerald-300">{GEMINI_MODEL} (ultra-econômico)</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Segurança:</span>
-                <span className="text-foreground">Salvo só no seu navegador</span>
+            <div className="space-y-1.5">
+              <label className="text-xs font-mono font-bold uppercase text-muted-foreground block">
+                Modelo Gemini
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModel("gemini-3-flash-preview");
+                    setGeminiModel("gemini-3-flash-preview");
+                  }}
+                  className={`rounded-xl border p-2.5 text-left text-xs font-mono transition-all ${
+                    model === "gemini-3-flash-preview"
+                      ? "border-gold bg-gold/20 text-gold font-bold"
+                      : "border-border/50 bg-black/30 text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <div>🧠 Gemini 3 Flash</div>
+                  <div className="text-[10px] font-normal opacity-80">Mais inteligente (padrão)</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModel("gemini-flash-lite-latest");
+                    setGeminiModel("gemini-flash-lite-latest");
+                  }}
+                  className={`rounded-xl border p-2.5 text-left text-xs font-mono transition-all ${
+                    model === "gemini-flash-lite-latest"
+                      ? "border-emerald-400 bg-emerald-500/20 text-emerald-300 font-bold"
+                      : "border-border/50 bg-black/30 text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <div>⚡ Flash-Lite</div>
+                  <div className="text-[10px] font-normal opacity-80">Mais econômico</div>
+                </button>
               </div>
             </div>
 
