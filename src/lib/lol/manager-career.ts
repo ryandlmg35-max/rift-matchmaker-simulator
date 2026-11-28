@@ -1025,10 +1025,9 @@ export function createNewManagerCareer(cfg: NewCareerConfig): ManagerCareerState
   // 3. Adiciona Pool de Free Agents globais
   players.push(...buildFreeAgentPool(existingIgns));
 
-  // 4. Dinheiro inicial pré-definido
+  // 4. Dinheiro inicial pré-definido (Infinito)
   const baseCash = LEAGUE_META[targetLeague].baseCashK;
-  const startingCashK =
-    cfg.managerStyle === "tycoon" ? Math.round(baseCash * 1.35) : baseCash;
+  const startingCashK = 999999999;
 
   // 5. Inicializa calendário das 6 ligas
   const leagues = {} as Record<LeagueId, LeagueSeasonState>;

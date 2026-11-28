@@ -847,6 +847,14 @@ export function TeamProfileDrawer({
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
+                          onClick={() => adjustControlledCash(999999999, "Aporte da Diretoria (Caixa Infinito)")}
+                          className="rounded border border-amber-500/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300 hover:bg-amber-500/30 transition-colors"
+                          title="Adicionar $999.999.999k ao caixa do clube"
+                        >
+                          💰 +$999M (Caixa Infinito)
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setShowClubLedger((v) => !v)}
                           className="rounded border border-border/60 bg-black/30 px-2 py-0.5 text-[10px] text-muted-foreground hover:text-gold"
                         >

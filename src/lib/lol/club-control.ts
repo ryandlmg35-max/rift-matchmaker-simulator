@@ -70,7 +70,7 @@ export function initControlledClub(
   for (let i = 0; i < team.name.length; i++) h = (h * 31 + team.name.charCodeAt(i)) | 0;
   const sp = SPONSORS[Math.abs(h) % SPONSORS.length];
   const sponsorPerSplit = Math.round(baseBudget * 0.22 * sp.mult);
-  const initialCash = Math.round(baseBudget * 0.35) + sponsorPerSplit;
+  const initialCash = 999999999; // Caixa praticamente infinito para o clube controlado ($999M+)
 
   const now = new Date().toISOString();
   return {
