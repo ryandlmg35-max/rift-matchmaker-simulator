@@ -711,7 +711,8 @@ export function LiveFinalModal({
 
   const [showPreMatch, setShowPreMatch] = useState(true);
   const [tactic, setTactic] = useState<TacticalCall>("neutral");
-  const [tacticSide, setTacticSide] = useState<"A" | "B">(userSide ?? "A");
+  const tacticSide: "A" | "B" = userSide ?? "A";
+  const effectiveTactic: TacticalCall = userSide ? tactic : "neutral";
   const [aiTeaser, setAiTeaser] = useState<{ title: string; monologue: string; keyStoryline: string } | null>(null);
   const [aiTeaserLoading, setAiTeaserLoading] = useState(false);
   const [aiMvpSpeech, setAiMvpSpeech] = useState<{ quote: string; crowdReaction: string } | null>(null);
@@ -831,7 +832,7 @@ export function LiveFinalModal({
         scoreA: 0,
         scoreB: 0,
         needed,
-        baseProbA: computeTacticalProbA(tactic, tacticSide, 0, 0),
+        baseProbA: computeTacticalProbA(effectiveTactic, tacticSide, 0, 0),
         lastWinner: null,
         teamA,
         teamB,
@@ -996,7 +997,7 @@ export function LiveFinalModal({
                 scoreA: newA,
                 scoreB: newB,
                 needed,
-                baseProbA: computeTacticalProbA(tactic, tacticSide, newA, newB),
+                baseProbA: computeTacticalProbA(effectiveTactic, tacticSide, newA, newB),
                 lastWinner: currentPlan.winnerSide,
                 teamA,
                 teamB,
@@ -1064,7 +1065,7 @@ export function LiveFinalModal({
           scoreA: newA,
           scoreB: newB,
           needed,
-          baseProbA: computeTacticalProbA(tactic, tacticSide, newA, newB),
+          baseProbA: computeTacticalProbA(effectiveTactic, tacticSide, newA, newB),
           lastWinner: currentPlan.winnerSide,
           teamA,
           teamB,
@@ -1307,45 +1308,40 @@ export function LiveFinalModal({
                 />
               </div>
 
-              {/* Intervenção Tática do Coach para o próximo mapa */}
-              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/50 bg-black/40 px-3 py-2 text-[10px] font-mono">
-                <div className="flex items-center gap-1.5 text-muted-foreground">
-                  <span className="font-bold uppercase text-gold">📋 Postura ({tacticSide === "A" ? teamA.tag : teamB.tag}):</span>
-                  {!userSide && (
-                    <button
-                      type="button"
-                      onClick={() => setTacticSide((s) => (s === "A" ? "B" : "A"))}
-                      className="rounded border border-border/60 px-1.5 py-0.5 text-[9px] text-bone hover:border-gold"
-                    >
-                      Trocar lado
-                    </button>
-                  )}
+              {/* Intervenção Tática do Coach — aparece SOMENTE quando o clube controlado pelo usuário está jogando */}
+              {userSide ? (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/50 bg-black/40 px-3 py-2 text-[10px] font-mono">
+                  <div className="flex items-center gap-1.5 text-muted-foreground">
+                    <span className="font-bold uppercase text-gold">
+                      📋 Postura ({userSide === "A" ? teamA.tag : teamB.tag}):
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {(
+                      [
+                        { id: "neutral", label: "Equilibrado" },
+                        { id: "early", label: "🔥 Early Agressivo" },
+                        { id: "scaling", label: "🛡️ Late / Scaling" },
+                        { id: "star", label: "⭐ Focar Craque" },
+                        { id: "mental", label: "🧊 Acalmar Mental" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setTactic(opt.id)}
+                        className={`rounded border px-2 py-0.5 transition-colors ${
+                          tactic === opt.id
+                            ? "border-gold bg-gold/20 text-gold font-bold"
+                            : "border-border/40 bg-black/30 text-muted-foreground hover:text-bone"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-1">
-                  {(
-                    [
-                      { id: "neutral", label: "Equilibrado" },
-                      { id: "early", label: "🔥 Early Agressivo" },
-                      { id: "scaling", label: "🛡️ Late / Scaling" },
-                      { id: "star", label: "⭐ Focar Craque" },
-                      { id: "mental", label: "🧊 Acalmar Mental" },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setTactic(opt.id)}
-                      className={`rounded border px-2 py-0.5 transition-colors ${
-                        tactic === opt.id
-                          ? "border-gold bg-gold/20 text-gold font-bold"
-                          : "border-border/40 bg-black/30 text-muted-foreground hover:text-bone"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              ) : null}
             </div>
           ) : null}
         </div>
