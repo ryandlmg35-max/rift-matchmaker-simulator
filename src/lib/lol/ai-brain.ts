@@ -131,6 +131,7 @@ export interface ContractNegotiationInput {
   offeredSalaryK: number;
   offeredSplits: number;
   offeredSignOnBonusK: number;
+  reluctanceReason?: string;
 }
 
 export interface ContractNegotiationAIResult {
@@ -167,7 +168,7 @@ PROPOSTA RECEBIDA:
 - Salário oferecido: $${input.offeredSalaryK}k/split (${Math.round((input.offeredSalaryK / Math.max(1, input.marketSalaryK)) * 100)}% do valor de mercado)
 - Duração: ${input.offeredSplits} split(s)
 - Luvas à vista (bônus de assinatura): $${input.offeredSignOnBonusK}k
-- Multa paga ao clube atual: $${input.buyoutK}k
+- Multa paga ao clube atual: $${input.buyoutK}k${input.reluctanceReason ? `\n- Resistência inicial do jogador/agente: "${input.reluctanceReason}" (só aceita se a oferta financeira ou duração compensar muito essa objeção!)` : ""}
 
 REGRAS DE REALISMO:
 1. Regiões Major de elite (LCK, LPL no LoL; EU/CIS Tier 1 no CS2) têm muito mais prestígio que regiões intermediárias (LEC, LCS) e muito mais que regiões Minor (CBLOL, LLA, PCS, VCS, Série B).

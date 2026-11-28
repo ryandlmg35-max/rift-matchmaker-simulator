@@ -214,6 +214,7 @@ export function TeamProfileDrawer({
         offeredSalaryK: offeredSalary,
         offeredSplits: contractSplits,
         offeredSignOnBonusK: signOnBonus,
+        reluctanceReason: negotiatingItem.status === "refused" ? negotiatingItem.reason : undefined,
       });
       setAiDecision(res);
     } catch (err) {
@@ -1165,25 +1166,26 @@ export function TeamProfileDrawer({
                                     ${item.salary}k{item.buyout > 0 ? ` + $${item.buyout}k multa` : ""}
                                   </span>
                                   <span className="text-[11px] font-mono font-bold text-gold">
-                                    {item.ovr}
+                                    {Math.round(item.ovr)}
                                   </span>
-                                  {item.status === "accessible" || item.status === "expensive" ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => openNegotiation(item)}
-                                      className={`rounded border px-2.5 py-1 text-[10px] font-bold uppercase transition-all ${
-                                        item.status === "expensive"
+                                  <button
+                                    type="button"
+                                    onClick={() => openNegotiation(item)}
+                                    title={
+                                      item.status === "refused"
+                                        ? "Negociação difícil — tente convencer com uma proposta forte"
+                                        : "Abrir negociação de contrato"
+                                    }
+                                    className={`rounded border px-2.5 py-1 text-[10px] font-bold uppercase transition-all ${
+                                      item.status === "refused"
+                                        ? "border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/25"
+                                        : item.status === "expensive"
                                           ? "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
                                           : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                                      }`}
-                                    >
-                                      Negociar
-                                    </button>
-                                  ) : (
-                                    <span className="rounded border border-border/40 bg-black/30 px-2 py-0.5 text-[10px] font-mono text-muted-foreground">
-                                      Recusa
-                                    </span>
-                                  )}
+                                    }`}
+                                  >
+                                    {item.status === "refused" ? "Tentar Negociar" : "Negociar"}
+                                  </button>
                                 </div>
                               </div>
                             ))}
@@ -1569,7 +1571,7 @@ export function TeamProfileDrawer({
                     </h3>
                   </div>
                   <p className="text-[11px] text-muted-foreground font-mono">
-                    OVR <strong className="text-gold">{negotiatingItem.ovr}</strong> · {negotiatingItem.teamName}
+                    OVR <strong className="text-gold">{Math.round(negotiatingItem.ovr)}</strong> · {negotiatingItem.teamName}
                   </p>
                 </div>
               </div>
@@ -1581,6 +1583,12 @@ export function TeamProfileDrawer({
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {negotiatingItem.status === "refused" && negotiatingItem.reason && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-950/25 p-2.5 text-[11px] font-mono text-rose-300">
+                ⚠️ <strong>Resistência inicial:</strong> {negotiatingItem.reason}. Vai exigir uma proposta forte (salário alto ou luvas) para convencê-lo!
+              </div>
+            )}
 
             {/* Exigências & Condições */}
             <div className="rounded-xl border border-border/50 bg-black/40 p-3 space-y-1.5 text-xs font-mono">
