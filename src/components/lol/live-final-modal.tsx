@@ -719,6 +719,17 @@ export function LiveFinalModal({
   const starA = useMemo(() => pickStarPlayer(teamA, "mechanics"), [teamA]);
   const starB = useMemo(() => pickStarPlayer(teamB, "mechanics"), [teamB]);
 
+  // Identifica com precisão qual etapa do campeonato esta partida pertence (Grupos, Play-In, Suíça, Playoffs ou Final)
+  const stageLabel = useMemo(() => {
+    if (isGrandFinal) return "Grande Final";
+    const allPhases = [...championship.phases, ...(championship.serieB?.phases ?? [])];
+    const ownerPhase = allPhases.find((p) => p.matches.some((m) => m.id === match.id));
+    const phaseTitle = ownerPhase?.name?.trim() || "";
+    const roundTitle = match.roundName?.trim() || "";
+    if (phaseTitle && roundTitle) return `${phaseTitle} — ${roundTitle}`;
+    return phaseTitle || roundTitle || "Partida Oficial";
+  }, [isGrandFinal, championship.phases, championship.serieB, match.id, match.roundName]);
+
   // Dossiê histórico real dos dois clubes (títulos, retrospecto H2H em todo o save, elencos)
   const historyDossier = useMemo(() => {
     const normA = teamA.name.trim().toLowerCase();
@@ -840,6 +851,8 @@ export function LiveFinalModal({
       const res = await generateFinalTeaserWithAI({
         championshipName: championship.name,
         season: championship.season,
+        stageLabel,
+        bestOf: match.bestOf,
         arenaName: arenaInfo?.arena,
         hostCity: championship.hostCity,
         teamAName: teamA.name,
@@ -888,6 +901,8 @@ export function LiveFinalModal({
       const arenaInfo = eventType ? getEliteArena(championship.hostCity, eventType) : null;
       const res = await generateFinalsMvpSpeechWithAI({
         championshipName: championship.name,
+        stageLabel,
+        isGrandFinal,
         championName: winTeam.name,
         opponentName: loseTeam.name,
         scoreLabel: `${scoreA} × ${scoreB}`,
@@ -1323,7 +1338,10 @@ export function LiveFinalModal({
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
             <div className="rounded-xl border border-gold/40 bg-gradient-to-b from-gold/10 via-black/70 to-black/80 p-5 space-y-4 text-center">
               <div className="inline-flex items-center gap-1.5 rounded-full border border-gold/50 bg-gold/15 px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-widest text-gold">
-                <Sparkles className="h-3.5 w-3.5" /> Cerimônia de Abertura · {eliteArena?.arena ?? "Palco Principal"}
+                <Sparkles className="h-3.5 w-3.5" />{" "}
+                {isGrandFinal
+                  ? `Cerimônia de Abertura · ${eliteArena?.arena ?? "Palco Principal"}`
+                  : `Pré-Jogo Ao Vivo · ${stageLabel}`}
               </div>
 
               <h3 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wider text-bone">
@@ -1432,7 +1450,9 @@ export function LiveFinalModal({
                   </div>
                   <div>
                     <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-gold">
-                      🏆 Campeão Oficial · Finals MVP Eleito
+                      {isGrandFinal
+                        ? "🏆 Campeão Oficial · Finals MVP Eleito"
+                        : `⭐ Vencedor (${stageLabel}) · MVP da Partida`}
                     </div>
                     <div className="font-display text-lg font-black uppercase text-bone">
                       {(seriesWinnerSide === "A" ? teamA : teamB).name} ({scoreA} × {scoreB}) —{" "}
@@ -1447,7 +1467,11 @@ export function LiveFinalModal({
                     onClick={handleGenerateMvpSpeech}
                     className="rounded-lg border border-gold/60 bg-gold/20 px-3 py-1.5 text-xs font-bold uppercase text-gold hover:bg-gold/30 disabled:opacity-50"
                   >
-                    {aiMvpLoading ? "🎙️ Pegando microfone..." : "🎙️ Discurso do Finals MVP (IA)"}
+                    {aiMvpLoading
+                      ? "🎙️ Pegando microfone..."
+                      : isGrandFinal
+                        ? "🎙️ Discurso do Finals MVP (IA)"
+                        : "🎙️ Entrevista do MVP (IA)"}
                   </button>
                 )}
               </div>

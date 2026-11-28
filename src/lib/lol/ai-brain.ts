@@ -293,6 +293,8 @@ Retorne EXCLUSIVAMENTE JSON válido:
 export async function generateFinalTeaserWithAI(params: {
   championshipName: string;
   season?: string;
+  stageLabel: string;
+  bestOf: number;
   arenaName?: string;
   hostCity?: string;
   teamAName: string;
@@ -318,28 +320,35 @@ export async function generateFinalTeaserWithAI(params: {
   const h2hText =
     params.h2hWinsA + params.h2hWinsB > 0
       ? `${params.teamAName} ${params.h2hWinsA} × ${params.h2hWinsB} ${params.teamBName} no histórico direto`
-      : "Primeiro encontro oficial registrado entre as duas equipes (confronto inédito!)";
+      : "Primeiro encontro oficial registrado entre as duas equipes";
 
-  const prompt = `Você é o roteirista oficial dos teasers do Worlds / Grande Final de ${gameName}.
-Escreva uma abertura ÚNICA, específica e arrepiante em português do Brasil analisando o HISTÓRICO REAL desses dois clubes.
+  const stakesInstruction = params.isGrandFinal
+    ? "Esta partida É A GRANDE FINAL valendo o TÍTULO e o TROFÉU do campeonato!"
+    : `ATENÇÃO CRÍTICA: Esta partida NÃO É UMA FINAL! A etapa real é: "${params.stageLabel}" (MD${params.bestOf}). É ESTRITAMENTE PROIBIDO dizer que vale título, troféu ou campeonato hoje! Fale APENAS do que realmente está em jogo nesta etapa (ex: vaga nos playoffs, sobrevivência no Play-In, pontos na fase de grupos, avanço nas quartas/semifinal ou rodada da Fase Suíça).`;
+
+  const prompt = `Você é o apresentador/comentarista oficial de pré-jogo de ${gameName}.
+Escreva uma abertura ÚNICA e precisa em português do Brasil analisando a ETAPA REAL e o HISTÓRICO REAL destes dois clubes.
 
 DOSSIÊ REAL DO CONFRONTO:
-- Torneio: ${params.championshipName} ${params.season ?? ""} (${params.isGrandFinal ? "GRANDE FINAL" : "PLAYOFFS DECISIVOS"})
-- Arena/Sede: ${params.arenaName ?? "Arena Principal"} ${params.hostCity ? `(${params.hostCity})` : ""}
+- Torneio: ${params.championshipName} ${params.season ?? ""}
+- ETAPA REAL DA PARTIDA: ${params.stageLabel} (Melhor de ${params.bestOf})
+- ${stakesInstruction}
+- Arena/Sede: ${params.arenaName ?? "Palco Principal"} ${params.hostCity ? `(${params.hostCity})` : ""}
 - Time A: ${params.teamAName} | Região: ${params.regionA || "N/A"} | Títulos na carreira: ${params.titlesA} | Força: ${params.ratingA} | Seed: ${params.seedA ? `#${params.seedA}` : "N/A"} | Titulares: ${params.rosterA.join(", ") || params.teamAName}
 - Time B: ${params.teamBName} | Região: ${params.regionB || "N/A"} | Títulos na carreira: ${params.titlesB} | Força: ${params.ratingB} | Seed: ${params.seedB ? `#${params.seedB}` : "N/A"} | Titulares: ${params.rosterB.join(", ") || params.teamBName}
 - Retrospecto Direto (H2H): ${h2hText}
 - Duelo de Craques: ${params.starA ?? params.teamAName} vs ${params.starB ?? params.teamBName}
 
 REGRAS OBRIGATÓRIAS:
-1. PROIBIDO usar frases genéricas clichês como "Duas potências frente a frente", "A hora da verdade" ou "Cada detalhe vai decidir".
-2. Cite OBRIGATORIAMENTE fatos reais do dossiê acima: regiões em choque (ex: se for final histórica entre regiões menores como CBLOL vs LCP, exalte isso!), número de títulos (busca pelo 1º título vs hegemonia), retrospecto H2H, diferença de força (favorito vs zebra) e nomes reais dos craques (${params.starA ?? ""} e ${params.starB ?? ""}).
+1. Respeite 100% a ETAPA REAL ("${params.stageLabel}"). Nunca trate jogo de grupos, Play-In, Fase Suíça ou Quartas como se fosse a Grande Final!
+2. PROIBIDO usar clichês genéricos como "Duas potências frente a frente" ou "A hora da verdade".
+3. Cite fatos reais do dossiê: etapa exata, regiões, H2H, diferença de força (favorito vs zebra) e nomes reais dos craques (${params.starA ?? ""} e ${params.starB ?? ""}).
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {
-  "title": "Título cinematográfico curto e específico para ESTE confronto (máx 7 palavras)",
-  "monologue": "Narração épica em 2 a 3 frases citando a história real, regiões, títulos ou jogadores desses dois times.",
-  "keyStoryline": "Enredo principal em 1 frase citando H2H, títulos ou choque de regiões."
+  "title": "Título curto e fiel à etapa (máx 7 palavras)",
+  "monologue": "Abertura de pré-jogo em 2 a 3 frases respeitando exatamente a etapa (${params.stageLabel}) e citando os times/jogadores.",
+  "keyStoryline": "Enredo principal em 1 frase sobre o que está em jogo NESTA partida."
 }`;
 
   return callGeminiJson<{ title: string; monologue: string; keyStoryline: string }>(prompt, 340);
@@ -347,6 +356,8 @@ Retorne EXCLUSIVAMENTE JSON válido:
 
 export async function generateFinalsMvpSpeechWithAI(params: {
   championshipName: string;
+  stageLabel: string;
+  isGrandFinal: boolean;
   championName: string;
   opponentName: string;
   scoreLabel: string;
@@ -355,15 +366,18 @@ export async function generateFinalsMvpSpeechWithAI(params: {
   wasSilverScrapes: boolean;
   game: GameId;
 }): Promise<{ quote: string; crowdReaction: string }> {
-  const prompt = `Você está no palco da ${params.arenaName ?? "Grande Final"} de ${params.championshipName} (${params.game === "cs2" ? "CS2" : "LoL"}).
-A ${params.championName} acabou de vencer a ${params.opponentName} por ${params.scoreLabel}${params.wasSilverScrapes ? " num JOGO 5 HISTÓRICO (Silver Scrapes!)" : ""}.
-O jogador ${params.mvpIgn} foi eleito o FINALS MVP e está com o microfone na mão diante da arena lotada.
+  const contextLine = params.isGrandFinal
+    ? `A ${params.championName} acabou de vencer a GRANDE FINAL contra a ${params.opponentName} por ${params.scoreLabel} e É CAMPEÃ! O jogador ${params.mvpIgn} foi eleito FINALS MVP.`
+    : `A ${params.championName} acabou de vencer a ${params.opponentName} por ${params.scoreLabel} na etapa "${params.stageLabel}" (NÃO é a final do título — proibido comemorar título ou troféu!). O jogador ${params.mvpIgn} foi eleito MVP da partida e está dando entrevista pós-jogo.`;
 
-Escreva o discurso emocionante de campeão em primeira pessoa (2-3 frases autênticas em português do Brasil) e a reação da arena.
+  const prompt = `Você está no palco de ${params.championshipName} (${params.game === "cs2" ? "CS2" : "LoL"}).
+${contextLine}${params.wasSilverScrapes ? " A série foi decidida no último mapa (Silver Scrapes!)." : ""}
+
+Escreva a fala em primeira pessoa do jogador ${params.mvpIgn} (2-3 frases autênticas em português do Brasil adequadas à etapa "${params.stageLabel}") e a reação da arena.
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {
-  "quote": "Discurso emocionante do Finals MVP no palco",
+  "quote": "Entrevista pós-jogo do MVP adequada à etapa",
   "crowdReaction": "Descrição curta da reação da arena/torcida (1 frase)"
 }`;
 
