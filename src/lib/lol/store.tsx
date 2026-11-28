@@ -1614,6 +1614,85 @@ export function deduplicateChampionshipRosters(c: Championship): Championship {
   };
 }
 
+const ALL_STARTER_ROLES: Player["role"][] = ["top", "jungle", "mid", "adc", "support"];
+
+/**
+ * Garante que um time nunca fique com menos de 5 titulares (1 por rota).
+ * Promove reserva da posição quando existir ou sobe talento da base regional.
+ */
+function fillMissingStarterRoles(
+  t: Team,
+  champRegion: string | undefined,
+  usedIgns: Set<string>,
+  seedPrefix: string,
+): Team {
+  if (!t.roster || t.roster.length === 0) return t;
+  const next = [...t.roster];
+  let changed = false;
+
+  for (const role of ALL_STARTER_ROLES) {
+    const hasStarter = next.some((p) => !p.sub && p.role === role);
+    if (hasStarter) continue;
+
+    const subIdx = next.findIndex((p) => p.sub && p.role === role);
+    if (subIdx >= 0) {
+      next[subIdx] = { ...next[subIdx], sub: false };
+      changed = true;
+      continue;
+    }
+
+    const rookie = generateAcademyRookie({
+      role,
+      region: t.region || champRegion,
+      seedKey: `${seedPrefix}:${t.id}:${role}`,
+      usedIgns,
+    });
+    usedIgns.add(normKey(rookie.ign));
+    next.push(rookie);
+    changed = true;
+  }
+
+  if (!changed) return t;
+  return {
+    ...t,
+    roster: next,
+    players: next.filter((p) => !p.sub).map((p) => p.ign),
+  };
+}
+
+/**
+ * Garante que nenhum time da IA em um campeonato jogue incompleto (com 3 ou 4 jogadores).
+ */
+export function ensureCompleteChampionshipRosters(
+  c: Championship,
+  controlledClubName?: string,
+): Championship {
+  const skipKey = controlledClubName ? normKey(controlledClubName) : "";
+  const allTeams = [...c.teams, ...(c.serieB?.teams ?? [])];
+  const usedIgns = new Set<string>();
+  for (const t of allTeams) {
+    for (const p of t.roster ?? []) usedIgns.add(normKey(p.ign));
+  }
+
+  let anyChanged = false;
+  const fix = (t: Team): Team => {
+    if (skipKey && normKey(t.name) === skipKey) return t;
+    const fixed = fillMissingStarterRoles(t, c.region, usedIgns, `fill:${c.id}`);
+    if (fixed !== t) anyChanged = true;
+    return fixed;
+  };
+
+  const teams = c.teams.map(fix);
+  const serieBTeams = c.serieB ? c.serieB.teams.map(fix) : undefined;
+  if (!anyChanged) return c;
+
+  return {
+    ...c,
+    teams,
+    serieB: c.serieB && serieBTeams ? { ...c.serieB, teams: serieBTeams } : c.serieB,
+  };
+}
+
 function patchTeamLogo(t: Team): Team {
   if (t.logo) return t;
   const official = getOfficialLogo(t.name, t.tag);
@@ -1826,7 +1905,11 @@ function load(): Championship[] {
       }
     });
     try {
-      return sanitizeLegacyClonedRosters(migrated).map(deduplicateChampionshipRosters);
+      const savedCareer = loadCareer();
+      const controlledName = savedCareer.controlledClub?.teamName;
+      return sanitizeLegacyClonedRosters(migrated)
+        .map(deduplicateChampionshipRosters)
+        .map((c) => ensureCompleteChampionshipRosters(c, controlledName));
     } catch {
       return migrated;
     }
@@ -2975,32 +3058,39 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const removeKey = opts?.removePlayerIgnFromOthers?.trim().toLowerCase() || "";
       const starterIgns = nextRoster.filter((p) => !p.sub).map((p) => p.ign);
 
-      const patchTeams = (teams: Team[]) =>
-        teams.map((t) => {
-          if (normKey(t.name) === targetKey) {
-            return {
-              ...t,
-              roster: nextRoster,
-              manualRoster: true,
-              players: starterIgns.length > 0 ? starterIgns : nextRoster.map((p) => p.ign),
-              synergy: Math.max(0, (t.synergy ?? 15) - 5),
-            };
-          }
-          if (removeKey && t.roster?.some((p) => p.ign.trim().toLowerCase() === removeKey)) {
-            const filtered = t.roster.filter((p) => p.ign.trim().toLowerCase() !== removeKey);
-            return {
-              ...t,
-              roster: filtered,
-              manualRoster: true,
-              players: filtered.filter((p) => !p.sub).map((p) => p.ign),
-            };
-          }
-          return t;
-        });
-
       setChampionships((prev) =>
         prev.map((c) => {
           if ((c.game ?? "lol") !== game) return c;
+          const allTeams = [...c.teams, ...(c.serieB?.teams ?? [])];
+          const usedIgns = new Set<string>();
+          for (const teamItem of allTeams) {
+            for (const p of teamItem.roster ?? []) usedIgns.add(normKey(p.ign));
+          }
+          for (const p of nextRoster) usedIgns.add(normKey(p.ign));
+
+          const patchTeams = (teams: Team[]) =>
+            teams.map((t) => {
+              if (normKey(t.name) === targetKey) {
+                return {
+                  ...t,
+                  roster: nextRoster,
+                  manualRoster: true,
+                  players: starterIgns.length > 0 ? starterIgns : nextRoster.map((p) => p.ign),
+                  synergy: Math.max(0, (t.synergy ?? 15) - 5),
+                };
+              }
+              if (removeKey && t.roster?.some((p) => p.ign.trim().toLowerCase() === removeKey)) {
+                const filtered = t.roster.filter((p) => p.ign.trim().toLowerCase() !== removeKey);
+                const patchedSeller: Team = {
+                  ...t,
+                  roster: filtered,
+                  players: filtered.filter((p) => !p.sub).map((p) => p.ign),
+                };
+                return fillMissingStarterRoles(patchedSeller, c.region, usedIgns, `hire:${c.id}`);
+              }
+              return t;
+            });
+
           return {
             ...c,
             teams: patchTeams(c.teams),
