@@ -82,6 +82,9 @@ export function TeamProfileDrawer({
   const [marketRoleFilter, setMarketRoleFilter] = useState<"all" | PlayerRole>("all");
   const [marketLimit, setMarketLimit] = useState(40);
   const [marketQuery, setMarketQuery] = useState("");
+  const [marketView, setMarketView] = useState<"players" | "teams">("players");
+  const [browseTeamKey, setBrowseTeamKey] = useState<string | null>(null);
+  const [teamQuery, setTeamQuery] = useState("");
   const [customIgn, setCustomIgn] = useState("");
   const [customRole, setCustomRole] = useState<PlayerRole>("mid");
   const [customOvr, setCustomOvr] = useState<number>(65);
@@ -581,6 +584,131 @@ export function TeamProfileDrawer({
         return b.ovr - a.ovr;
       });
   }, [evaluatedMarket, marketFilter, marketRoleFilter, marketQuery, activeGame]);
+
+  // ---------- Navegação do mercado POR TIME (clica no time e vê o elenco) ----------
+  interface MarketTeamEntry {
+    key: string;
+    team: Team;
+    region: string;
+    items: MarketItem[];
+    strength: number;
+    accessible: number;
+  }
+
+  const marketTeams = useMemo<MarketTeamEntry[]>(() => {
+    if (!isEffectiveManage) return [];
+    const teamByKey = new Map<string, Team>();
+    for (const c of storeChampionships) {
+      if ((c.game ?? "lol") !== activeGame) continue;
+      for (const t of [...c.teams, ...(c.serieB?.teams ?? [])]) {
+        const k = t.name.trim().toLowerCase();
+        if (k === normKey) continue;
+        // Prefere a versão com elenco estruturado
+        const prev = teamByKey.get(k);
+        if (!prev || ((t.roster?.length ?? 0) > (prev.roster?.length ?? 0))) teamByKey.set(k, t);
+      }
+    }
+    const grouped = new Map<string, MarketItem[]>();
+    for (const item of evaluatedMarket) {
+      if (item.isFree) continue;
+      const k = item.teamName.trim().toLowerCase();
+      const arr = grouped.get(k) ?? [];
+      arr.push(item);
+      grouped.set(k, arr);
+    }
+    const out: MarketTeamEntry[] = [];
+    for (const [k, items] of grouped) {
+      const t = teamByKey.get(k);
+      if (!t) continue;
+      out.push({
+        key: k,
+        team: t,
+        region: t.region || "—",
+        items,
+        strength: Math.round(rosterStrength(t.roster) ?? 0),
+        accessible: items.filter((i) => i.status === "accessible").length,
+      });
+    }
+    return out.sort(
+      (a, b) =>
+        a.region.localeCompare(b.region) || b.strength - a.strength || a.team.name.localeCompare(b.team.name),
+    );
+  }, [isEffectiveManage, storeChampionships, activeGame, normKey, evaluatedMarket]);
+
+  const visibleMarketTeams = useMemo(() => {
+    const q = teamQuery.trim().toLowerCase();
+    if (!q) return marketTeams;
+    return marketTeams.filter(
+      (e) =>
+        e.team.name.toLowerCase().includes(q) ||
+        e.team.tag.toLowerCase().includes(q) ||
+        e.region.toLowerCase().includes(q) ||
+        e.items.some((i) => i.player.ign.toLowerCase().includes(q)),
+    );
+  }, [marketTeams, teamQuery]);
+
+  const browsedTeam = useMemo(
+    () => marketTeams.find((e) => e.key === browseTeamKey) ?? null,
+    [marketTeams, browseTeamKey],
+  );
+
+  const renderMarketRow = (item: MarketItem) => (
+    <div
+      key={`${item.teamName}-${item.player.id}-${item.player.ign}`}
+      className={`flex items-center justify-between gap-2 rounded border px-2.5 py-1.5 ${
+        item.status === "accessible"
+          ? "border-border/50 bg-black/25"
+          : "border-border/30 bg-black/15 opacity-75"
+      }`}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <PlayerAvatar ign={item.player.ign} role={item.player.role} size="sm" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="rounded bg-muted/50 px-1 py-0.5 text-[10px] font-mono text-muted-foreground shrink-0">
+              {roleLabel(item.player.role)}
+            </span>
+            <CountryFlag code={item.player.country} size="xs" />
+            <span className="truncate text-xs font-bold text-foreground">{item.player.ign}</span>
+            {item.player.sub ? (
+              <span className="shrink-0 rounded border border-border/50 px-1 text-[9px] font-mono text-muted-foreground">
+                RES
+              </span>
+            ) : null}
+            <span className="truncate text-[10px] text-muted-foreground">· {item.teamName}</span>
+          </div>
+          {item.reason && (
+            <p className="mt-0.5 truncate text-[10px] text-muted-foreground">{item.reason}</p>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 shrink-0">
+        <span className="text-[10px] font-mono text-muted-foreground">
+          ${item.salary}k{item.buyout > 0 ? ` + $${item.buyout}k multa` : ""}
+        </span>
+        <span className="text-[11px] font-mono font-bold text-gold">{Math.round(item.ovr)}</span>
+        <button
+          type="button"
+          onClick={() => openNegotiation(item)}
+          title={
+            item.status === "refused"
+              ? "Negociação difícil — tente convencer com uma proposta forte"
+              : "Abrir negociação de contrato"
+          }
+          className={`rounded border px-2.5 py-1 text-[10px] font-bold uppercase transition-all ${
+            item.status === "refused"
+              ? "border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/25"
+              : item.status === "expensive"
+                ? "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+          }`}
+        >
+          {item.status === "refused" ? "Tentar Negociar" : "Negociar"}
+        </button>
+      </div>
+    </div>
+  );
 
   const customEstimatedSalary = useMemo(() => {
     const clamped = Math.max(20, Math.min(98, Math.round(customOvr)));
@@ -1124,6 +1252,120 @@ export function TeamProfileDrawer({
                         </span>
                       </div>
 
+                      {/* Alternar entre lista de jogadores e navegação por time */}
+                      <div className="flex items-center gap-1 text-[10px] font-mono">
+                        {[
+                          { id: "players" as const, label: "👤 Jogadores" },
+                          { id: "teams" as const, label: `🏟️ Por Time (${marketTeams.length})` },
+                        ].map((v) => (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => {
+                              setMarketView(v.id);
+                              if (v.id === "players") setBrowseTeamKey(null);
+                            }}
+                            className={`rounded border px-2.5 py-1 font-bold uppercase tracking-wider ${
+                              marketView === v.id
+                                ? "border-gold bg-gold/20 text-gold"
+                                : "border-border/50 text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {v.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {marketView === "teams" ? (
+                        browsedTeam ? (
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2 rounded border border-gold/30 bg-black/30 px-2.5 py-2">
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <TeamLogo team={browsedTeam.team} size={36} />
+                                <div className="min-w-0">
+                                  <div className="truncate font-display text-sm font-bold uppercase tracking-wider text-foreground">
+                                    {browsedTeam.team.name}
+                                  </div>
+                                  <div className="text-[10px] font-mono text-muted-foreground">
+                                    {browsedTeam.region} · Elenco {browsedTeam.strength} ·{" "}
+                                    {browsedTeam.accessible}/{browsedTeam.items.length} acessíveis
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setBrowseTeamKey(null)}
+                                className="shrink-0 rounded border border-border/60 bg-black/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:border-gold/50 hover:text-gold"
+                              >
+                                ← Todos os times
+                              </button>
+                            </div>
+                            <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
+                              {[...browsedTeam.items]
+                                .sort(
+                                  (a, b) =>
+                                    Number(!!a.player.sub) - Number(!!b.player.sub) ||
+                                    (
+                                      ["top", "jungle", "mid", "adc", "support"] as PlayerRole[]
+                                    ).indexOf(a.player.role) -
+                                      (
+                                        ["top", "jungle", "mid", "adc", "support"] as PlayerRole[]
+                                      ).indexOf(b.player.role) ||
+                                    b.ovr - a.ovr,
+                                )
+                                .map(renderMarketRow)}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            <div className="relative">
+                              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+                              <input
+                                type="text"
+                                value={teamQuery}
+                                onChange={(e) => setTeamQuery(e.target.value)}
+                                placeholder="Buscar time, sigla, região ou jogador..."
+                                className="w-full rounded border border-border/60 bg-black/30 py-1.5 pl-8 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-gold/50 focus:outline-none"
+                              />
+                            </div>
+                            <div className="grid max-h-72 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                              {visibleMarketTeams.length === 0 ? (
+                                <p className="col-span-full py-3 text-center text-[11px] text-muted-foreground">
+                                  Nenhum time encontrado.
+                                </p>
+                              ) : (
+                                visibleMarketTeams.map((e) => (
+                                  <button
+                                    key={e.key}
+                                    type="button"
+                                    onClick={() => setBrowseTeamKey(e.key)}
+                                    className="flex items-center gap-2.5 rounded border border-border/50 bg-black/25 px-2.5 py-2 text-left transition-colors hover:border-gold/50 hover:bg-gold/5"
+                                  >
+                                    <TeamLogo team={e.team} size={32} />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="truncate text-xs font-bold uppercase text-foreground">
+                                        {e.team.name}
+                                      </div>
+                                      <div className="text-[10px] font-mono text-muted-foreground">
+                                        {e.region} · {e.items.length} jogadores
+                                      </div>
+                                    </div>
+                                    <div className="shrink-0 text-right">
+                                      <div className="text-[11px] font-mono font-bold text-gold">
+                                        {e.strength}
+                                      </div>
+                                      <div className="text-[9px] font-mono text-emerald-300/80">
+                                        {e.accessible} acessíveis
+                                      </div>
+                                    </div>
+                                  </button>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                        )
+                      ) : (
+                        <>
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <div className="flex items-center gap-1 text-[10px] font-mono">
                           {[
@@ -1185,63 +1427,7 @@ export function TeamProfileDrawer({
                           </p>
                         ) : (
                           <>
-                            {filteredMarket.slice(0, marketLimit).map((item) => (
-                              <div
-                                key={`${item.teamName}-${item.player.id}-${item.player.ign}`}
-                                className={`flex items-center justify-between gap-2 rounded border px-2.5 py-1.5 ${
-                                  item.status === "accessible"
-                                    ? "border-border/50 bg-black/25"
-                                    : "border-border/30 bg-black/15 opacity-75"
-                                }`}
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="rounded bg-muted/50 px-1 py-0.5 text-[10px] font-mono text-muted-foreground shrink-0">
-                                      {roleLabel(item.player.role)}
-                                    </span>
-                                    <CountryFlag code={item.player.country} size="xs" />
-                                    <span className="truncate text-xs font-bold text-foreground">
-                                      {item.player.ign}
-                                    </span>
-                                    <span className="truncate text-[10px] text-muted-foreground">
-                                      · {item.teamName}
-                                    </span>
-                                  </div>
-                                  {item.reason && (
-                                    <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                                      {item.reason}
-                                    </p>
-                                  )}
-                                </div>
-
-                                <div className="flex items-center gap-2 shrink-0">
-                                  <span className="text-[10px] font-mono text-muted-foreground">
-                                    ${item.salary}k{item.buyout > 0 ? ` + $${item.buyout}k multa` : ""}
-                                  </span>
-                                  <span className="text-[11px] font-mono font-bold text-gold">
-                                    {Math.round(item.ovr)}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => openNegotiation(item)}
-                                    title={
-                                      item.status === "refused"
-                                        ? "Negociação difícil — tente convencer com uma proposta forte"
-                                        : "Abrir negociação de contrato"
-                                    }
-                                    className={`rounded border px-2.5 py-1 text-[10px] font-bold uppercase transition-all ${
-                                      item.status === "refused"
-                                        ? "border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/25"
-                                        : item.status === "expensive"
-                                          ? "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-                                          : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                                    }`}
-                                  >
-                                    {item.status === "refused" ? "Tentar Negociar" : "Negociar"}
-                                  </button>
-                                </div>
-                              </div>
-                            ))}
+                            {filteredMarket.slice(0, marketLimit).map(renderMarketRow)}
                             {filteredMarket.length > marketLimit && (
                               <button
                                 type="button"
@@ -1254,6 +1440,8 @@ export function TeamProfileDrawer({
                           </>
                         )}
                       </div>
+                        </>
+                      )}
                     </div>
                   ) : (
                     <div className="space-y-2">
