@@ -191,15 +191,23 @@ export function SwissStageView({
     const groups = new Map<string, Match[]>();
     for (const m of ms) {
       const p = pre.get(m.id);
-      const key = p ? `${Math.max(p.a.w, p.b.w)}-${Math.max(p.a.l, p.b.l)}` : "?";
+      const key = p
+        ? p.a.w === p.b.w && p.a.l === p.b.l
+          ? `${p.a.w}-${p.a.l}`
+          : `${p.a.w}-${p.a.l} × ${p.b.w}-${p.b.l}`
+        : "?";
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(m);
     }
     const ordered = [...groups.entries()].sort(([a], [b]) => {
-      const [wa = 0, la = 0] = a.split("-").map(Number);
-      const [wb = 0, lb = 0] = b.split("-").map(Number);
+      const [wa = 0, la = 0] = a.split(" ")[0].split("-").map(Number);
+      const [wb = 0, lb = 0] = b.split(" ")[0].split("-").map(Number);
       return wb - wa || la - lb;
     });
+    const roundByes =
+      r === undefined
+        ? []
+        : phase.matches.filter((m) => (m.round ?? 0) === r && m.bye && m.teamAId);
     const wins = finishBoxes(col).filter((b) => (b as { key: string }).key.startsWith("w"));
     const loses = finishBoxes(col).filter((b) => (b as { key: string }).key.startsWith("l"));
     if (!ordered.length && !wins.length && !loses.length) return null;
@@ -230,6 +238,17 @@ export function SwissStageView({
                   </div>
                 ))}
               </div>
+            </div>
+          );
+        })}
+        {roundByes.map((b) => {
+          const t = b.teamAId ? teamById.get(b.teamAId) : undefined;
+          return (
+            <div
+              key={b.id}
+              className="rounded border border-emerald-500/30 bg-emerald-950/20 px-2.5 py-1.5 text-[11px] font-mono text-emerald-300"
+            >
+              ✓ BYE (Vaga): <strong>{t?.tag ?? t?.name ?? "Time"}</strong>
             </div>
           );
         })}

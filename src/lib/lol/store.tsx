@@ -3000,18 +3000,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       prev.map((c) => {
         if (c.id !== championshipId) return c;
         const division = phaseDivision(c, phaseId);
-        const phase = divisionPhases(c, division).find((p) => p.id === phaseId);
+        const pool = divisionPhases(c, division);
+        const phaseIdx = pool.findIndex((p) => p.id === phaseId);
+        const phase = pool[phaseIdx];
         if (!phase || phase.config.kind !== "swiss") return c;
         const cfg = phase.config as SwissConfig;
-        // Campo atual: quem já está nos confrontos da fase (ordem irrelevante,
-        // generateSwissRound1 embaralha). Se a fase ainda está vazia, usa os
-        // times da própria série — mesmo caminho do "Preencher".
+
+        // Se existe fase anterior (ex: Play-In), descarta QUALQUER time eliminado nela!
+        const prevPhase = phaseIdx > 0 ? pool[phaseIdx - 1] : undefined;
+        const eliminatedInPrev = new Set<string>();
+        if (prevPhase) {
+          const prevIds = phaseTeamIdsInOrder(prevPhase);
+          const prevLimit =
+            prevPhase.advanceCount ??
+            (isPlayInPhase(prevPhase) ? automaticPlayInAdvanceCount(prevIds.length) : undefined);
+          const prevQual = isPhaseComplete(prevPhase) ? new Set(getQualifiers(prevPhase, prevLimit)) : new Set<string>();
+          for (const id of prevIds) {
+            if (!prevQual.has(id)) eliminatedInPrev.add(id);
+          }
+        }
+
         const field = Array.from(
           new Set(
-            phase.matches.flatMap((m) => [m.teamAId, m.teamBId]).filter((x): x is string => !!x),
+            phase.matches
+              .filter((m) => (m.round ?? 0) === 0)
+              .flatMap((m) => [m.teamAId, m.teamBId])
+              .filter((x): x is string => !!x && !eliminatedInPrev.has(x)),
           ),
         );
-        const teamIds = field.length >= 2 ? field : divisionTeams(c, division).map((t) => t.id);
+        const fallbackIds = (phase.directTeamIds ?? divisionTeams(c, division).map((t) => t.id)).filter(
+          (id) => !eliminatedInPrev.has(id),
+        );
+        const teamIds = field.length >= 2 ? field : fallbackIds;
         if (teamIds.length < 2) return c;
         return mapDivisionPhases(c, division, (phases) =>
           phases.map((p) =>

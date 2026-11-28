@@ -80,20 +80,25 @@ export function planPhaseAdvance(params: {
   if (previous.internationalPlayIn && qualified.length === 0) return null;
 
   const previousIdSet = new Set(previousIds);
+  const qualifiedSet = new Set(qualified);
+  const eliminatedInPrevious = new Set(previousIds.filter((id) => !qualifiedSet.has(id)));
   const isPlayIn = !!previous.internationalPlayIn || isPlayInPhase(previous);
   // Após Suíça/Grupos, apenas diretos explícitos + classificados: nunca
   // reaproveitar times antigos da chave nem os demais times da divisão.
+  // E NUNCA deixar um time eliminado no Play-In vazar para a Fase Suíça/Principal!
   const directIds = isPlayIn
     ? (target.directTeamIds ??
         phaseTeamIdsInOrder(target).filter(
           (teamId) => !previousIdSet.has(teamId) && divisionTeamIds.has(teamId),
-        ))
-    : (target.directTeamIds ?? []);
+        )).filter((id) => !eliminatedInPrevious.has(id))
+    : (target.directTeamIds ?? []).filter((id) => !eliminatedInPrevious.has(id));
   const fallbackDirectIds = isPlayIn
-    ? Array.from(divisionTeamIds).filter((id) => !previousIdSet.has(id))
+    ? Array.from(divisionTeamIds).filter((id) => !previousIdSet.has(id) && !eliminatedInPrevious.has(id))
     : [];
   const effectiveDirectIds = directIds.length > 0 ? directIds : fallbackDirectIds;
-  const combined = Array.from(new Set([...effectiveDirectIds, ...qualified]));
+  const combined = Array.from(new Set([...effectiveDirectIds, ...qualified])).filter(
+    (id) => !eliminatedInPrevious.has(id),
+  );
   if (combined.length < 2) return null;
   return { kind: "reseed", qualified, teamIds: combined, matches: target.matches };
 }
