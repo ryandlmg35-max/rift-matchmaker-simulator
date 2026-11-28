@@ -155,7 +155,20 @@ export function TeamProfileDrawer({
   const handleFirePlayer = (playerId: string) => {
     if (!isMyClub) return;
     const fired = roster.find((p) => p.id === playerId);
-    const next = roster.filter((p) => p.id !== playerId);
+    let next = roster.filter((p) => p.id !== playerId);
+    // Se demitiu um titular e existe reserva na mesma posição, promove o melhor reserva automaticamente
+    if (fired && !fired.sub) {
+      const hasAnotherStarter = next.some((p) => !p.sub && p.role === fired.role);
+      if (!hasAnotherStarter) {
+        const subsInRole = next
+          .filter((p) => p.sub && p.role === fired.role)
+          .sort((a, b) => playerOverall(b) - playerOverall(a));
+        if (subsInRole.length > 0) {
+          const promotedId = subsInRole[0].id;
+          next = next.map((p) => (p.id === promotedId ? { ...p, sub: false } : p));
+        }
+      }
+    }
     controlTeamRoster(activeGame, liveTeam.name, next);
     if (fired) {
       const salary = getPlayerSalary(fired, teamRegionEff, career, activeGame);
@@ -168,7 +181,25 @@ export function TeamProfileDrawer({
 
   const handleToggleSub = (player: Player) => {
     if (!isMyClub) return;
-    const next = roster.map((p) => (p.id === player.id ? { ...p, sub: !p.sub } : p));
+    let next: Player[];
+    if (player.sub) {
+      // Promover reserva -> rebaixa o titular atual da mesma posição para reserva
+      next = roster.map((p) => {
+        if (p.id === player.id) return { ...p, sub: false };
+        if (p.role === player.role && !p.sub) return { ...p, sub: true };
+        return p;
+      });
+    } else {
+      // Mover titular para reserva -> se houver outro reserva na posição, promove-o para titular
+      const otherSub = roster
+        .filter((p) => p.id !== player.id && p.role === player.role && p.sub)
+        .sort((a, b) => playerOverall(b) - playerOverall(a))[0];
+      next = roster.map((p) => {
+        if (p.id === player.id) return { ...p, sub: true };
+        if (otherSub && p.id === otherSub.id) return { ...p, sub: false };
+        return p;
+      });
+    }
     controlTeamRoster(activeGame, liveTeam.name, next);
   };
 

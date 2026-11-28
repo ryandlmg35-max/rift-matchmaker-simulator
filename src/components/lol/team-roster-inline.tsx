@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ensureRoster, getResolvedAttrs, playerOverall } from "@/lib/lol/players";
+import { ensureRoster, getResolvedAttrs, pickStarters, playerOverall } from "@/lib/lol/players";
 import type { GameId, Player, PlayerRole, Team } from "@/lib/lol/types";
 import { CountryFlag } from "./country-flag";
 import { PlayerAvatar } from "./player-avatar";
@@ -113,11 +113,13 @@ export function TeamRosterInline({ team, game = "lol" }: { team?: Team | null; g
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
   if (!team) return null;
   const roster = ensureRoster(team) ?? [];
-  const starters = roster
-    .filter((p) => !p.sub)
+  const starters = pickStarters(roster)
+    .map((p) => (p.sub ? { ...p, sub: false } : p))
     .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role]);
+  const starterIds = new Set(starters.map((p) => p.id));
   const subs = roster
-    .filter((p) => p.sub)
+    .filter((p) => !starterIds.has(p.id))
+    .map((p) => (p.sub ? p : { ...p, sub: true }))
     .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role]);
 
   if (roster.length === 0) {
