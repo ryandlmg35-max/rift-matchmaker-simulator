@@ -76,7 +76,6 @@ import {
 import { compressExistingLogo, deepCompressLogos, getStorageUsage } from "./image";
 import {
   applyMatchEffects,
-  getMomentumState,
   revertMatchEffects,
   seasonRecords,
   simulateSeriesGames,
@@ -4006,32 +4005,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             divSimulatedOnePhase = true;
             leagueSimulatedThisTick = true;
 
+            const careerTable = careerRef.current[c.game ?? "lol"];
             const batch: Array<{ matchId: string; winnerId: string; score: { a: number; b: number } }> = [];
             for (const m of roundMatches) {
               if (!m.teamAId || !m.teamBId) continue;
               const a = teamById.get(m.teamAId);
               const b = teamById.get(m.teamBId);
               if (!a || !b) continue;
-              const probA = winProbability({
-                strengthA: effectiveRating(a),
-                strengthB: effectiveRating(b),
-                momA: getMomentumState(c.momentum, a.id),
-                momB: getMomentumState(c.momentum, b.id),
-                recA: records[a.id],
-                recB: records[b.id],
+              const rosterA = ensureRoster(a);
+              const rosterB = ensureRoster(b);
+              const ratingA = effectiveRating(
+                careerTable?.[a.name.trim().toLowerCase()]?.rating ?? 50,
+                rosterA,
+                a.synergy,
+                a.culture,
+              );
+              const ratingB = effectiveRating(
+                careerTable?.[b.name.trim().toLowerCase()]?.rating ?? 50,
+                rosterB,
+                b.synergy,
+                b.culture,
+              );
+              const ctx = {
+                isIntl: false,
                 isPlayoff: false,
-                psychA: a.psychology,
-                psychB: b.psychology,
-              });
-              const sim = simulateSeriesGames(m.bestOf, probA, {
-                psychA: a.psychology,
-                psychB: b.psychology,
-                isPlayoff: false,
-              });
+                isFinal: false,
+                game: c.game ?? "lol",
+                rosterA,
+                rosterB,
+                teamA: a,
+                teamB: b,
+              };
+              const probA = winProbability(
+                records.get(a.id),
+                records.get(b.id),
+                c.momentum?.[a.id]?.form ?? 0,
+                c.momentum?.[b.id]?.form ?? 0,
+                ratingA,
+                ratingB,
+                ctx,
+              );
+              const score = simulateSeriesGames(m.bestOf, probA, ctx);
               batch.push({
                 matchId: m.id,
-                winnerId: sim.winner === "a" ? a.id : b.id,
-                score: sim.score,
+                winnerId: score.a > score.b ? a.id : b.id,
+                score,
               });
             }
 
