@@ -1,0 +1,286 @@
+import type { Championship, GameId, Match, Player, Team } from "./types";
+
+const AI_KEY_STORAGE = "lol-esports-sim:gemini-api-key";
+const AI_ENABLED_STORAGE = "lol-esports-sim:gemini-enabled";
+
+/**
+ * Modelo mais barato e rápido da linha Gemini Flash-Lite (econômico para cota Pro).
+ */
+export const GEMINI_MODEL = "gemini-flash-lite-latest";
+
+export function getGeminiApiKey(): string {
+  if (typeof window !== "undefined") {
+    const saved = window.localStorage.getItem(AI_KEY_STORAGE)?.trim();
+    if (saved) return saved;
+  }
+  const envKey = (import.meta as unknown as { env?: Record<string, string | undefined> })?.env
+    ?.VITE_GEMINI_API_KEY;
+  return envKey?.trim() ?? "";
+}
+
+export function setGeminiApiKey(key: string): void {
+  if (typeof window === "undefined") return;
+  const clean = key.trim();
+  if (!clean) {
+    window.localStorage.removeItem(AI_KEY_STORAGE);
+  } else {
+    window.localStorage.setItem(AI_KEY_STORAGE, clean);
+    window.localStorage.setItem(AI_ENABLED_STORAGE, "1");
+  }
+}
+
+export function isGeminiEnabled(): boolean {
+  if (typeof window === "undefined") return false;
+  const key = getGeminiApiKey();
+  if (!key) return false;
+  const flag = window.localStorage.getItem(AI_ENABLED_STORAGE);
+  return flag !== "0";
+}
+
+export function setGeminiEnabled(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(AI_ENABLED_STORAGE, enabled ? "1" : "0");
+}
+
+async function callGeminiJson<T>(prompt: string, maxOutputTokens = 450): Promise<T> {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    throw new Error("Chave da API Google Gemini não configurada.");
+  }
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        temperature: 0.75,
+        maxOutputTokens,
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Erro na API Gemini (${res.status}): ${errText.slice(0, 180)}`);
+  }
+
+  const data = (await res.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!rawText) {
+    throw new Error("Resposta vazia da API Gemini.");
+  }
+
+  // Limpa eventuais cercas markdown se vierem
+  const cleaned = rawText
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+
+  return JSON.parse(cleaned) as T;
+}
+
+export async function testGeminiConnection(keyOverride?: string): Promise<{ ok: boolean; model?: string; error?: string }> {
+  const key = (keyOverride ?? getGeminiApiKey()).trim();
+  if (!key) return { ok: false, error: "Cole uma chave da API Google AI primeiro." };
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: 'Responda apenas JSON: {"ok": true}' }] }],
+        generationConfig: { responseMimeType: "application/json", maxOutputTokens: 32 },
+      }),
+    });
+    if (!res.ok) {
+      return { ok: false, error: `Status ${res.status} — verifique se a chave está correta.` };
+    }
+    const json = (await res.json()) as { modelVersion?: string };
+    return { ok: true, model: json.modelVersion || GEMINI_MODEL };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Erro de rede" };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 1. Cérebro de Negociação Contratual (Jogador pensando como Pro-Player real)
+// ---------------------------------------------------------------------------
+
+export interface ContractNegotiationInput {
+  game: GameId;
+  player: Player;
+  playerOvr: number;
+  currentTeamName: string;
+  currentRegion?: string;
+  isFreeAgent: boolean;
+  playerTitlesCount: number;
+  playerIsHallOfFame: boolean;
+  buyerTeamName: string;
+  buyerRegion?: string;
+  buyerStrength: number;
+  buyerTitlesCount: number;
+  buyerIsSerieB: boolean;
+  marketSalaryK: number;
+  buyoutK: number;
+  offeredSalaryK: number;
+  offeredSplits: number;
+  offeredSignOnBonusK: number;
+}
+
+export interface ContractNegotiationAIResult {
+  decision: "accept" | "counter" | "reject";
+  mood: "entusiasmado" | "convencido" | "hesitante" | "ofendido" | "recusado";
+  playerQuote: string;
+  reasoning: string;
+  counterOffer?: {
+    salaryK: number;
+    splits: number;
+    signOnBonusK: number;
+  };
+}
+
+export async function evaluateContractWithAI(
+  input: ContractNegotiationInput,
+): Promise<ContractNegotiationAIResult> {
+  const gameName = input.game === "cs2" ? "CS2" : "League of Legends";
+  const prompt = `Você é o cérebro decisório de um jogador profissional real de ${gameName} analisando uma proposta de contrato.
+Pense EXATAMENTE como um pro-player real (equilibrando prestígio competitivo da região, legado/Hall da Fama, idade, força do elenco e dinheiro).
+
+PERFIL DO JOGADOR:
+- Nick: ${input.player.ign} (${input.player.role.toUpperCase()})
+- Idade: ${input.player.age ?? 22} anos | País: ${input.player.country ?? "N/A"} | OVR: ${input.playerOvr}
+- Situação atual: ${input.isFreeAgent ? "Agente Livre (sem time)" : `Joga na ${input.currentTeamName} (Região: ${input.currentRegion || "N/A"})`}
+- Prestígio: ${input.playerTitlesCount} título(s) na carreira | Hall da Fama / Estrela de Elite: ${input.playerIsHallOfFame ? "SIM" : "NÃO"}
+
+CLUBE QUE QUER CONTRATAR:
+- Clube: ${input.buyerTeamName} | Região: ${input.buyerRegion || "N/A"} | Série B: ${input.buyerIsSerieB ? "SIM" : "NÃO"}
+- Força média atual do elenco: ${input.buyerStrength.toFixed(1)} | Títulos do clube: ${input.buyerTitlesCount}
+
+PROPOSTA RECEBIDA:
+- Salário de mercado justo do jogador: $${input.marketSalaryK}k/split
+- Salário oferecido: $${input.offeredSalaryK}k/split (${Math.round((input.offeredSalaryK / Math.max(1, input.marketSalaryK)) * 100)}% do valor de mercado)
+- Duração: ${input.offeredSplits} split(s)
+- Luvas à vista (bônus de assinatura): $${input.offeredSignOnBonusK}k
+- Multa paga ao clube atual: $${input.buyoutK}k
+
+REGRAS DE REALISMO:
+1. Regiões Major de elite (LCK, LPL no LoL; EU/CIS Tier 1 no CS2) têm muito mais prestígio que regiões intermediárias (LEC, LCS) e muito mais que regiões Minor (CBLOL, LLA, PCS, VCS, Série B).
+2. Se um jogador de elite/Hall da Fama ou jovem no auge (<=24 anos, OVR >= 82) de região Major recebe proposta de região Minor/Série B:
+   - Ele questiona seriamente se vale a pena sacrificar chances de Worlds/Major!
+   - Se o dinheiro for comum ou pouco acima, ele RECUSA ("reject") ou faz CONTRAPROPOSTA ("counter") exigindo salário muito alto (1.8x-2.5x), luvas pesadas ou contrato curto (1-2 splits) para não ficar preso.
+   - Se o dinheiro for absurdo (ex: >= 1.8x o mercado + boas luvas) OU se ele for veterano (>= 26 anos) / agente livre, ele pode se convencer e ACEITAR ("accept") admitindo que a proposta financeira é irrecusável.
+3. Se o salário oferecido for abaixo de 80% do mercado sem compensação em luvas, recuse ou peça contraproposta.
+4. Responda em português do Brasil natural, direto e com personalidade de pro-player/agente.
+
+Retorne EXCLUSIVAMENTE um JSON válido neste formato exato:
+{
+  "decision": "accept" | "counter" | "reject",
+  "mood": "entusiasmado" | "convencido" | "hesitante" | "ofendido" | "recusado",
+  "playerQuote": "Fala em primeira pessoa do jogador (2 a 3 frases curtas, naturais e realistas citando região, dinheiro, idade ou ambição).",
+  "reasoning": "Resumo curto em 1 frase dos fatores que pesaram na decisão.",
+  "counterOffer": { "salaryK": 250, "splits": 2, "signOnBonusK": 100 } // inclua counterOffer APENAS se decision for "counter"
+}`;
+
+  const result = await callGeminiJson<ContractNegotiationAIResult>(prompt, 420);
+  if (!result || !["accept", "counter", "reject"].includes(result.decision)) {
+    throw new Error("Formato inesperado na resposta da IA.");
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// 2. Coletiva de Imprensa Dinâmica com IA
+// ---------------------------------------------------------------------------
+
+export interface AIPressItem {
+  outlet: string;
+  journalist: string;
+  question: string;
+  speaker: string;
+  answer: string;
+  headline: string;
+}
+
+export async function generatePressConferenceWithAI(params: {
+  championship: Championship;
+  match: Match;
+  winnerTeam: Team;
+  loserTeam: Team;
+  activeSide: "winner" | "loser";
+  isGrandFinal: boolean;
+}): Promise<{ headline: string; items: AIPressItem[] }> {
+  const { championship, match, winnerTeam, loserTeam, activeSide, isGrandFinal } = params;
+  const activeTeam = activeSide === "winner" ? winnerTeam : loserTeam;
+  const oppTeam = activeSide === "winner" ? loserTeam : winnerTeam;
+  const rosterNames = (activeTeam.roster ?? []).slice(0, 5).map((p) => `${p.ign} (${p.role.toUpperCase()})`).join(", ");
+  const score = `${match.scoreA ?? 0}x${match.scoreB ?? 0}`;
+
+  const prompt = `Você é o diretor de imprensa de um campeonato profissional de ${championship.game === "cs2" ? "CS2" : "League of Legends"}.
+Gere uma coletiva de imprensa realista e envolvente em português do Brasil após a partida.
+
+CONTEXTO:
+- Campeonato: ${championship.name} (${championship.region || "Internacional"}) ${isGrandFinal ? "— GRANDE FINAL" : ""}
+- Vencedor: ${winnerTeam.name} | Perdedor: ${loserTeam.name} | Placar: ${score}
+- Time sendo entrevistado agora: ${activeTeam.name} (${activeSide === "winner" ? "VENCEU" : "PERDEU"} contra ${oppTeam.name})
+- Jogadores do elenco entrevistado: ${rosterNames || activeTeam.name}
+
+Gere 3 perguntas afiadas de jornalistas de esports (ex: Mais Esports, Sheep Esports, HLTV, ESPN Esports) e as respostas autênticas de jogadores reais do elenco ou do técnico.
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "headline": "Manchete principal da coletiva (curta e impactante)",
+  "items": [
+    {
+      "outlet": "Nome do veículo",
+      "journalist": "Nome do repórter",
+      "question": "Pergunta direta",
+      "speaker": "Nome do jogador do elenco ou Head Coach",
+      "answer": "Resposta autêntica em 2-3 frases",
+      "headline": "Frase de efeito / aspas"
+    }
+  ]
+}`;
+
+  return callGeminiJson<{ headline: string; items: AIPressItem[] }>(prompt, 750);
+}
+
+export async function askCustomPressQuestionWithAI(params: {
+  championship: Championship;
+  match: Match;
+  winnerTeam: Team;
+  loserTeam: Team;
+  activeSide: "winner" | "loser";
+  userQuestion: string;
+}): Promise<AIPressItem> {
+  const { championship, match, winnerTeam, loserTeam, activeSide, userQuestion } = params;
+  const activeTeam = activeSide === "winner" ? winnerTeam : loserTeam;
+  const oppTeam = activeSide === "winner" ? loserTeam : winnerTeam;
+  const rosterNames = (activeTeam.roster ?? []).slice(0, 5).map((p) => `${p.ign} (${p.role.toUpperCase()})`).join(", ");
+
+  const prompt = `Você está na coletiva de imprensa pós-jogo de ${championship.name} (${championship.game === "cs2" ? "CS2" : "LoL"}).
+Time entrevistado: ${activeTeam.name} (${activeSide === "winner" ? "venceu" : "perdeu"} para ${oppTeam.name} por ${match.scoreA ?? 0}x${match.scoreB ?? 0}).
+Elenco: ${rosterNames || activeTeam.name}.
+
+Um jornalista fez esta pergunta ao vivo:
+"${userQuestion}"
+
+Escolha quem responde (um jogador do elenco que faça sentido ou o Head Coach) e dê uma resposta autêntica, com personalidade de esports, em português do Brasil.
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "outlet": "Imprensa ao Vivo",
+  "journalist": "Você (Repórter)",
+  "question": "${userQuestion.replace(/"/g, '\\"')}",
+  "speaker": "Quem respondeu",
+  "answer": "Resposta realista em 2-4 frases",
+  "headline": "Resumo curto em destaque"
+}`;
+
+  return callGeminiJson<AIPressItem>(prompt, 320);
+}

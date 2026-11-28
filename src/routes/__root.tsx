@@ -14,6 +14,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { StoreProvider } from "../lib/lol/store";
 import { Toaster } from "../components/ui/sonner";
 import { AccountButton } from "../components/cloud/account-button";
+import { AiSettingsButton } from "../components/lol/ai-settings-button";
 
 function NotFoundComponent() {
   return (
@@ -160,6 +161,7 @@ function RootComponent() {
           <Outlet />
         </div>
         <AccountButton />
+        <AiSettingsButton />
       </StoreProvider>
     </QueryClientProvider>
   );

@@ -15,6 +15,12 @@ import {
 import type { CareerTeam, Championship, Match, Team } from "@/lib/lol/types";
 import { TeamLogo } from "./team-logo";
 import { buildPressConference, type PressQuestion } from "@/lib/lol/press-conference";
+import {
+  askCustomPressQuestionWithAI,
+  generatePressConferenceWithAI,
+  isGeminiEnabled,
+  type AIPressItem,
+} from "@/lib/lol/ai-brain";
 
 const TONE_CLASSES: Record<PressQuestion["speakerTone"], string> = {
   gold: "border-gold/50 bg-gold/15 text-gold",
@@ -47,6 +53,56 @@ export function PressConferenceModal({
     initialTab ?? (isGrandFinal ? "winner" : "loser"),
   );
   const [showXRay, setShowXRay] = useState(true);
+  const [aiItems, setAiItems] = useState<AIPressItem[]>([]);
+  const [aiHeadline, setAiHeadline] = useState<string | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [customQuestion, setCustomQuestion] = useState("");
+  const [askingCustom, setAskingCustom] = useState(false);
+
+  const handleGenerateAiPress = async () => {
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const res = await generatePressConferenceWithAI({
+        championship,
+        match,
+        winnerTeam,
+        loserTeam,
+        activeSide: activeTab,
+        isGrandFinal,
+      });
+      setAiHeadline(res.headline);
+      setAiItems(res.items ?? []);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Erro ao gerar coletiva com IA.");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleAskCustom = async () => {
+    const q = customQuestion.trim();
+    if (!q) return;
+    setAskingCustom(true);
+    setAiError(null);
+    try {
+      const item = await askCustomPressQuestionWithAI({
+        championship,
+        match,
+        winnerTeam,
+        loserTeam,
+        activeSide: activeTab,
+        userQuestion: q,
+      });
+      setAiItems((prev) => [item, ...prev]);
+      setCustomQuestion("");
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Erro ao enviar pergunta.");
+    } finally {
+      setAskingCustom(false);
+    }
+  };
 
   const data = useMemo(
     () =>
@@ -284,6 +340,86 @@ export function PressConferenceModal({
               </span>
             </button>
           </div>
+
+          {/* Painel de Coletiva ao Vivo com IA Gemini */}
+          {isGeminiEnabled() && (
+            <div className="rounded-xl border border-gold/40 bg-gradient-to-r from-gold/10 via-black/60 to-black/60 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-gold" />
+                  <span className="font-display text-xs font-extrabold uppercase tracking-wider text-gold">
+                    Imprensa Dinâmica com IA · {activeTeam.name}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={aiLoading}
+                  onClick={handleGenerateAiPress}
+                  className="rounded-lg border border-gold/60 bg-gold/20 px-3 py-1.5 text-[11px] font-bold uppercase text-gold hover:bg-gold/30 disabled:opacity-50"
+                >
+                  {aiLoading ? "🎙️ Gerando coletiva..." : "✨ Gerar Coletiva com IA"}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={customQuestion}
+                  onChange={(e) => setCustomQuestion(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !askingCustom) handleAskCustom();
+                  }}
+                  placeholder={`Faça uma pergunta ao vivo para ${activeTeam.name}...`}
+                  className="flex-1 rounded-lg border border-border/60 bg-black/50 px-3 py-1.5 text-xs text-bone placeholder:text-muted-foreground focus:border-gold focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={askingCustom || !customQuestion.trim()}
+                  onClick={handleAskCustom}
+                  className="rounded-lg border border-emerald-500/50 bg-emerald-500/20 px-3 py-1.5 text-[11px] font-bold uppercase text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-40"
+                >
+                  {askingCustom ? "Respondendo..." : "Perguntar"}
+                </button>
+              </div>
+
+              {aiError && (
+                <p className="text-xs font-mono text-red-300">⚠️ {aiError}</p>
+              )}
+
+              {aiHeadline && (
+                <div className="text-sm font-display font-bold text-gold border-l-2 border-gold pl-2.5">
+                  📰 {aiHeadline}
+                </div>
+              )}
+
+              {aiItems.length > 0 && (
+                <div className="space-y-2.5 pt-1">
+                  {aiItems.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-lg border border-gold/30 bg-black/50 p-3 space-y-1.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
+                        <span>
+                          <strong className="text-gold">{item.outlet}</strong> · {item.journalist}
+                        </span>
+                        <span className="rounded bg-gold/15 px-1.5 py-0.5 text-gold font-bold">
+                          IA Gemini
+                        </span>
+                      </div>
+                      <p className="font-semibold text-bone">“{item.question}”</p>
+                      <div className="border-l-2 border-emerald-400/60 pl-2.5 text-bone/90 leading-relaxed">
+                        <span className="text-[10px] font-mono uppercase text-emerald-300 font-bold block">
+                          {item.speaker}
+                        </span>
+                        {item.answer}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Lista Organizada de Perguntas e Respostas */}
           <div className="space-y-3.5">

@@ -39,6 +39,11 @@ import { uid } from "@/lib/lol/generate";
 import { canonicalTournamentName, extractSeasonFromChampName } from "@/lib/lol/international";
 import { useStore } from "@/lib/lol/store";
 import { getPlayerCareerAwards } from "@/lib/lol/mvp";
+import {
+  evaluateContractWithAI,
+  isGeminiEnabled,
+  type ContractNegotiationAIResult,
+} from "@/lib/lol/ai-brain";
 
 export function TeamProfileDrawer({
   team,
@@ -85,6 +90,9 @@ export function TeamProfileDrawer({
   const [contractSplits, setContractSplits] = useState<number>(2);
   const [offeredSalary, setOfferedSalary] = useState<number>(100);
   const [signOnBonus, setSignOnBonus] = useState<number>(0);
+  const [aiThinking, setAiThinking] = useState(false);
+  const [aiDecision, setAiDecision] = useState<ContractNegotiationAIResult | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -169,6 +177,50 @@ export function TeamProfileDrawer({
     setContractSplits(2);
     setOfferedSalary(item.salary);
     setSignOnBonus(0);
+    setAiDecision(null);
+    setAiError(null);
+  };
+
+  const handleSubmitOfferToAI = async () => {
+    if (!negotiatingItem) return;
+    setAiThinking(true);
+    setAiError(null);
+    setAiDecision(null);
+    try {
+      const originTeam = storeChampionships
+        .filter((c) => (c.game ?? "lol") === activeGame)
+        .flatMap((c) => [...c.teams, ...(c.serieB?.teams ?? [])])
+        .find((t) => t.name.trim().toLowerCase() === negotiatingItem.teamName.trim().toLowerCase());
+      const pAwards = getPlayerCareerAwards(negotiatingItem.player.ign, effectiveChampionships);
+      const titlesCount = pAwards.splitMvpTitles.length + pAwards.allProSelections.length;
+      const isHof = negotiatingItem.ovr >= 85 || pAwards.splitMvpTitles.length >= 2;
+
+      const res = await evaluateContractWithAI({
+        game: activeGame,
+        player: negotiatingItem.player,
+        playerOvr: negotiatingItem.ovr,
+        currentTeamName: negotiatingItem.teamName,
+        currentRegion: originTeam?.region || negotiatingItem.player.country,
+        isFreeAgent: negotiatingItem.isFree,
+        playerTitlesCount: titlesCount,
+        playerIsHallOfFame: isHof,
+        buyerTeamName: liveTeam.name,
+        buyerRegion: teamRegionEff,
+        buyerStrength: currentStrength,
+        buyerTitlesCount: careerEntry?.titles ?? 0,
+        buyerIsSerieB: isSerieB,
+        marketSalaryK: negotiatingItem.salary,
+        buyoutK: negotiatingItem.buyout,
+        offeredSalaryK: offeredSalary,
+        offeredSplits: contractSplits,
+        offeredSignOnBonusK: signOnBonus,
+      });
+      setAiDecision(res);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Erro ao consultar IA.");
+    } finally {
+      setAiThinking(false);
+    }
   };
 
   const confirmHire = (
@@ -1654,27 +1706,107 @@ export function TeamProfileDrawer({
               </div>
             </div>
 
-            {/* Termômetro de Aceitação do Jogador */}
-            <div className="rounded-xl border border-border/40 bg-card/30 p-2.5 text-xs flex items-center justify-between font-mono">
-              <span className="text-muted-foreground">Disposição do jogador:</span>
-              {offeredSalary < negotiatingItem.salary * 0.75 && signOnBonus < 100 ? (
-                <span className="text-blood font-bold">
-                  ❌ Proposta muito baixa (recusará)
-                </span>
-              ) : offeredSalary < negotiatingItem.salary && signOnBonus === 0 ? (
-                <span className="text-amber-400 font-bold">
-                  ⚠️ Hesitante (ofereça luvas)
-                </span>
-              ) : offeredSalary >= negotiatingItem.salary * 1.2 ? (
-                <span className="text-gold font-bold">
-                  ⭐ Entusiasmado com o contrato!
-                </span>
-              ) : (
-                <span className="text-emerald-400 font-bold">
-                  ✅ Proposta aceita pelo jogador
-                </span>
-              )}
-            </div>
+            {/* Resposta Realista da IA (quando ativa) */}
+            {aiError && (
+              <div className="rounded-xl border border-blood/50 bg-blood/10 p-2.5 text-xs font-mono text-red-300">
+                ⚠️ {aiError}
+              </div>
+            )}
+
+            {aiDecision && (
+              <div
+                className={`rounded-xl border p-3 space-y-2 text-xs ${
+                  aiDecision.decision === "accept"
+                    ? "border-emerald-500/50 bg-emerald-950/30"
+                    : aiDecision.decision === "counter"
+                      ? "border-amber-500/50 bg-amber-950/25"
+                      : "border-blood/50 bg-blood/15"
+                }`}
+              >
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider">
+                  <span className="font-bold text-gold">
+                    🎙️ {negotiatingItem.player.ign} ({aiDecision.mood})
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-bold ${
+                      aiDecision.decision === "accept"
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : aiDecision.decision === "counter"
+                          ? "bg-amber-500/20 text-amber-300"
+                          : "bg-blood/20 text-red-300"
+                    }`}
+                  >
+                    {aiDecision.decision === "accept"
+                      ? "PROPOSTA ACEITA"
+                      : aiDecision.decision === "counter"
+                        ? "CONTRAPROPOSTA"
+                        : "RECUSADA"}
+                  </span>
+                </div>
+                <p className="italic text-foreground leading-relaxed">“{aiDecision.playerQuote}”</p>
+                <p className="text-[10px] font-mono text-muted-foreground border-t border-border/30 pt-1.5">
+                  🧠 {aiDecision.reasoning}
+                </p>
+
+                {aiDecision.decision === "counter" && aiDecision.counterOffer && (
+                  <div className="mt-2 rounded-lg border border-amber-400/40 bg-black/40 p-2.5 space-y-2">
+                    <div className="text-[11px] font-mono text-amber-300 font-bold">
+                      📋 Contraproposta exigida pelo jogador:
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-[11px] font-mono text-foreground">
+                      <span className="rounded bg-white/5 px-2 py-0.5">
+                        Salário: <strong className="text-emerald-300">${aiDecision.counterOffer.salaryK}k/split</strong>
+                      </span>
+                      <span className="rounded bg-white/5 px-2 py-0.5">
+                        Duração: <strong className="text-gold">{aiDecision.counterOffer.splits} split(s)</strong>
+                      </span>
+                      <span className="rounded bg-white/5 px-2 py-0.5">
+                        Luvas: <strong className="text-amber-300">${aiDecision.counterOffer.signOnBonusK}k</strong>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={negotiatingItem.buyout + aiDecision.counterOffer.signOnBonusK > availableBudget}
+                      onClick={() =>
+                        confirmHire(
+                          negotiatingItem,
+                          aiDecision.counterOffer!.splits,
+                          aiDecision.counterOffer!.salaryK,
+                          aiDecision.counterOffer!.signOnBonusK,
+                        )
+                      }
+                      className="w-full rounded-lg border border-emerald-400 bg-emerald-500/20 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-40"
+                    >
+                      🤝 Aceitar Contraproposta e Assinar Agora
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Termômetro de Aceitação (modo local sem IA) */}
+            {!isGeminiEnabled() && (
+              <div className="rounded-xl border border-border/40 bg-card/30 p-2.5 text-xs flex items-center justify-between font-mono">
+                <span className="text-muted-foreground">Disposição do jogador:</span>
+                {offeredSalary < negotiatingItem.salary * 0.75 && signOnBonus < 100 ? (
+                  <span className="text-blood font-bold">
+                    ❌ Proposta muito baixa (recusará)
+                  </span>
+                ) : offeredSalary < negotiatingItem.salary && signOnBonus === 0 ? (
+                  <span className="text-amber-400 font-bold">
+                    ⚠️ Hesitante (ofereça luvas)
+                  </span>
+                ) : offeredSalary >= negotiatingItem.salary * 1.2 ? (
+                  <span className="text-gold font-bold">
+                    ⭐ Entusiasmado com o contrato!
+                  </span>
+                ) : (
+                  <span className="text-emerald-400 font-bold">
+                    ✅ Proposta aceita pelo jogador
+                  </span>
+                )}
+              </div>
+            )}
 
             {/* Resumo do Caixa */}
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3 space-y-1 text-xs font-mono">
@@ -1704,17 +1836,44 @@ export function TeamProfileDrawer({
               >
                 Cancelar
               </button>
-              <button
-                type="button"
-                disabled={
-                  (offeredSalary < negotiatingItem.salary * 0.75 && signOnBonus < 100) ||
-                  negotiatingItem.buyout + signOnBonus > availableBudget
-                }
-                onClick={() => confirmHire(negotiatingItem, contractSplits, offeredSalary, signOnBonus)}
-                className="rounded-lg border border-gold bg-gold/20 px-4 py-1.5 text-xs font-bold text-gold hover:bg-gold/30 disabled:opacity-40 disabled:cursor-not-allowed shadow-[0_0_15px_rgba(234,179,8,0.2)]"
-              >
-                ✍️ Assinar Contrato Oficial
-              </button>
+
+              {isGeminiEnabled() ? (
+                aiDecision?.decision === "accept" ? (
+                  <button
+                    type="button"
+                    disabled={negotiatingItem.buyout + signOnBonus > availableBudget}
+                    onClick={() => confirmHire(negotiatingItem, contractSplits, offeredSalary, signOnBonus)}
+                    className="rounded-lg border border-emerald-400 bg-emerald-500/25 px-4 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/35 disabled:opacity-40"
+                  >
+                    ✍️ Confirmar e Assinar Contrato
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={aiThinking || negotiatingItem.buyout + signOnBonus > availableBudget}
+                    onClick={handleSubmitOfferToAI}
+                    className="rounded-lg border border-gold bg-gold/20 px-4 py-1.5 text-xs font-bold text-gold hover:bg-gold/30 disabled:opacity-40 shadow-[0_0_15px_rgba(234,179,8,0.2)]"
+                  >
+                    {aiThinking
+                      ? "🧠 Jogador analisando proposta..."
+                      : aiDecision
+                        ? "🔄 Enviar Nova Proposta (IA)"
+                        : "🤖 Enviar Proposta ao Jogador (IA)"}
+                  </button>
+                )
+              ) : (
+                <button
+                  type="button"
+                  disabled={
+                    (offeredSalary < negotiatingItem.salary * 0.75 && signOnBonus < 100) ||
+                    negotiatingItem.buyout + signOnBonus > availableBudget
+                  }
+                  onClick={() => confirmHire(negotiatingItem, contractSplits, offeredSalary, signOnBonus)}
+                  className="rounded-lg border border-gold bg-gold/20 px-4 py-1.5 text-xs font-bold text-gold hover:bg-gold/30 disabled:opacity-40 disabled:cursor-not-allowed shadow-[0_0_15px_rgba(234,179,8,0.2)]"
+                >
+                  ✍️ Assinar Contrato Oficial
+                </button>
+              )}
             </div>
           </div>
         </div>
