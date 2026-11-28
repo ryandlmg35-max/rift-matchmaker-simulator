@@ -1185,6 +1185,17 @@ interface StoreCtx {
   claimControlledClub: (game: GameId, team: Team, isSerieB?: boolean) => boolean;
   releaseControlledClub: () => void;
   adjustControlledCash: (delta: number, label: string) => void;
+  applyClubDilemmaEffect: (params: {
+    championshipId: string;
+    teamId: string;
+    teamName: string;
+    game: GameId;
+    cultureDelta: number;
+    synergyDelta: number;
+    formDelta: number;
+    cashDeltaK: number;
+    label: string;
+  }) => void;
   respondClubOffer: (offerId: string, accept: boolean) => void;
   dismissClubAlert: (alertId: string) => void;
   assignSlotTeam: (
@@ -3964,6 +3975,64 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setLiveLocalSim((prev) => ({ ...prev, completed: false }));
   }, []);
 
+  const applyClubDilemmaEffect = useCallback<StoreCtx["applyClubDilemmaEffect"]>(
+    ({
+      championshipId,
+      teamId,
+      teamName,
+      game,
+      cultureDelta,
+      synergyDelta,
+      formDelta,
+      cashDeltaK,
+      label,
+    }) => {
+      const targetKey = normKey(teamName);
+      setChampionships((prev) =>
+        prev.map((c) => {
+          if ((c.game ?? "lol") !== game) return c;
+          const patchTeam = (t: Team): Team => {
+            if (normKey(t.name) !== targetKey) return t;
+            return {
+              ...t,
+              culture: Math.max(10, Math.min(100, Math.round((t.culture ?? 50) + cultureDelta))),
+              synergy: Math.max(0, Math.min(50, Math.round((t.synergy ?? 15) + synergyDelta))),
+            };
+          };
+          let nextChamp: Championship = {
+            ...c,
+            teams: c.teams.map(patchTeam),
+            serieB: c.serieB ? { ...c.serieB, teams: c.serieB.teams.map(patchTeam) } : c.serieB,
+          };
+          if (c.id === championshipId && formDelta !== 0) {
+            const cur = nextChamp.momentum?.[teamId] ?? { form: 50, streak: 0 };
+            const baseForm = Number.isFinite(cur.form) ? cur.form : 50;
+            nextChamp = {
+              ...nextChamp,
+              momentum: {
+                ...(nextChamp.momentum ?? {}),
+                [teamId]: {
+                  ...cur,
+                  form: Math.max(0, Math.min(100, Math.round(baseForm + formDelta))),
+                  lastDelta: formDelta,
+                },
+              },
+            };
+          }
+          return nextChamp;
+        }),
+      );
+
+      if (cashDeltaK !== 0) {
+        const controlled = careerRef.current.controlledClub;
+        if (controlled && controlled.game === game && normKey(controlled.teamName) === targetKey) {
+          adjustControlledCash(cashDeltaK, label);
+        }
+      }
+    },
+    [adjustControlledCash],
+  );
+
   useEffect(() => {
     if (!liveLocalSim.active || liveLocalSim.paused) return;
     const intervalMs = liveLocalSim.speed === 2 ? 900 : 1800;
@@ -4089,6 +4158,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       claimControlledClub,
       releaseControlledClub,
       adjustControlledCash,
+      applyClubDilemmaEffect,
       respondClubOffer,
       dismissClubAlert,
       assignSlotTeam,
@@ -4162,6 +4232,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       claimControlledClub,
       releaseControlledClub,
       adjustControlledCash,
+      applyClubDilemmaEffect,
       respondClubOffer,
       dismissClubAlert,
       assignSlotTeam,

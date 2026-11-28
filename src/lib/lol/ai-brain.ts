@@ -603,3 +603,279 @@ Retorne EXCLUSIVAMENTE JSON válido:
 
   return callGeminiJson<{ quote: string; crowdReaction: string }>(prompt, 180);
 }
+
+// ---------------------------------------------------------------------------
+// 4. Feed Social ("Twitter / Reddit do Esports")
+// ---------------------------------------------------------------------------
+
+export interface AISocialPost {
+  author: string;
+  handle: string;
+  badge: "jornalista" | "torcedor" | "pro" | "meme" | "insider";
+  content: string;
+  likes: number;
+  reposts: number;
+  timeAgo: string;
+}
+
+export async function generateSocialFeedWithAI(params: {
+  championshipName: string;
+  season?: string;
+  game: GameId;
+  standingsSummary: string;
+  recentMatchesSummary: string;
+  controlledTeamSummary?: string;
+  universeContext?: string;
+}): Promise<{ trendingTopics: string[]; posts: AISocialPost[] }> {
+  const gameName = params.game === "cs2" ? "CS2" : "League of Legends";
+  const prompt = `Você é o gerador do Feed Social (estilo X/Twitter e Reddit) do cenário competitivo de ${gameName} em português do Brasil.
+Crie 6 posts curtos, engraçados, polêmicos e super realistas reagindo ao momento atual da liga!
+
+MOMENTO ATUAL DE ${params.championshipName} ${params.season ?? ""}:
+- Classificação atual: ${params.standingsSummary}
+- Últimos resultados / zebras: ${params.recentMatchesSummary}
+${params.controlledTeamSummary ? `- Clube do jogador (destaque na mídia): ${params.controlledTeamSummary}` : ""}
+${params.universeContext ?? ""}
+REGRAS:
+1. Misture perfis: 1 insider de mercado (ex: @SheepEsports / @MaisEsports vazando rumor), 1 pro-player soltando indireta/trash talk, 2 torcedores emocionados (um feliz, um cornetando/cobrando identidade se houver muitos imports), 1 conta de meme zuando alguma zebra ou time em crise, 1 analista.
+2. Textos CURTOS estilo tweet (máx 22 palavras por post). PROIBIDO citar OVR, rating ou força numérica!
+3. Inclua 4 trending topics curtos (ex: "#CBLOL", "ForaTécnico", nomes de jogadores/times reais).
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "trendingTopics": ["#Tag1", "#Tag2", "Assunto3", "Assunto4"],
+  "posts": [
+    {
+      "author": "Nome exibido",
+      "handle": "@arroba",
+      "badge": "jornalista" | "torcedor" | "pro" | "meme" | "insider",
+      "content": "Tweet curto e afiado (máx 22 palavras)",
+      "likes": 1240,
+      "reposts": 310,
+      "timeAgo": "4m"
+    }
+  ]
+}`;
+
+  return callGeminiJson<{ trendingTopics: string[]; posts: AISocialPost[] }>(prompt, 720);
+}
+
+// ---------------------------------------------------------------------------
+// 5. Dilemas & Crises de Vestiário (Decisões do Manager)
+// ---------------------------------------------------------------------------
+
+export interface AIManagerDilemmaChoice {
+  label: string;
+  style: "hard" | "balanced" | "bold";
+  outcomeText: string;
+  cultureDelta: number;
+  synergyDelta: number;
+  cashDeltaK: number;
+  formDelta: number;
+}
+
+export interface AIManagerDilemma {
+  category: "vestiario" | "torcida" | "mercado" | "patrocinio" | "treino";
+  title: string;
+  situation: string;
+  involvedPlayer?: string;
+  choices: AIManagerDilemmaChoice[];
+}
+
+export async function generateManagerDilemmaWithAI(params: {
+  championshipName: string;
+  game: GameId;
+  teamName: string;
+  region?: string;
+  rosterNames: string[];
+  recordText: string;
+  culture: number;
+  synergy: number;
+  importsCount: number;
+  universeContext?: string;
+}): Promise<AIManagerDilemma> {
+  const gameName = params.game === "cs2" ? "CS2" : "League of Legends";
+  const prompt = `Você é o diretor narrativo de um modo carreira de esports de ${gameName} em português do Brasil.
+Crie 1 DILEMA / CRISE REALISTA e divertida acontecendo agora nos bastidores do clube ${params.teamName} (${params.region || "Liga Local"}).
+
+CONTEXTO DO CLUBE:
+- Liga: ${params.championshipName} | Campanha: ${params.recordText}
+- Elenco: ${params.rosterNames.join(", ")}
+- Clima interno (cultura): ${params.culture}/100 | Entrosamento (sinergia): ${params.synergy}/50
+- Estrangeiros (imports) titulares: ${params.importsCount}/5 ${params.importsCount >= 3 ? "(torcida local está incomodada com excesso de imports!)" : ""}
+${params.universeContext ?? ""}
+IDEIAS POSSÍVEIS (varie sempre):
+- Briga de ego entre 2 jogadores reais do elenco após treino ruim
+- Convite caro para bootcamp relâmpago na Coreia/Europa
+- Craque do time recebendo sondagem da LCK/LPL e pedindo bônus pra ficar
+- Protesto da torcida na porta da gaming house (especialmente se houver 3+ imports ou fase ruim)
+- Proposta de patrocínio polêmico que paga muito mas irrita a torcida
+- Jogador vazou scrim em live sem querer
+
+REGRAS:
+1. Situação curta e direta (máx 35 palavras), citando jogadores reais do elenco acima. PROIBIDO citar OVR ou números internos.
+2. Crie EXATAMENTE 3 opções distintas com trade-offs reais (não existe opção perfeita!).
+3. Limites dos deltas: cultureDelta entre -12 e +12; synergyDelta entre -8 e +8; cashDeltaK entre -250 e +350 (0 se não envolver dinheiro); formDelta entre -10 e +10.
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "category": "vestiario" | "torcida" | "mercado" | "patrocinio" | "treino",
+  "title": "Título curto do dilema (máx 6 palavras)",
+  "situation": "Descrição curta e tensa do problema (máx 35 palavras)",
+  "involvedPlayer": "Nick de um jogador do elenco envolvido (opcional)",
+  "choices": [
+    {
+      "label": "Ação curta do manager (máx 7 palavras)",
+      "style": "hard" | "balanced" | "bold",
+      "outcomeText": "Consequência imediata em 1 frase curta (máx 22 palavras)",
+      "cultureDelta": 6,
+      "synergyDelta": -3,
+      "cashDeltaK": 0,
+      "formDelta": 4
+    }
+  ]
+}`;
+
+  return callGeminiJson<AIManagerDilemma>(prompt, 560);
+}
+
+// ---------------------------------------------------------------------------
+// 6. Trash Talk Pré-Jogo (Playoffs, Clássicos e Finais)
+// ---------------------------------------------------------------------------
+
+export interface AITrashTalk {
+  rivalSpeaker: string;
+  rivalQuote: string;
+  replies: {
+    provoke: { label: string; quote: string; reaction: string };
+    calm: { label: string; quote: string; reaction: string };
+    pressure: { label: string; quote: string; reaction: string };
+  };
+}
+
+export async function generateTrashTalkWithAI(params: {
+  championshipName: string;
+  stageLabel: string;
+  game: GameId;
+  userTeamName: string;
+  userStarIgn: string;
+  rivalTeamName: string;
+  rivalStarIgn: string;
+  h2hText: string;
+  universeContext?: string;
+}): Promise<AITrashTalk> {
+  const gameName = params.game === "cs2" ? "CS2" : "League of Legends";
+  const prompt = `Você é o roteirista de entrevistas pré-jogo (trash talk oficial) de ${gameName} em português do Brasil.
+Antes da partida (${params.stageLabel} de ${params.championshipName}), o jogador ${params.rivalStarIgn} (${params.rivalTeamName}) manda uma provocação direta para ${params.userStarIgn} (${params.userTeamName}).
+
+CONTEXTO:
+- Retrospecto H2H: ${params.h2hText}
+${params.universeContext ?? ""}
+REGRAS:
+1. Provocação curta, ácida e divertida (máx 20 palavras), estilo trash talk real de LoL/CS2. PROIBIDO citar OVR ou números de força.
+2. Crie 3 respostas curtas (máx 16 palavras cada) para ${params.userStarIgn} escolher e a reação imediata da plateia/mídia (máx 12 palavras).
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "rivalSpeaker": "${params.rivalStarIgn}",
+  "rivalQuote": "Provocação curta e afiada do rival",
+  "replies": {
+    "provoke": { "label": "🔥 Provocar de volta", "quote": "Resposta agressiva", "reaction": "Reação curta" },
+    "calm": { "label": "🧊 Manter a frieza", "quote": "Resposta fria e confiante", "reaction": "Reação curta" },
+    "pressure": { "label": "🎯 Jogar pressão neles", "quote": "Resposta jogando o favoritismo/peso pro rival", "reaction": "Reação curta" }
+  }
+}`;
+
+  return callGeminiJson<AITrashTalk>(prompt, 440);
+}
+
+// ---------------------------------------------------------------------------
+// 7. Mesa Redonda / Podcast da Semana
+// ---------------------------------------------------------------------------
+
+export interface AIRoundtableLine {
+  speaker: "data" | "hype";
+  name: string;
+  text: string;
+}
+
+export async function generateRoundtablePodcastWithAI(params: {
+  championshipName: string;
+  season?: string;
+  game: GameId;
+  standingsSummary: string;
+  recentMatchesSummary: string;
+  universeContext?: string;
+}): Promise<{ episodeTitle: string; hotTake: string; dialogue: AIRoundtableLine[] }> {
+  const gameName = params.game === "cs2" ? "CS2" : "League of Legends";
+  const prompt = `Você roteiriza uma Mesa Redonda / Podcast semanal de ${gameName} em português do Brasil com 2 apresentadores de perfis opostos:
+- "data": Bruno "Data" Mendes (analista tático, frio, racional, pé no chão)
+- "hype": Léo "Hype" Silva (comentarista emocionado, polêmico, adora zebra e drama)
+
+CENÁRIO DE ${params.championshipName} ${params.season ?? ""}:
+- Tabela: ${params.standingsSummary}
+- Jogos recentes: ${params.recentMatchesSummary}
+${params.universeContext ?? ""}
+REGRAS:
+1. Crie um bate-bola de 5 falas curtas e dinâmicas (máx 22 palavras por fala — SEM textão!), um interrompendo ou discordando do outro sobre quem está voando, quem está pipocando e quem leva o título.
+2. PROIBIDO citar OVR, rating ou força numérica!
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "episodeTitle": "Título chamativo do episódio (máx 8 palavras)",
+  "hotTake": "A opinião mais polêmica do episódio em 1 linha curta",
+  "dialogue": [
+    { "speaker": "hype", "name": "Léo Hype", "text": "Fala curta..." },
+    { "speaker": "data", "name": "Bruno Data", "text": "Fala curta..." }
+  ]
+}`;
+
+  return callGeminiJson<{ episodeTitle: string; hotTake: string; dialogue: AIRoundtableLine[] }>(prompt, 560);
+}
+
+// ---------------------------------------------------------------------------
+// 8. Gala de Premiação do Split (MVP, Revelação, Decepção, All-Pro)
+// ---------------------------------------------------------------------------
+
+export interface AISplitAwardsCommentary {
+  ceremonyHeadline: string;
+  mvpReason: string;
+  rookieReason: string;
+  disappointmentReason: string;
+  allProSummary: string;
+}
+
+export async function generateSplitAwardsWithAI(params: {
+  championshipName: string;
+  season?: string;
+  game: GameId;
+  mvpSummary: string;
+  rookieSummary: string;
+  disappointmentSummary: string;
+  allProList: string;
+  universeContext?: string;
+}): Promise<AISplitAwardsCommentary> {
+  const gameName = params.game === "cs2" ? "CS2" : "League of Legends";
+  const prompt = `Você é o apresentador da Gala de Premiação oficial de ${params.championshipName} ${params.season ?? ""} (${gameName}) em português do Brasil.
+
+PREMIADOS ELEITOS PELA CAMPANHA REAL:
+- MVP do Split: ${params.mvpSummary}
+- Revelação da Temporada: ${params.rookieSummary}
+- Maior Decepção: ${params.disappointmentSummary}
+- 1º Time All-Pro: ${params.allProList}
+${params.universeContext ?? ""}
+REGRAS:
+1. Escreva justificativas CURTAS e marcantes (1 frase direta, máx 20 palavras por prêmio — sem textão!).
+2. PROIBIDO citar números internos como OVR ou força numérica!
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "ceremonyHeadline": "Manchete da cerimônia (máx 8 palavras)",
+  "mvpReason": "1 frase curta explicando por que ele foi o MVP",
+  "rookieReason": "1 frase curta destacando a revelação",
+  "disappointmentReason": "1 frase curta e ácida sobre a decepção",
+  "allProSummary": "1 frase curta resumindo o 1º Time All-Pro"
+}`;
+
+  return callGeminiJson<AISplitAwardsCommentary>(prompt, 360);
+}

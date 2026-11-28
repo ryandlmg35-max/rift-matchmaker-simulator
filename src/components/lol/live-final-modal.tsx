@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { CareerTeam, Championship, Match, Player, Team } from "@/lib/lol/types";
 import { TeamLogo } from "./team-logo";
+import { PlayerAvatar } from "./player-avatar";
 import { GrandFinalCinematic, TrophyArt } from "./grand-final-cinematic";
 import {
   getMomentumState,
@@ -31,7 +32,9 @@ import {
   buildSimulatorUniverseContext,
   generateFinalTeaserWithAI,
   generateFinalsMvpSpeechWithAI,
+  generateTrashTalkWithAI,
   isGeminiEnabled,
+  type AITrashTalk,
 } from "@/lib/lol/ai-brain";
 
 type TacticalCall = "neutral" | "early" | "scaling" | "star" | "mental";
@@ -722,6 +725,9 @@ export function LiveFinalModal({
   const [aiTeaserLoading, setAiTeaserLoading] = useState(false);
   const [aiMvpSpeech, setAiMvpSpeech] = useState<{ quote: string; crowdReaction: string } | null>(null);
   const [aiMvpLoading, setAiMvpLoading] = useState(false);
+  const [trashTalk, setTrashTalk] = useState<AITrashTalk | null>(null);
+  const [trashTalkLoading, setTrashTalkLoading] = useState(false);
+  const [trashTalkChoice, setTrashTalkChoice] = useState<"provoke" | "calm" | "pressure" | null>(null);
 
   const starA = useMemo(() => pickStarPlayer(teamA, "mechanics"), [teamA]);
   const starB = useMemo(() => pickStarPlayer(teamB, "mechanics"), [teamB]);
@@ -772,14 +778,94 @@ export function LiveFinalModal({
     return { titlesA, titlesB, h2hWinsA, h2hWinsB, rosterA, rosterB };
   }, [championships, championship.game, career, teamA, teamB]);
 
+  const trashTalkBonusForSide =
+    trashTalkChoice === "provoke"
+      ? 0.03
+      : trashTalkChoice === "pressure"
+        ? 0.025
+        : trashTalkChoice === "calm"
+          ? 0.02
+          : 0;
+  const trashTalkDeltaA =
+    userSide && trashTalkBonusForSide > 0
+      ? userSide === "A"
+        ? trashTalkBonusForSide
+        : -trashTalkBonusForSide
+      : 0;
+
   const computeTacticalProbA = (call: TacticalCall, side: "A" | "B", curA: number, curB: number) => {
-    if (call === "neutral") return simContext.baseProbA;
+    const baseWithTalk = clampProb(simContext.baseProbA + trashTalkDeltaA);
+    if (call === "neutral") return baseWithTalk;
     let delta = 0.035;
     if (call === "star") delta = 0.045;
     if (call === "mental" && ((side === "A" && curA < curB) || (side === "B" && curB < curA) || (curA === needed - 1 && curB === needed - 1))) {
       delta = 0.055;
     }
-    return clampProb(simContext.baseProbA + (side === "A" ? delta : -delta));
+    return clampProb(baseWithTalk + (side === "A" ? delta : -delta));
+  };
+
+  const handleGenerateTrashTalk = async () => {
+    if (!userSide || trashTalkLoading) return;
+    setTrashTalkLoading(true);
+    setTrashTalkChoice(null);
+    const userTeam = userSide === "A" ? teamA : teamB;
+    const rivalTeam = userSide === "A" ? teamB : teamA;
+    const userStar = (userSide === "A" ? starA : starB)?.ign ?? userTeam.tag;
+    const rivalStar = (userSide === "A" ? starB : starA)?.ign ?? rivalTeam.tag;
+    const h2hText =
+      historyDossier.h2hWinsA + historyDossier.h2hWinsB > 0
+        ? `${teamA.name} ${historyDossier.h2hWinsA} × ${historyDossier.h2hWinsB} ${teamB.name}`
+        : "Primeiro confronto oficial";
+    try {
+      if (isGeminiEnabled()) {
+        const universeContext = buildSimulatorUniverseContext({
+          championships,
+          career: storeCareer,
+          game: (championship.game ?? "lol") as "lol" | "cs2",
+          currentChampionship: championship,
+          teamA,
+          teamB,
+        });
+        const res = await generateTrashTalkWithAI({
+          championshipName: championship.name,
+          stageLabel,
+          game: (championship.game ?? "lol") as "lol" | "cs2",
+          userTeamName: userTeam.name,
+          userStarIgn: userStar,
+          rivalTeamName: rivalTeam.name,
+          rivalStarIgn: rivalStar,
+          h2hText,
+          universeContext,
+        });
+        setTrashTalk(res);
+      } else {
+        setTrashTalk({
+          rivalSpeaker: rivalStar,
+          rivalQuote: `A ${userTeam.name} fala muito fora do servidor, mas hoje contra a ${rivalTeam.name} vai ser choque de realidade.`,
+          replies: {
+            provoke: {
+              label: "🔥 Provocar de volta",
+              quote: `Guarda esse discurso pro pós-jogo, ${rivalStar}. Hoje a gente passa o carro.`,
+              reaction: "A arena explode em vaias e gritos — clima de guerra total!",
+            },
+            calm: {
+              label: "🧊 Manter a frieza",
+              quote: `A gente responde dentro do jogo. Sem barulho, só resultado.`,
+              reaction: "Postura fria impressiona a bancada e tira o ritmo do rival.",
+            },
+            pressure: {
+              label: "🎯 Jogar pressão neles",
+              quote: `A obrigação hoje é toda da ${rivalTeam.name}. Se perderem, quero ver a desculpa.`,
+              reaction: "A pressão vira toda pro lado rival antes mesmo do draft.",
+            },
+          },
+        });
+      }
+    } catch {
+      setTrashTalk(null);
+    } finally {
+      setTrashTalkLoading(false);
+    }
   };
 
   const [scoreA, setScoreA] = useState(0);
@@ -1455,6 +1541,76 @@ export function LiveFinalModal({
                       </div>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {/* Trash Talk Pré-Jogo — exclusivo quando o clube controlado está jogando */}
+              {userSide && (
+                <div className="mx-auto max-w-xl rounded-xl border border-rose-500/40 bg-rose-950/20 p-3.5 text-left space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-rose-300">
+                      🔥 Trash Talk Pré-Jogo
+                    </span>
+                    {!trashTalk && (
+                      <button
+                        type="button"
+                        disabled={trashTalkLoading}
+                        onClick={handleGenerateTrashTalk}
+                        className="rounded border border-rose-400/50 bg-rose-500/15 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-rose-200 hover:bg-rose-500/30 disabled:opacity-50"
+                      >
+                        {trashTalkLoading ? "Ouvindo rival..." : "🎙️ Ouvir provocação rival"}
+                      </button>
+                    )}
+                  </div>
+
+                  {trashTalk ? (
+                    <div className="space-y-2.5">
+                      <div className="flex items-start gap-2.5 rounded-lg border border-border/50 bg-black/45 p-2.5">
+                        <PlayerAvatar
+                          ign={trashTalk.rivalSpeaker}
+                          role={(userSide === "A" ? starB : starA)?.role}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-mono text-[10px] font-bold uppercase text-rose-300">
+                            {trashTalk.rivalSpeaker} ({(userSide === "A" ? teamB : teamA).tag})
+                          </div>
+                          <p className="text-xs italic text-bone/90">“{trashTalk.rivalQuote}”</p>
+                        </div>
+                      </div>
+
+                      {trashTalkChoice ? (
+                        <div className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 p-2.5 space-y-1">
+                          <div className="font-mono text-[10px] font-bold uppercase text-emerald-300">
+                            ✓ {(userSide === "A" ? starA : starB)?.ign ?? (userSide === "A" ? teamA : teamB).tag} respondeu ({trashTalk.replies[trashTalkChoice].label}):
+                          </div>
+                          <p className="text-xs italic text-bone">
+                            “{trashTalk.replies[trashTalkChoice].quote}”
+                          </p>
+                          <p className="font-mono text-[10px] text-gold">
+                            📣 {trashTalk.replies[trashTalkChoice].reaction} (Bônus psicológico ativo na série!)
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                          {(["provoke", "calm", "pressure"] as const).map((key) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setTrashTalkChoice(key)}
+                              className="rounded-lg border border-border/60 bg-black/50 px-2.5 py-2 text-left text-[11px] font-bold text-bone transition-colors hover:border-gold hover:bg-gold/15 hover:text-gold"
+                            >
+                              {trashTalk.replies[key].label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      Encare a provocação do craque rival antes de entrar no servidor — sua resposta dá bônus psicológico na série!
+                    </p>
+                  )}
                 </div>
               )}
 

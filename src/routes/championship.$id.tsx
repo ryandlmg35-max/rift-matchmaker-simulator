@@ -47,6 +47,7 @@ import worldsArena from "@/assets/worlds-arena.jpg.asset.json";
 import msiArena from "@/assets/msi-arena.jpg.asset.json";
 import { OffseasonMarketDialog } from "@/components/lol/offseason-market";
 import { TitleFavoritesPanel } from "@/components/lol/title-favorites-panel";
+import { LeagueMediaHub } from "@/components/lol/league-media-hub";
 import { TeamProfileDrawer } from "@/components/lol/team-profile-drawer";
 import { CountryFlag } from "@/components/lol/country-flag";
 import { PlayerAvatar } from "@/components/lol/player-avatar";
@@ -116,6 +117,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
   const [activePhaseId, setActivePhaseId] = useState<string | null>(null);
   const [showTeamsTab, setShowTeamsTab] = useState(false);
   const [showFavoritesTab, setShowFavoritesTab] = useState(false);
+  const [showMediaTab, setShowMediaTab] = useState(false);
   const [expandedRosterTeamId, setExpandedRosterTeamId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [savingHistory, setSavingHistory] = useState(false);
@@ -839,10 +841,11 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                 onClick={() => {
                   setShowTeamsTab(false);
                   setShowFavoritesTab(false);
+                  setShowMediaTab(false);
                   setActivePhaseId(p.id);
                 }}
                 className={`rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
-                  !showTeamsTab && !showFavoritesTab && p.id === currentPhaseId
+                  !showTeamsTab && !showFavoritesTab && !showMediaTab && p.id === currentPhaseId
                     ? "bg-primary text-primary-foreground"
                     : "border border-border bg-muted/30 text-muted-foreground hover:bg-muted/60"
                 }`}
@@ -861,6 +864,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
               onClick={() => {
                 setShowTeamsTab(true);
                 setShowFavoritesTab(false);
+                setShowMediaTab(false);
               }}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
                 showTeamsTab
@@ -876,6 +880,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
               onClick={() => {
                 setShowFavoritesTab(true);
                 setShowTeamsTab(false);
+                setShowMediaTab(false);
               }}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
                 showFavoritesTab
@@ -885,6 +890,21 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
             >
               <Trophy className="h-3.5 w-3.5" />
               Favoritos ao Título
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowMediaTab(true);
+                setShowFavoritesTab(false);
+                setShowTeamsTab(false);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
+                showMediaTab
+                  ? "bg-rose-500 text-white shadow-[0_0_14px_rgba(244,63,94,0.45)]"
+                  : "border border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+              }`}
+            >
+              🔥 Mídia &amp; Drama
             </button>
             {poolPhases.length === 0 ? (
               <span className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-1.5 text-xs uppercase tracking-widest text-muted-foreground">
@@ -921,7 +941,13 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
       </section>
 
       <main className="mx-auto max-w-6xl px-6 py-8">
-        {showFavoritesTab ? (
+        {showMediaTab ? (
+          <LeagueMediaHub
+            championship={championship}
+            teams={poolTeams}
+            phases={poolPhases}
+          />
+        ) : showFavoritesTab ? (
           <TitleFavoritesPanel
             championship={championship}
             teams={poolTeams}
