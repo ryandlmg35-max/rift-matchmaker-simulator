@@ -184,12 +184,17 @@ function Index() {
     }, new Map<string, typeof visible>()),
   ).map(([, editions]) => ({ current: editions[0], editions }));
 
-  const isInternationalChamp = (c: (typeof visible)[number]) =>
-    Boolean(c.internationalLevel) ||
-    /internacional|international|global|world|mundial/i.test(c.region ?? "") ||
-    /worlds|msi|first stand|rift rivals|esports world cup|ewc|major|iem|blast|esl pro league|pgl/i.test(
-      c.name ?? "",
+  const isInternationalChamp = (c: (typeof visible)[number]) => {
+    if (c.internationalLevel === "major" || c.internationalLevel === "minor") return true;
+    if (c.isInternational === true) return true;
+    if (c.internationalLevel === "none" || c.isInternational === false) return false;
+    return (
+      /internacional|international|global|world|mundial/i.test(c.region ?? "") ||
+      /worlds|msi|first stand|rift rivals|esports world cup|ewc|major|iem|blast|esl pro league|pgl/i.test(
+        c.name ?? "",
+      )
     );
+  };
 
   const localGroups = championshipGroups.filter((g) => !isInternationalChamp(g.current));
   const internationalGroups = championshipGroups.filter((g) => isInternationalChamp(g.current));

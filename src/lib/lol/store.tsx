@@ -160,7 +160,7 @@ export function careerMultiplier(c: Championship): number {
 export function isInternationalChamp(c: Championship): boolean {
   if (c.internationalLevel === "major" || c.internationalLevel === "minor") return true;
   if (c.isInternational === true) return true;
-  if (c.isInternational === false) return false;
+  if (c.internationalLevel === "none" || c.isInternational === false) return false;
   // Auto-detecção: times de 2+ regiões diferentes
   const regions = new Set(
     c.teams.map((t) => t.region?.trim().toUpperCase()).filter((r): r is string => !!r),
