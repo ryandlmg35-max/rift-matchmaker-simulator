@@ -78,8 +78,7 @@ import {
   applyMatchEffects,
   revertMatchEffects,
   seasonRecords,
-  simulateSeriesGames,
-  winProbability,
+  simulateForMatch,
 } from "./momentum";
 import {
   applyPlayerDeltas,
@@ -3987,9 +3986,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         let leagueSimulatedThisTick = false;
 
         for (const div of divisions) {
-          const teamById = new Map(div.teams.map((t) => [t.id, t]));
           const groupPhases = div.phases.filter((p) => p.kind === "groups");
-          const records = seasonRecords(div.phases);
           let divSimulatedOnePhase = false;
 
           for (const phase of groupPhases) {
@@ -4009,46 +4006,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             const batch: Array<{ matchId: string; winnerId: string; score: { a: number; b: number } }> = [];
             for (const m of roundMatches) {
               if (!m.teamAId || !m.teamBId) continue;
-              const a = teamById.get(m.teamAId);
-              const b = teamById.get(m.teamBId);
-              if (!a || !b) continue;
-              const rosterA = ensureRoster(a);
-              const rosterB = ensureRoster(b);
-              const ratingA = effectiveRating(
-                careerTable?.[a.name.trim().toLowerCase()]?.rating ?? 50,
-                rosterA,
-                a.synergy,
-                a.culture,
-              );
-              const ratingB = effectiveRating(
-                careerTable?.[b.name.trim().toLowerCase()]?.rating ?? 50,
-                rosterB,
-                b.synergy,
-                b.culture,
-              );
-              const ctx = {
-                isIntl: false,
-                isPlayoff: false,
-                isFinal: false,
-                game: c.game ?? "lol",
-                rosterA,
-                rosterB,
-                teamA: a,
-                teamB: b,
-              };
-              const probA = winProbability(
-                records.get(a.id),
-                records.get(b.id),
-                c.momentum?.[a.id]?.form ?? 0,
-                c.momentum?.[b.id]?.form ?? 0,
-                ratingA,
-                ratingB,
-                ctx,
-              );
-              const score = simulateSeriesGames(m.bestOf, probA, ctx);
+              const score = simulateForMatch(c, m, careerTable);
               batch.push({
                 matchId: m.id,
-                winnerId: score.a > score.b ? a.id : b.id,
+                winnerId: score.a > score.b ? m.teamAId : m.teamBId,
                 score,
               });
             }

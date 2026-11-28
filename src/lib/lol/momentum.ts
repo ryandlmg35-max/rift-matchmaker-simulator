@@ -33,7 +33,13 @@ export function getMomentumState(
   momentum: Record<string, MomentumState> | undefined,
   teamId: string,
 ): MomentumState {
-  return momentum?.[teamId] ?? { form: NEUTRAL_FORM, streak: 0 };
+  const raw = momentum?.[teamId];
+  if (!raw) return { form: NEUTRAL_FORM, streak: 0 };
+  return {
+    ...raw,
+    form: Number.isFinite(raw.form) ? raw.form : NEUTRAL_FORM,
+    streak: Number.isFinite(raw.streak) ? raw.streak : 0,
+  };
 }
 
 /** Recalcula o humor visual de um time após uma mudança de forma. */
@@ -124,17 +130,19 @@ export function winProbability(
   ratingB?: number,
   ctx?: MatchSimulationContext,
 ): number {
-  const ra = recA?.winRate ?? 0.5;
-  const rb = recB?.winRate ?? 0.5;
-  const eloA = ratingA ?? 50;
-  const eloB = ratingB ?? 50;
+  const ra = Number.isFinite(recA?.winRate) ? (recA!.winRate as number) : 0.5;
+  const rb = Number.isFinite(recB?.winRate) ? (recB!.winRate as number) : 0.5;
+  const eloA = Number.isFinite(ratingA) ? (ratingA as number) : 50;
+  const eloB = Number.isFinite(ratingB) ? (ratingB as number) : 50;
+  const safeFormA = Number.isFinite(formA) ? formA : NEUTRAL_FORM;
+  const safeFormB = Number.isFinite(formB) ? formB : NEUTRAL_FORM;
 
   // Curva logística (Elo real): elenco superior tem constância de verdade.
   // +4 OVR ≈ 66% | +8 OVR ≈ 79% | +15 OVR ≈ 92% (craque só perde pra time ruim em dia muito atípico).
   const baseRosterProb = 1 / (1 + Math.pow(10, -(eloA - eloB) / 14));
   let prob =
     baseRosterProb +
-    (formA - formB) * 0.0007 + // Forma recente/moral (ajuste leve, sem esmagar o elenco)
+    (safeFormA - safeFormB) * 0.0007 + // Forma recente/moral (ajuste leve, sem esmagar o elenco)
     (ra - rb) * 0.04; // Aproveitamento na temporada (leve)
 
   if (ctx) {
@@ -194,7 +202,7 @@ export function winProbability(
     prob += (consDiff / 100) * 0.04;
   }
 
-  return Math.max(0.04, Math.min(0.96, prob));
+  return Number.isFinite(prob) ? Math.max(0.04, Math.min(0.96, prob)) : 0.5;
 }
 
 /**
@@ -244,7 +252,7 @@ export function simulateSeriesGames(
       }
     }
 
-    gameProbA = Math.max(0.04, Math.min(0.96, gameProbA));
+    gameProbA = Number.isFinite(gameProbA) ? Math.max(0.04, Math.min(0.96, gameProbA)) : 0.5;
     const aWon = Math.random() < gameProbA;
     if (aWon) {
       scoreA++;
