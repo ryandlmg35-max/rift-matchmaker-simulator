@@ -23,7 +23,7 @@ interface FavoriteEntry {
 function getEliminatedTeamIds(phases: Phase[], teams: Team[]): Set<string> {
   const eliminated = new Set<string>();
   const lastPhase = phases[phases.length - 1];
-  if (!lastPhase || lastPhase.type !== "bracket" || !lastPhase.matches?.length) return eliminated;
+  if (!lastPhase || lastPhase.kind !== "bracket" || !lastPhase.matches?.length) return eliminated;
 
   // Se o bracket já começou, times que não estão no bracket ou já perderam sem jogos pendentes
   const inBracket = new Set<string>();
@@ -86,7 +86,9 @@ export function TitleFavoritesPanel({
       const starters = pickStarters(roster);
       const effRating = Math.round(effectiveRating(baseRating, roster, team.synergy, team.culture));
       const mom = getMomentumState(momentumMap, team.id);
-      const rec = records.get(team.id) ?? { wins: 0, losses: 0 };
+      const rec = records.get(team.id);
+      const wins = rec?.w ?? 0;
+      const losses = rec?.l ?? 0;
       const titles = careerEntry?.titles ?? 0;
 
       const star =
@@ -94,7 +96,7 @@ export function TitleFavoritesPanel({
           ? [...starters].sort((a, b) => playerOverall(b) - playerOverall(a))[0]
           : roster[0];
 
-      const winBonus = (rec.wins - rec.losses) * 1.4;
+      const winBonus = (wins - losses) * 1.4;
       const formBonus = (mom.form - 50) * 0.14;
       const prestigeBonus = Math.min(4.5, titles * 0.6);
       const power = effRating + winBonus + formBonus + prestigeBonus;
@@ -104,8 +106,8 @@ export function TitleFavoritesPanel({
         power,
         rating: effRating,
         form: Math.round(mom.form),
-        wins: rec.wins,
-        losses: rec.losses,
+        wins,
+        losses,
         titles,
         starName: star?.ign ?? team.tag,
         starOvr: star ? Math.round(playerOverall(star)) : effRating,
