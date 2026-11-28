@@ -46,6 +46,7 @@ import { EliteEventPanel } from "@/components/lol/elite-event-panel";
 import worldsArena from "@/assets/worlds-arena.jpg.asset.json";
 import msiArena from "@/assets/msi-arena.jpg.asset.json";
 import { OffseasonMarketDialog } from "@/components/lol/offseason-market";
+import { TitleFavoritesPanel } from "@/components/lol/title-favorites-panel";
 import { TeamProfileDrawer } from "@/components/lol/team-profile-drawer";
 import { CountryFlag } from "@/components/lol/country-flag";
 import { PlayerAvatar } from "@/components/lol/player-avatar";
@@ -114,6 +115,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
   const isIntl = championship ? isInternationalChamp(championship) : false;
   const [activePhaseId, setActivePhaseId] = useState<string | null>(null);
   const [showTeamsTab, setShowTeamsTab] = useState(false);
+  const [showFavoritesTab, setShowFavoritesTab] = useState(false);
   const [expandedRosterTeamId, setExpandedRosterTeamId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [savingHistory, setSavingHistory] = useState(false);
@@ -836,10 +838,11 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                 type="button"
                 onClick={() => {
                   setShowTeamsTab(false);
+                  setShowFavoritesTab(false);
                   setActivePhaseId(p.id);
                 }}
                 className={`rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
-                  !showTeamsTab && p.id === currentPhaseId
+                  !showTeamsTab && !showFavoritesTab && p.id === currentPhaseId
                     ? "bg-primary text-primary-foreground"
                     : "border border-border bg-muted/30 text-muted-foreground hover:bg-muted/60"
                 }`}
@@ -855,7 +858,10 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
             ))}
             <button
               type="button"
-              onClick={() => setShowTeamsTab(true)}
+              onClick={() => {
+                setShowTeamsTab(true);
+                setShowFavoritesTab(false);
+              }}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
                 showTeamsTab
                   ? "bg-gold text-ink"
@@ -864,6 +870,21 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
             >
               <Users className="h-3.5 w-3.5" />
               Times ({poolTeams.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowFavoritesTab(true);
+                setShowTeamsTab(false);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
+                showFavoritesTab
+                  ? "bg-amber-400 text-ink shadow-[0_0_14px_rgba(251,191,36,0.35)]"
+                  : "border border-amber-400/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+              }`}
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              Favoritos ao Título
             </button>
             {poolPhases.length === 0 ? (
               <span className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-1.5 text-xs uppercase tracking-widest text-muted-foreground">
@@ -900,7 +921,15 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
       </section>
 
       <main className="mx-auto max-w-6xl px-6 py-8">
-        {showTeamsTab ? (
+        {showFavoritesTab ? (
+          <TitleFavoritesPanel
+            championship={championship}
+            teams={poolTeams}
+            phases={poolPhases}
+            careerTable={career[championship.game ?? "lol"]}
+            onSelectTeam={(t) => setSelectedTeamProfile(t)}
+          />
+        ) : showTeamsTab ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/30 pb-3">
               <div>
