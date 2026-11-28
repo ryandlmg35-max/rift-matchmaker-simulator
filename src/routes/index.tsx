@@ -173,6 +173,16 @@ function Index() {
       return groups;
     }, new Map<string, typeof visible>()),
   ).map(([, editions]) => ({ current: editions[0], editions }));
+
+  const isInternationalChamp = (c: (typeof visible)[number]) =>
+    Boolean(c.internationalLevel) ||
+    /internacional|international|global|world|mundial/i.test(c.region ?? "") ||
+    /worlds|msi|first stand|rift rivals|esports world cup|ewc|major|iem|blast|esl pro league|pgl/i.test(
+      c.name ?? "",
+    );
+
+  const localGroups = championshipGroups.filter((g) => !isInternationalChamp(g.current));
+  const internationalGroups = championshipGroups.filter((g) => isInternationalChamp(g.current));
   const isCs2 = game === "cs2";
 
   return (
@@ -433,8 +443,8 @@ function Index() {
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {championshipGroups.map(({ current: c, editions }) => (
+          (() => {
+            const renderCard = ({ current: c, editions }: (typeof championshipGroups)[number]) => (
               <div key={c.id} className="group relative">
                 <Link
                   to="/championship/$id"
@@ -575,8 +585,59 @@ function Index() {
                   <Trash2 className="h-4 w-4" />
                 </button>
               </div>
-            ))}
-          </div>
+            );
+
+            if (activeTab === "worldcup") {
+              return (
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                  {championshipGroups.map(renderCard)}
+                </div>
+              );
+            }
+
+            return (
+              <div className="space-y-10">
+                {localGroups.length > 0 && (
+                  <section className="space-y-4">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="h-5 w-1 bg-emerald-400" />
+                        <h3 className="font-display text-xl uppercase tracking-[0.16em] text-bone">
+                          🏛️ Ligas Locais / Regionais
+                        </h3>
+                      </div>
+                      <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase text-emerald-300">
+                        {localGroups.length} {localGroups.length === 1 ? "liga" : "ligas"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                      {localGroups.map(renderCard)}
+                    </div>
+                  </section>
+                )}
+
+                {internationalGroups.length > 0 && (
+                  <section className="space-y-4">
+                    <div className="flex items-center justify-between border-b border-gold/40 pb-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="h-5 w-1 bg-gold" />
+                        <h3 className="font-display text-xl uppercase tracking-[0.16em] text-gold">
+                          🌍 Torneios Internacionais
+                        </h3>
+                      </div>
+                      <span className="rounded border border-gold/40 bg-gold/10 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase text-gold">
+                        {internationalGroups.length}{" "}
+                        {internationalGroups.length === 1 ? "torneio" : "torneios"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                      {internationalGroups.map(renderCard)}
+                    </div>
+                  </section>
+                )}
+              </div>
+            );
+          })()
         )}
 
         {resetMode ? (
