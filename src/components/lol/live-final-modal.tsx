@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { CareerTeam, Championship, Match, Player, Team } from "@/lib/lol/types";
 import { TeamLogo } from "./team-logo";
+import { GrandFinalCinematic, TrophyArt } from "./grand-final-cinematic";
 import {
   getMomentumState,
   seasonRecords,
@@ -710,6 +711,10 @@ export function LiveFinalModal({
   }, [championship, career, teamA, teamB]);
 
   const [showPreMatch, setShowPreMatch] = useState(true);
+  // Abertura cinematográfica: só em GRANDE FINAL de Worlds / MSI
+  const cinematicKind: "worlds" | "msi" | null =
+    isGrandFinal && championship.game !== "cs2" ? detectEliteEventType(championship.name) : null;
+  const [showCinematic, setShowCinematic] = useState(cinematicKind !== null);
   const [tactic, setTactic] = useState<TacticalCall>("neutral");
   const tacticSide: "A" | "B" = userSide ?? "A";
   const effectiveTactic: TacticalCall = userSide ? tactic : "neutral";
@@ -1105,6 +1110,30 @@ export function LiveFinalModal({
 
   const modalContent = (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/85 p-4 backdrop-blur-sm">
+      {showCinematic && cinematicKind ? (
+        <GrandFinalCinematic
+          kind={cinematicKind}
+          title={`${championship.name}${
+            championship.season && !championship.name.includes(championship.season)
+              ? ` ${championship.season}`
+              : ""
+          }`}
+          arenaUrl={cinematicKind === "worlds" ? worldsArena.url : msiArena.url}
+          arenaLabel={
+            eliteArena
+              ? `${eliteArena.arena}${championship.hostCity ? ` · ${championship.hostCity}` : ""}`
+              : undefined
+          }
+          bestOf={match.bestOf}
+          teamA={teamA}
+          teamB={teamB}
+          titlesA={historyDossier.titlesA}
+          titlesB={historyDossier.titlesB}
+          seedA={seedA}
+          seedB={seedB}
+          onEnter={() => setShowCinematic(false)}
+        />
+      ) : null}
       <div role="dialog" aria-modal="true" aria-label={`Transmissão ao vivo — ${championship.name}`} data-arena={eliteEventType ?? undefined}
         className={`relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden border-2 border-gold bg-background text-foreground ${eliteEventType ? "elite-arena live-elite-arena" : ""}`}>
         {eliteEventType ? <img aria-hidden="true" alt="" src={eliteEventType === "worlds" ? worldsArena.url : msiArena.url} className="pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover opacity-20" /> : null}
@@ -1458,8 +1487,14 @@ export function LiveFinalModal({
             <div className="md:col-span-5 rounded-xl border-2 border-gold bg-gradient-to-r from-gold/20 via-black/80 to-gold/15 p-4 space-y-3 shadow-[0_0_30px_rgba(234,179,8,0.2)]">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-gold bg-gold/20 text-gold">
-                    <Trophy className="h-6 w-6" />
+                  <div className="flex h-16 w-12 items-center justify-center">
+                    {isGrandFinal && eliteEventType ? (
+                      <TrophyArt kind={eliteEventType} className="h-16 w-12 drop-shadow-[0_0_14px_rgba(250,204,21,0.8)]" />
+                    ) : (
+                      <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-gold bg-gold/20 text-gold">
+                        <Trophy className="h-6 w-6" />
+                      </div>
+                    )}
                   </div>
                   <div>
                     <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-gold">
