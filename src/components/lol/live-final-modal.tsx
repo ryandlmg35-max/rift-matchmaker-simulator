@@ -26,6 +26,13 @@ import { detectEliteEventType, getEliteArena } from "@/lib/lol/international";
 import worldsArena from "@/assets/worlds-arena.jpg.asset.json";
 import msiArena from "@/assets/msi-arena.jpg.asset.json";
 import { Button } from "@/components/ui/button";
+import {
+  generateFinalTeaserWithAI,
+  generateFinalsMvpSpeechWithAI,
+  isGeminiEnabled,
+} from "@/lib/lol/ai-brain";
+
+type TacticalCall = "neutral" | "early" | "scaling" | "star" | "mental";
 
 interface LiveFeedItem {
   id: string;
@@ -604,9 +611,17 @@ export function LiveFinalModal({
   onFinish: (winnerId: string, score: { a: number; b: number }) => void;
   onClose: () => void;
 }) {
-  const { championships } = useStore();
+  const { championships, career: storeCareer } = useStore();
   const isCs2 = (championship.game ?? "lol") === "cs2";
   const needed = Math.ceil(match.bestOf / 2);
+
+  const controlledName = storeCareer.controlledClub?.teamName?.trim().toLowerCase() ?? "";
+  const userSide: "A" | "B" | null =
+    controlledName && teamA.name.trim().toLowerCase() === controlledName
+      ? "A"
+      : controlledName && teamB.name.trim().toLowerCase() === controlledName
+        ? "B"
+        : null;
 
   const { seedA, seedB } = useMemo(() => {
     const isCurrentIntl =
@@ -693,9 +708,30 @@ export function LiveFinalModal({
     };
   }, [championship, career, teamA, teamB]);
 
+  const [showPreMatch, setShowPreMatch] = useState(true);
+  const [tactic, setTactic] = useState<TacticalCall>("neutral");
+  const [tacticSide, setTacticSide] = useState<"A" | "B">(userSide ?? "A");
+  const [aiTeaser, setAiTeaser] = useState<{ title: string; monologue: string; keyStoryline: string } | null>(null);
+  const [aiTeaserLoading, setAiTeaserLoading] = useState(false);
+  const [aiMvpSpeech, setAiMvpSpeech] = useState<{ quote: string; crowdReaction: string } | null>(null);
+  const [aiMvpLoading, setAiMvpLoading] = useState(false);
+
+  const starA = useMemo(() => pickStarPlayer(teamA, "mechanics"), [teamA]);
+  const starB = useMemo(() => pickStarPlayer(teamB, "mechanics"), [teamB]);
+
+  const computeTacticalProbA = (call: TacticalCall, side: "A" | "B", curA: number, curB: number) => {
+    if (call === "neutral") return simContext.baseProbA;
+    let delta = 0.035;
+    if (call === "star") delta = 0.045;
+    if (call === "mental" && ((side === "A" && curA < curB) || (side === "B" && curB < curA) || (curA === needed - 1 && curB === needed - 1))) {
+      delta = 0.055;
+    }
+    return clampProb(simContext.baseProbA + (side === "A" ? delta : -delta));
+  };
+
   const [scoreA, setScoreA] = useState(0);
   const [scoreB, setScoreB] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(true);
   const [speed, setSpeed] = useState<1 | 2 | 4>(1);
   const [step, setStep] = useState(0); // 0..10 dentro do mapa atual
   const [finishedMaps, setFinishedMaps] = useState<FinishedMapSummary[]>([]);
@@ -719,6 +755,98 @@ export function LiveFinalModal({
   const seriesWinnerSide: "A" | "B" | null =
     scoreA >= needed ? "A" : scoreB >= needed ? "B" : null;
   const committedRef = useRef(false);
+
+  const finalsMvpName = useMemo(() => {
+    if (!seriesWinnerSide) return null;
+    const winTeam = seriesWinnerSide === "A" ? teamA : teamB;
+    const counts = new Map<string, number>();
+    for (const m of finishedMaps) {
+      if (m.winnerSide === seriesWinnerSide && m.mvpName) {
+        counts.set(m.mvpName, (counts.get(m.mvpName) ?? 0) + 1);
+      }
+    }
+    let best: string | null = null;
+    let bestCount = 0;
+    for (const [name, cnt] of counts.entries()) {
+      if (cnt > bestCount) {
+        best = name;
+        bestCount = cnt;
+      }
+    }
+    return best ?? pickStarPlayer(winTeam, "clutch")?.ign ?? pickStarPlayer(winTeam, "mechanics")?.ign ?? winTeam.tag;
+  }, [seriesWinnerSide, finishedMaps, teamA, teamB]);
+
+  const handleStartBroadcast = () => {
+    setShowPreMatch(false);
+    setCurrentPlan(
+      buildMapPlan({
+        mapNumber: 1,
+        scoreA: 0,
+        scoreB: 0,
+        needed,
+        baseProbA: computeTacticalProbA(tactic, tacticSide, 0, 0),
+        lastWinner: null,
+        teamA,
+        teamB,
+        isCs2,
+        isGrandFinal,
+        ctx: simContext.ctx,
+      }),
+    );
+    setPaused(false);
+  };
+
+  const handleGenerateTeaser = async () => {
+    if (!isGeminiEnabled()) return;
+    setAiTeaserLoading(true);
+    try {
+      const eventType = championship.game === "cs2" ? null : detectEliteEventType(championship.name);
+      const arenaInfo = eventType ? getEliteArena(championship.hostCity, eventType) : null;
+      const res = await generateFinalTeaserWithAI({
+        championshipName: championship.name,
+        season: championship.season,
+        arenaName: arenaInfo?.arena,
+        hostCity: championship.hostCity,
+        teamAName: teamA.name,
+        teamBName: teamB.name,
+        starA: starA?.ign,
+        starB: starB?.ign,
+        isGrandFinal,
+        game: championship.game ?? "lol",
+      });
+      setAiTeaser(res);
+    } catch {
+      /* fallback silencioso para teaser local */
+    } finally {
+      setAiTeaserLoading(false);
+    }
+  };
+
+  const handleGenerateMvpSpeech = async () => {
+    if (!isGeminiEnabled() || !seriesWinnerSide || !finalsMvpName) return;
+    setAiMvpLoading(true);
+    try {
+      const winTeam = seriesWinnerSide === "A" ? teamA : teamB;
+      const loseTeam = seriesWinnerSide === "A" ? teamB : teamA;
+      const eventType = championship.game === "cs2" ? null : detectEliteEventType(championship.name);
+      const arenaInfo = eventType ? getEliteArena(championship.hostCity, eventType) : null;
+      const res = await generateFinalsMvpSpeechWithAI({
+        championshipName: championship.name,
+        championName: winTeam.name,
+        opponentName: loseTeam.name,
+        scoreLabel: `${scoreA} × ${scoreB}`,
+        mvpIgn: finalsMvpName,
+        arenaName: arenaInfo?.arena,
+        wasSilverScrapes: scoreA + scoreB === match.bestOf,
+        game: championship.game ?? "lol",
+      });
+      setAiMvpSpeech(res);
+    } catch {
+      /* ignore */
+    } finally {
+      setAiMvpLoading(false);
+    }
+  };
 
   // Avança os ticks ao vivo do mapa atual
   useEffect(() => {
@@ -771,7 +899,7 @@ export function LiveFinalModal({
                 scoreA: newA,
                 scoreB: newB,
                 needed,
-                baseProbA: simContext.baseProbA,
+                baseProbA: computeTacticalProbA(tactic, tacticSide, newA, newB),
                 lastWinner: currentPlan.winnerSide,
                 teamA,
                 teamB,
@@ -839,7 +967,7 @@ export function LiveFinalModal({
           scoreA: newA,
           scoreB: newB,
           needed,
-          baseProbA: simContext.baseProbA,
+          baseProbA: computeTacticalProbA(tactic, tacticSide, newA, newB),
           lastWinner: currentPlan.winnerSide,
           teamA,
           teamB,
@@ -1054,8 +1182,17 @@ export function LiveFinalModal({
             </div>
           </div>
 
+          {/* Banner Épico de Silver Scrapes (Jogo 5 Decisivo) */}
+          {!showPreMatch && !seriesWinnerSide && currentPlan.isSilverScrapes ? (
+            <div className="mt-3 rounded-lg border-2 border-gold bg-gradient-to-r from-blood/40 via-gold/25 to-blood/40 px-4 py-2 text-center shadow-[0_0_25px_rgba(234,179,8,0.3)] animate-pulse">
+              <span className="font-display text-xs sm:text-sm font-black uppercase tracking-[0.25em] text-gold">
+                ⚡ SILVER SCRAPES — JOGO {currentPlan.mapNumber} DECISIVO! TUDO OU NADA NA ARENA ⚡
+              </span>
+            </div>
+          ) : null}
+
           {/* Barra de Progresso do Mapa + Probabilidade ao Vivo */}
-          {!seriesWinnerSide ? (
+          {!showPreMatch && !seriesWinnerSide ? (
             <div className="mt-4 space-y-1.5">
               <div className="flex justify-between text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
                 <span>
@@ -1072,12 +1209,163 @@ export function LiveFinalModal({
                   style={{ width: `${step * 10}%` }}
                 />
               </div>
+
+              {/* Intervenção Tática do Coach para o próximo mapa */}
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/50 bg-black/40 px-3 py-2 text-[10px] font-mono">
+                <div className="flex items-center gap-1.5 text-muted-foreground">
+                  <span className="font-bold uppercase text-gold">📋 Postura ({tacticSide === "A" ? teamA.tag : teamB.tag}):</span>
+                  {!userSide && (
+                    <button
+                      type="button"
+                      onClick={() => setTacticSide((s) => (s === "A" ? "B" : "A"))}
+                      className="rounded border border-border/60 px-1.5 py-0.5 text-[9px] text-bone hover:border-gold"
+                    >
+                      Trocar lado
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {(
+                    [
+                      { id: "neutral", label: "Equilibrado" },
+                      { id: "early", label: "🔥 Early Agressivo" },
+                      { id: "scaling", label: "🛡️ Late / Scaling" },
+                      { id: "star", label: "⭐ Focar Craque" },
+                      { id: "mental", label: "🧊 Acalmar Mental" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setTactic(opt.id)}
+                      className={`rounded border px-2 py-0.5 transition-colors ${
+                        tactic === opt.id
+                          ? "border-gold bg-gold/20 text-gold font-bold"
+                          : "border-border/40 bg-black/30 text-muted-foreground hover:text-bone"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           ) : null}
         </div>
 
-        {/* Feed Ao Vivo + Mapas Concluídos */}
+        {/* PRÉ-JOGO: Cerimônia de Abertura & Teaser Oficial */}
+        {showPreMatch ? (
+          <div className="flex-1 overflow-y-auto p-5 space-y-4">
+            <div className="rounded-xl border border-gold/40 bg-gradient-to-b from-gold/10 via-black/70 to-black/80 p-5 space-y-4 text-center">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-gold/50 bg-gold/15 px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-widest text-gold">
+                <Sparkles className="h-3.5 w-3.5" /> Cerimônia de Abertura · {eliteArena?.arena ?? "Palco Principal"}
+              </div>
+
+              <h3 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wider text-bone">
+                {aiTeaser?.title ?? `${teamA.tag} × ${teamB.tag}: A HORA DA VERDADE`}
+              </h3>
+
+              <p className="mx-auto max-w-xl text-xs sm:text-sm italic leading-relaxed text-bone/90">
+                “
+                {aiTeaser?.monologue ??
+                  `Duas potências frente a frente no maior palco de ${championship.name}. Cada luta, cada objetivo e cada detalhe vai decidir quem ergue o troféu diante da arena lotada.`}
+                ”
+              </p>
+
+              {aiTeaser?.keyStoryline && (
+                <p className="text-[11px] font-mono text-gold/90">
+                  🎬 {aiTeaser.keyStoryline}
+                </p>
+              )}
+
+              {/* Duelo-Chave de Estrelas */}
+              {(starA || starB) && (
+                <div className="mx-auto max-w-md rounded-xl border border-border/60 bg-black/50 p-3">
+                  <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-2">
+                    ⚔️ Duelo-Chave da Série
+                  </div>
+                  <div className="flex items-center justify-between gap-3 text-xs font-mono">
+                    <div className="text-left">
+                      <div className="font-display text-sm font-bold text-gold">{starA?.ign ?? teamA.tag}</div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {teamA.tag} · {starA?.role.toUpperCase()} · MEC {starA?.attrs.mechanics ?? 75}
+                      </div>
+                    </div>
+                    <span className="font-display text-base font-black text-blood">VS</span>
+                    <div className="text-right">
+                      <div className="font-display text-sm font-bold text-gold">{starB?.ign ?? teamB.tag}</div>
+                      <div className="text-[10px] text-muted-foreground">
+                        {teamB.tag} · {starB?.role.toUpperCase()} · MEC {starB?.attrs.mechanics ?? 75}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                {isGeminiEnabled() && (
+                  <button
+                    type="button"
+                    disabled={aiTeaserLoading}
+                    onClick={handleGenerateTeaser}
+                    className="rounded-lg border border-gold/50 bg-gold/10 px-4 py-2 text-xs font-bold uppercase tracking-wider text-gold hover:bg-gold/20 disabled:opacity-50"
+                  >
+                    {aiTeaserLoading ? "✨ Escrevendo teaser..." : "✨ Gerar Teaser com IA (Gemini)"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleStartBroadcast}
+                  className="inline-flex items-center gap-2 rounded-lg border-2 border-gold bg-gold px-6 py-2.5 font-display text-sm font-black uppercase tracking-widest text-ink shadow-[0_0_25px_rgba(234,179,8,0.4)] hover:bg-gold/90 transition-transform hover:scale-[1.02]"
+                >
+                  <Play className="h-4 w-4" /> Iniciar Transmissão — Mapa 1
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+        /* Feed Ao Vivo + Mapas Concluídos */
         <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto p-5 md:grid-cols-5">
+          {/* Consagração Oficial & Finals MVP quando a série termina */}
+          {seriesWinnerSide && finalsMvpName ? (
+            <div className="md:col-span-5 rounded-xl border-2 border-gold bg-gradient-to-r from-gold/20 via-black/80 to-gold/15 p-4 space-y-3 shadow-[0_0_30px_rgba(234,179,8,0.2)]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-gold bg-gold/20 text-gold">
+                    <Trophy className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-gold">
+                      🏆 Campeão Oficial · Finals MVP Eleito
+                    </div>
+                    <div className="font-display text-lg font-black uppercase text-bone">
+                      {(seriesWinnerSide === "A" ? teamA : teamB).name} ({scoreA} × {scoreB}) —{" "}
+                      <span className="text-gold">MVP: {finalsMvpName}</span>
+                    </div>
+                  </div>
+                </div>
+                {isGeminiEnabled() && !aiMvpSpeech && (
+                  <button
+                    type="button"
+                    disabled={aiMvpLoading}
+                    onClick={handleGenerateMvpSpeech}
+                    className="rounded-lg border border-gold/60 bg-gold/20 px-3 py-1.5 text-xs font-bold uppercase text-gold hover:bg-gold/30 disabled:opacity-50"
+                  >
+                    {aiMvpLoading ? "🎙️ Pegando microfone..." : "🎙️ Discurso do Finals MVP (IA)"}
+                  </button>
+                )}
+              </div>
+
+              {aiMvpSpeech && (
+                <div className="rounded-lg border border-gold/30 bg-black/60 p-3 space-y-1 text-xs">
+                  <p className="italic text-bone leading-relaxed">
+                    <strong className="not-italic text-gold">{finalsMvpName}:</strong> “{aiMvpSpeech.quote}”
+                  </p>
+                  <p className="text-[11px] font-mono text-emerald-300">🏟️ {aiMvpSpeech.crowdReaction}</p>
+                </div>
+              )}
+            </div>
+          ) : null}
           {/* Lado Esquerdo: Narração ao Vivo */}
           <div className="flex flex-col md:col-span-3">
             <h4 className="mb-2 flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-widest text-gold">
@@ -1148,8 +1436,10 @@ export function LiveFinalModal({
             </div>
           </div>
         </div>
+        )}
 
         {/* Footer Controls */}
+        {!showPreMatch && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gold/30 bg-[#0f121a] px-5 py-3">
           {!seriesWinnerSide ? (
             <>
@@ -1213,6 +1503,7 @@ export function LiveFinalModal({
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );

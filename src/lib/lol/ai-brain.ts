@@ -285,3 +285,63 @@ Retorne EXCLUSIVAMENTE JSON válido:
 
   return callGeminiJson<AIPressItem>(prompt, 320);
 }
+
+// ---------------------------------------------------------------------------
+// 3. Eventos de Playoffs & Grande Final (Teaser Épico + Discurso Finals MVP)
+// ---------------------------------------------------------------------------
+
+export async function generateFinalTeaserWithAI(params: {
+  championshipName: string;
+  season?: string;
+  arenaName?: string;
+  hostCity?: string;
+  teamAName: string;
+  teamBName: string;
+  starA?: string;
+  starB?: string;
+  isGrandFinal: boolean;
+  game: GameId;
+}): Promise<{ title: string; monologue: string; keyStoryline: string }> {
+  const gameName = params.game === "cs2" ? "CS2" : "League of Legends";
+  const prompt = `Você é o roteirista oficial dos teasers cinematográficos do Worlds / Grande Final de ${gameName}.
+Escreva uma abertura épica e arrepiante em português do Brasil para este confronto:
+
+- Torneio: ${params.championshipName} ${params.season ?? ""} (${params.isGrandFinal ? "GRANDE FINAL" : "PLAYOFFS DECISIVOS"})
+- Arena/Sede: ${params.arenaName ?? "Arena Principal"} ${params.hostCity ? `(${params.hostCity})` : ""}
+- Confronto: ${params.teamAName} vs ${params.teamBName}
+- Estrelas frente a frente: ${params.starA ?? params.teamAName} vs ${params.starB ?? params.teamBName}
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "title": "Título cinematográfico curto (ex: O CHOQUE DE DINASTIAS)",
+  "monologue": "Narração épica estilo vídeo de abertura do Worlds (2 a 3 frases curtas e marcantes).",
+  "keyStoryline": "Resumo em 1 frase do grande enredo dessa final."
+}`;
+
+  return callGeminiJson<{ title: string; monologue: string; keyStoryline: string }>(prompt, 280);
+}
+
+export async function generateFinalsMvpSpeechWithAI(params: {
+  championshipName: string;
+  championName: string;
+  opponentName: string;
+  scoreLabel: string;
+  mvpIgn: string;
+  arenaName?: string;
+  wasSilverScrapes: boolean;
+  game: GameId;
+}): Promise<{ quote: string; crowdReaction: string }> {
+  const prompt = `Você está no palco da ${params.arenaName ?? "Grande Final"} de ${params.championshipName} (${params.game === "cs2" ? "CS2" : "LoL"}).
+A ${params.championName} acabou de vencer a ${params.opponentName} por ${params.scoreLabel}${params.wasSilverScrapes ? " num JOGO 5 HISTÓRICO (Silver Scrapes!)" : ""}.
+O jogador ${params.mvpIgn} foi eleito o FINALS MVP e está com o microfone na mão diante da arena lotada.
+
+Escreva o discurso emocionante de campeão em primeira pessoa (2-3 frases autênticas em português do Brasil) e a reação da arena.
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "quote": "Discurso emocionante do Finals MVP no palco",
+  "crowdReaction": "Descrição curta da reação da arena/torcida (1 frase)"
+}`;
+
+  return callGeminiJson<{ quote: string; crowdReaction: string }>(prompt, 240);
+}
