@@ -3010,10 +3010,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const prevPhase = phaseIdx > 0 ? pool[phaseIdx - 1] : undefined;
         const eliminatedInPrev = new Set<string>();
         if (prevPhase) {
-          const prevIds = phaseTeamIdsInOrder(prevPhase);
-          const prevLimit =
+          const prevIds = Array.from(
+            new Set([
+              ...phaseTeamIdsInOrder(prevPhase),
+              ...prevPhase.matches.flatMap((m) => [m.teamAId, m.teamBId]).filter((x): x is string => !!x),
+              ...(prevPhase.groups ?? []).flatMap((g) => g.teamIds),
+            ]),
+          );
+          const prevIsPlayIn = !!prevPhase.internationalPlayIn || isPlayInPhase(prevPhase);
+          const rawPrevLimit =
             prevPhase.advanceCount ??
-            (isPlayInPhase(prevPhase) ? automaticPlayInAdvanceCount(prevIds.length) : undefined);
+            (prevIsPlayIn ? automaticPlayInAdvanceCount(prevIds.length) : undefined);
+          const prevLimit =
+            prevIsPlayIn && prevIds.length >= 2
+              ? Math.max(
+                  1,
+                  Math.min(
+                    rawPrevLimit ?? automaticPlayInAdvanceCount(prevIds.length),
+                    prevIds.length - 1,
+                  ),
+                )
+              : rawPrevLimit;
           const prevQual = isPhaseComplete(prevPhase) ? new Set(getQualifiers(prevPhase, prevLimit)) : new Set<string>();
           for (const id of prevIds) {
             if (!prevQual.has(id)) eliminatedInPrev.add(id);

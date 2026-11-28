@@ -46,13 +46,33 @@ export function planPhaseAdvance(params: {
   const { previous, target, divisionTeamIds, force } = params;
   if (!isPhaseComplete(previous)) return null;
 
-  const previousIds = phaseTeamIdsInOrder(previous);
+  const previousIds = Array.from(
+    new Set([
+      ...phaseTeamIdsInOrder(previous),
+      ...previous.matches.flatMap((m) => [m.teamAId, m.teamBId]).filter((x): x is string => !!x),
+      ...(previous.groups ?? []).flatMap((g) => g.teamIds),
+    ]),
+  );
+  const isPlayIn = !!previous.internationalPlayIn || isPlayInPhase(previous);
   // Play-in comum classifica metade automaticamente; Worlds/MSI grava a
-  // quantidade calculada pelo formato internacional.
-  const limit =
+  // quantidade calculada pelo formato internacional — e JAMAIS pode classificar 100% dos times.
+  const rawLimit =
     previous.advanceCount ??
-    (isPlayInPhase(previous) ? automaticPlayInAdvanceCount(previousIds.length) : undefined);
+    (isPlayIn ? automaticPlayInAdvanceCount(previousIds.length) : undefined);
+  const limit =
+    isPlayIn && previousIds.length >= 2
+      ? Math.max(
+          1,
+          Math.min(
+            rawLimit ?? automaticPlayInAdvanceCount(previousIds.length),
+            previousIds.length - 1,
+          ),
+        )
+      : rawLimit;
   const qualified = getQualifiers(previous, limit);
+  const previousIdSet = new Set(previousIds);
+  const qualifiedSet = new Set(qualified);
+  const eliminatedInPrevious = new Set(previousIds.filter((id) => !qualifiedSet.has(id)));
 
   const hasRealResult = target.matches.some((m) => m.winnerId && !m.bye);
 
@@ -61,16 +81,12 @@ export function planPhaseAdvance(params: {
     // A fase principal pode JÁ ter resultado (os diretos jogaram em paralelo
     // ao play-in): a vaga reservada não participa de nenhum confronto jogado,
     // então preencher ela não apaga nada.
-    // Se ainda faltarem classificados (play-in com menos vagas do que o
-    // formato), preenche o que tem e DEIXA as vagas restantes pendentes — a
-    // fase só fecha quando elas forem preenchidas. Antes isso era um
-    // "return null" silencioso: o botão não fazia nada e o usuário achava
-    // que o classificado não existia.
+    const safeQualified = qualified.filter((id) => !eliminatedInPrevious.has(id));
     return {
       kind: "fill",
-      qualified,
-      teamIds: qualified,
-      matches: fillPendingSlots(target.matches, qualified),
+      qualified: safeQualified,
+      teamIds: safeQualified,
+      matches: fillPendingSlots(target.matches, safeQualified),
     };
   }
 
@@ -79,10 +95,6 @@ export function planPhaseAdvance(params: {
   if (limit !== undefined && !previous.internationalPlayIn && qualified.length < limit) return null;
   if (previous.internationalPlayIn && qualified.length === 0) return null;
 
-  const previousIdSet = new Set(previousIds);
-  const qualifiedSet = new Set(qualified);
-  const eliminatedInPrevious = new Set(previousIds.filter((id) => !qualifiedSet.has(id)));
-  const isPlayIn = !!previous.internationalPlayIn || isPlayInPhase(previous);
   // Após Suíça/Grupos, apenas diretos explícitos + classificados: nunca
   // reaproveitar times antigos da chave nem os demais times da divisão.
   // E NUNCA deixar um time eliminado no Play-In vazar para a Fase Suíça/Principal!
