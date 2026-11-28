@@ -714,9 +714,12 @@ export function LiveFinalModal({
   }, [championship, career, teamA, teamB]);
 
   const [showPreMatch, setShowPreMatch] = useState(true);
-  // Abertura cinematográfica: só em GRANDE FINAL de Worlds / MSI
-  const cinematicKind: "worlds" | "msi" | null =
-    isGrandFinal && championship.game !== "cs2" ? detectEliteEventType(championship.name) : null;
+  // Abertura cinematográfica em TODAS as Grandes Finais (Worlds/MSI épica completa; demais ligas versão ágil)
+  const detectedElite =
+    championship.game !== "cs2" ? detectEliteEventType(championship.name) : null;
+  const cinematicKind: "worlds" | "msi" | "regional" | null = isGrandFinal
+    ? (detectedElite ?? "regional")
+    : null;
   const [showCinematic, setShowCinematic] = useState(cinematicKind !== null);
   const [tactic, setTactic] = useState<TacticalCall>("neutral");
   const tacticSide: "A" | "B" = userSide ?? "A";
@@ -1204,12 +1207,21 @@ export function LiveFinalModal({
               ? ` ${championship.season}`
               : ""
           }`}
-          arenaUrl={cinematicKind === "worlds" ? worldsArena.url : msiArena.url}
+          arenaUrl={
+            cinematicKind === "worlds"
+              ? worldsArena.url
+              : cinematicKind === "msi"
+                ? msiArena.url
+                : undefined
+          }
           arenaLabel={
             eliteArena
               ? `${eliteArena.arena}${championship.hostCity ? ` · ${championship.hostCity}` : ""}`
-              : undefined
+              : championship.region
+                ? `Final Oficial · ${championship.region}`
+                : "Grande Final Oficial"
           }
+          accentColor={championship.accentColor}
           bestOf={match.bestOf}
           teamA={teamA}
           teamB={teamB}
@@ -1644,8 +1656,11 @@ export function LiveFinalModal({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="flex h-16 w-12 items-center justify-center">
-                    {isGrandFinal && eliteEventType ? (
-                      <TrophyArt kind={eliteEventType} className="h-16 w-12 drop-shadow-[0_0_14px_rgba(250,204,21,0.8)]" />
+                    {isGrandFinal ? (
+                      <TrophyArt
+                        kind={eliteEventType ?? "regional"}
+                        className="h-16 w-12"
+                      />
                     ) : (
                       <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-gold bg-gold/20 text-gold">
                         <Trophy className="h-6 w-6" />

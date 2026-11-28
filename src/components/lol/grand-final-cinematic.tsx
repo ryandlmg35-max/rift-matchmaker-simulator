@@ -5,7 +5,7 @@ import { ensureRoster, pickStarters, playerOverall } from "@/lib/lol/players";
 import { getPlayerPhoto } from "@/lib/lol/player-photos";
 import { TeamLogo } from "./team-logo";
 
-export type EliteKind = "worlds" | "msi";
+export type EliteKind = "worlds" | "msi" | "regional";
 
 const ROLE_ORDER: Record<PlayerRole, number> = { top: 0, jungle: 1, mid: 2, adc: 3, support: 4 };
 const ROLE_LABEL: Record<PlayerRole, string> = {
@@ -17,7 +17,10 @@ const ROLE_LABEL: Record<PlayerRole, string> = {
 };
 
 // ---------------------------------------------------------------------------
-// Troféu (SVG) — Summoner's Cup (dourada) / Taça do MSI (prata-azulada)
+// Troféu oficial em alta definição:
+// - worlds: troféu oficial enviado pelo usuário (PNG transparente)
+// - msi: troféu 3D titânio/dourado/ciano (fundo preto com mix-blend-screen)
+// - regional: troféu 3D gunmetal/ouro fundido para ligas locais e outros torneios
 // ---------------------------------------------------------------------------
 export function TrophyArt({
   kind = "worlds",
@@ -26,60 +29,30 @@ export function TrophyArt({
   kind?: EliteKind;
   className?: string;
 }) {
-  const pal =
-    kind === "worlds"
-      ? { a: "#fff6c2", b: "#facc15", c: "#b45309", d: "#78350f" }
-      : { a: "#f0f9ff", b: "#bae6fd", c: "#64748b", d: "#1e293b" };
-  const id = `trophy-${kind}`;
+  if (kind === "worlds") {
+    return (
+      <img
+        src="/trophies/worlds-trophy.png"
+        alt="Troféu Campeão Mundial"
+        className={`select-none object-contain drop-shadow-[0_0_28px_rgba(56,189,248,0.75)] ${className}`}
+      />
+    );
+  }
+  if (kind === "msi") {
+    return (
+      <img
+        src="/trophies/msi-trophy.jpg"
+        alt="Troféu MSI"
+        className={`select-none object-contain mix-blend-screen drop-shadow-[0_0_24px_rgba(125,211,252,0.65)] ${className}`}
+      />
+    );
+  }
   return (
-    <svg viewBox="0 0 200 320" className={className} role="img" aria-label="Troféu">
-      <defs>
-        <linearGradient id={`${id}-g`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor={pal.a} />
-          <stop offset="45%" stopColor={pal.b} />
-          <stop offset="100%" stopColor={pal.c} />
-        </linearGradient>
-        <linearGradient id={`${id}-d`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={pal.c} />
-          <stop offset="100%" stopColor={pal.d} />
-        </linearGradient>
-        <linearGradient id={`${id}-h`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#fff" stopOpacity="0" />
-          <stop offset="50%" stopColor="#fff" stopOpacity="0.75" />
-          <stop offset="100%" stopColor="#fff" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {/* base */}
-      <rect x="48" y="282" width="104" height="24" rx="4" fill={`url(#${id}-d)`} />
-      <rect x="62" y="266" width="76" height="20" rx="4" fill={`url(#${id}-g)`} />
-      {/* haste */}
-      <path d="M90 262 L94 190 L106 190 L110 262 Z" fill={`url(#${id}-g)`} />
-      <ellipse cx="100" cy="226" rx="17" ry="7" fill={`url(#${id}-g)`} />
-      {/* asas laterais */}
-      <path
-        d="M52 70 C 8 70 6 140 52 160 C 30 130 32 98 60 90 Z"
-        fill={`url(#${id}-g)`}
-      />
-      <path
-        d="M148 70 C 192 70 194 140 148 160 C 170 130 168 98 140 90 Z"
-        fill={`url(#${id}-g)`}
-      />
-      {/* taça */}
-      <path
-        d="M46 38 L154 38 C 154 120 134 172 100 192 C 66 172 46 120 46 38 Z"
-        fill={`url(#${id}-g)`}
-      />
-      <ellipse cx="100" cy="38" rx="54" ry="11" fill={pal.a} />
-      <ellipse cx="100" cy="38" rx="44" ry="7" fill={pal.d} opacity="0.75" />
-      {/* reflexo */}
-      <path d="M62 56 C 64 110 76 146 92 166 C 74 140 66 106 66 56 Z" fill={`url(#${id}-h)`} />
-      {/* chama */}
-      <path
-        d="M100 2 C 112 18 118 26 100 38 C 82 26 88 18 100 2 Z"
-        fill={pal.a}
-        opacity="0.95"
-      />
-    </svg>
+    <img
+      src="/trophies/regional-trophy.jpg"
+      alt="Troféu do Campeonato"
+      className={`select-none object-contain mix-blend-screen drop-shadow-[0_0_20px_rgba(245,158,11,0.55)] ${className}`}
+    />
   );
 }
 
@@ -92,9 +65,7 @@ interface Score {
   stop: () => void;
 }
 
-const IMPACT_AT = 9.45; // segundos — sincronizado com o "VS" visual
-
-function createScore(): Score | null {
+function createScore(compact = false): Score | null {
   if (typeof window === "undefined") return null;
   const AC: typeof AudioContext | undefined =
     window.AudioContext ??
@@ -103,8 +74,9 @@ function createScore(): Score | null {
   const ctx = new AC();
   void ctx.resume().catch(() => undefined);
 
+  const impactAt = compact ? 4.9 : 9.45;
   const out = ctx.createGain();
-  out.gain.value = 1;
+  out.gain.value = compact ? 0.72 : 1;
   const master = ctx.createGain();
   master.gain.value = 0.0001;
   const comp = ctx.createDynamicsCompressor();
@@ -114,7 +86,7 @@ function createScore(): Score | null {
 
   // reverb sintético
   const rev = ctx.createConvolver();
-  const len = Math.floor(ctx.sampleRate * 3);
+  const len = Math.floor(ctx.sampleRate * (compact ? 1.8 : 3));
   const irBuf = ctx.createBuffer(2, len, ctx.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
     const d = irBuf.getChannelData(ch);
@@ -122,7 +94,7 @@ function createScore(): Score | null {
   }
   rev.buffer = irBuf;
   const revGain = ctx.createGain();
-  revGain.gain.value = 0.5;
+  revGain.gain.value = compact ? 0.35 : 0.5;
   rev.connect(revGain);
   revGain.connect(master);
   const dry = ctx.createGain();
@@ -134,7 +106,7 @@ function createScore(): Score | null {
 
   const t0 = ctx.currentTime + 0.05;
   master.gain.setValueAtTime(0.0001, t0);
-  master.gain.exponentialRampToValueAtTime(0.9, t0 + 3);
+  master.gain.exponentialRampToValueAtTime(compact ? 0.75 : 0.9, t0 + (compact ? 1.4 : 3));
 
   const sources: AudioScheduledSourceNode[] = [];
 
@@ -167,19 +139,19 @@ function createScore(): Score | null {
   // 1) Drone grave que "abre" o filtro
   const droneFilter = ctx.createBiquadFilter();
   droneFilter.type = "lowpass";
-  droneFilter.frequency.setValueAtTime(180, t0);
-  droneFilter.frequency.exponentialRampToValueAtTime(1500, t0 + IMPACT_AT);
+  droneFilter.frequency.setValueAtTime(compact ? 240 : 180, t0);
+  droneFilter.frequency.exponentialRampToValueAtTime(1500, t0 + impactAt);
   droneFilter.connect(bus);
   [55, 55.45, 110].forEach((f, i) => {
     const o = ctx.createOscillator();
     o.type = "sawtooth";
     o.frequency.value = f;
     const g = ctx.createGain();
-    g.gain.value = i === 2 ? 0.045 : 0.085;
+    g.gain.value = (i === 2 ? 0.045 : 0.085) * (compact ? 0.75 : 1);
     o.connect(g);
     g.connect(droneFilter);
     o.start(t0);
-    o.stop(t0 + 45);
+    o.stop(t0 + (compact ? 25 : 45));
     sources.push(o);
   });
 
@@ -190,10 +162,11 @@ function createScore(): Score | null {
     [261.63, 329.63, 392],
     [196, 246.94, 293.66],
   ];
-  for (let k = 0; k < 14; k++) {
-    const start = t0 + 1.4 + k * 2.4;
+  const chordStep = compact ? 1.6 : 2.4;
+  for (let k = 0; k < (compact ? 10 : 14); k++) {
+    const start = t0 + (compact ? 0.6 : 1.4) + k * chordStep;
     const chord = chords[k % 4];
-    const amp = Math.min(0.06, 0.018 + k * 0.006);
+    const amp = Math.min(0.055, 0.018 + k * 0.006);
     chord.forEach((freq) => {
       [-7, 7].forEach((det) => {
         const o = ctx.createOscillator();
@@ -205,13 +178,13 @@ function createScore(): Score | null {
         f.frequency.value = 1100 + k * 90;
         const g = ctx.createGain();
         g.gain.setValueAtTime(0.0001, start);
-        g.gain.exponentialRampToValueAtTime(amp, start + 0.9);
-        g.gain.exponentialRampToValueAtTime(0.0001, start + 2.7);
+        g.gain.exponentialRampToValueAtTime(amp, start + (compact ? 0.5 : 0.9));
+        g.gain.exponentialRampToValueAtTime(0.0001, start + chordStep + 0.3);
         o.connect(f);
         f.connect(g);
         g.connect(bus);
         o.start(start);
-        o.stop(start + 2.8);
+        o.stop(start + chordStep + 0.4);
         sources.push(o);
       });
     });
@@ -232,40 +205,42 @@ function createScore(): Score | null {
     o.stop(start + 0.45);
     sources.push(o);
   };
-  for (let t = 3.4; t < IMPACT_AT - 0.2; t += 0.8) {
-    kick(t0 + t, 0.28 + ((t - 3.4) / (IMPACT_AT - 3.4)) * 0.5);
+  const kickStart = compact ? 1.5 : 3.4;
+  for (let t = kickStart; t < impactAt - 0.2; t += compact ? 0.65 : 0.8) {
+    kick(t0 + t, 0.26 + ((t - kickStart) / (impactAt - kickStart)) * 0.45);
   }
-  for (let t = IMPACT_AT + 0.6; t < 40; t += 0.6) {
-    kick(t0 + t, 0.7);
-    if (Math.round(t / 0.6) % 2 === 0) noise(t0 + t + 0.3, 0.14, 0.12, "highpass", 5000);
+  for (let t = impactAt + 0.6; t < (compact ? 22 : 40); t += 0.6) {
+    kick(t0 + t, compact ? 0.55 : 0.7);
+    if (Math.round(t / 0.6) % 2 === 0) noise(t0 + t + 0.3, 0.14, 0.1, "highpass", 5000);
   }
 
   // 4) Rufar de caixa acelerando + varredura ascendente
-  let rollT = 7.2;
-  let step = 0.16;
-  while (rollT < IMPACT_AT - 0.05) {
-    const prog = (rollT - 7.2) / (IMPACT_AT - 7.2);
-    noise(t0 + rollT, 0.09, 0.1 + prog * 0.3, "highpass", 2500);
+  let rollT = compact ? 3.5 : 7.2;
+  let step = 0.15;
+  while (rollT < impactAt - 0.05) {
+    const prog = (rollT - (compact ? 3.5 : 7.2)) / (impactAt - (compact ? 3.5 : 7.2));
+    noise(t0 + rollT, 0.09, 0.08 + prog * 0.25, "highpass", 2500);
     rollT += step;
     step = Math.max(0.045, step * 0.93);
   }
-  noise(t0 + 6.2, IMPACT_AT - 6.2, 0.22, "bandpass", 300, 7000);
+  const sweepStart = compact ? 3.0 : 6.2;
+  noise(t0 + sweepStart, impactAt - sweepStart, compact ? 0.16 : 0.22, "bandpass", 300, 7000);
 
   // 5) IMPACTO: sub-boom + crash + acorde brilhante
   {
     const o = ctx.createOscillator();
     o.type = "sine";
-    o.frequency.setValueAtTime(75, t0 + IMPACT_AT);
-    o.frequency.exponentialRampToValueAtTime(28, t0 + IMPACT_AT + 2.2);
+    o.frequency.setValueAtTime(75, t0 + impactAt);
+    o.frequency.exponentialRampToValueAtTime(28, t0 + impactAt + (compact ? 1.5 : 2.2));
     const g = ctx.createGain();
-    g.gain.setValueAtTime(1, t0 + IMPACT_AT);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + IMPACT_AT + 2.6);
+    g.gain.setValueAtTime(compact ? 0.75 : 1, t0 + impactAt);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + impactAt + (compact ? 1.8 : 2.6));
     o.connect(g);
     g.connect(bus);
-    o.start(t0 + IMPACT_AT);
-    o.stop(t0 + IMPACT_AT + 2.7);
+    o.start(t0 + impactAt);
+    o.stop(t0 + impactAt + 2.7);
     sources.push(o);
-    noise(t0 + IMPACT_AT, 3, 0.55, "highpass", 1800);
+    noise(t0 + impactAt, compact ? 2 : 3, compact ? 0.38 : 0.55, "highpass", 1800);
     [220, 329.63, 440, 523.25, 659.25].forEach((freq) => {
       const s = ctx.createOscillator();
       s.type = "sawtooth";
@@ -274,14 +249,14 @@ function createScore(): Score | null {
       f.type = "lowpass";
       f.frequency.value = 3200;
       const gg = ctx.createGain();
-      gg.gain.setValueAtTime(0.0001, t0 + IMPACT_AT);
-      gg.gain.exponentialRampToValueAtTime(0.07, t0 + IMPACT_AT + 0.04);
-      gg.gain.exponentialRampToValueAtTime(0.0001, t0 + IMPACT_AT + 3.2);
+      gg.gain.setValueAtTime(0.0001, t0 + impactAt);
+      gg.gain.exponentialRampToValueAtTime(0.065, t0 + impactAt + 0.04);
+      gg.gain.exponentialRampToValueAtTime(0.0001, t0 + impactAt + 2.8);
       s.connect(f);
       f.connect(gg);
       gg.connect(bus);
-      s.start(t0 + IMPACT_AT);
-      s.stop(t0 + IMPACT_AT + 3.3);
+      s.start(t0 + impactAt);
+      s.stop(t0 + impactAt + 3.0);
       sources.push(s);
     });
   }
@@ -432,6 +407,7 @@ export function GrandFinalCinematic({
   title,
   arenaUrl,
   arenaLabel,
+  accentColor,
   bestOf,
   teamA,
   teamB,
@@ -443,8 +419,9 @@ export function GrandFinalCinematic({
 }: {
   kind: EliteKind;
   title: string;
-  arenaUrl: string;
+  arenaUrl?: string;
   arenaLabel?: string;
+  accentColor?: string;
   bestOf: number;
   teamA: Team;
   teamB: Team;
@@ -454,6 +431,7 @@ export function GrandFinalCinematic({
   seedB?: number | null;
   onEnter: () => void;
 }) {
+  const isCompact = kind === "regional";
   const [stage, setStage] = useState(0);
   const [muted, setMuted] = useState(false);
   const [needsSound, setNeedsSound] = useState(false);
@@ -464,7 +442,7 @@ export function GrandFinalCinematic({
 
   useEffect(() => {
     setStage(0);
-    const score = createScore();
+    const score = createScore(isCompact);
     scoreRef.current = score;
     if (score) {
       score.setMuted(mutedRef.current);
@@ -473,40 +451,56 @@ export function GrandFinalCinematic({
         if (score.ctx.state !== "running") setNeedsSound(true);
       }, 400);
     }
-    const marks: Array<[number, number]> = [
-      [100, 1],
-      [1500, 2],
-      [3800, 3],
-      [6200, 4],
-      [9450, 5],
-      [11600, 6],
-    ];
+    const marks: Array<[number, number]> = isCompact
+      ? [
+          [80, 1],
+          [850, 2],
+          [2000, 3],
+          [3200, 4],
+          [4900, 5],
+          [6200, 6],
+        ]
+      : [
+          [100, 1],
+          [1500, 2],
+          [3800, 3],
+          [6200, 4],
+          [9450, 5],
+          [11600, 6],
+        ];
     const timers = marks.map(([ms, s]) => window.setTimeout(() => setStage(s), ms));
     return () => {
       timers.forEach((t) => window.clearTimeout(t));
       score?.stop();
       scoreRef.current = null;
     };
-  }, [runId]);
+  }, [runId, isCompact]);
 
   const accentA = teamA.color || "#38bdf8";
   const accentB = teamB.color || "#f43f5e";
-  const gold = kind === "worlds" ? "#facc15" : "#7dd3fc";
+  const gold =
+    kind === "worlds"
+      ? "#38bdf8"
+      : kind === "msi"
+        ? "#7dd3fc"
+        : accentColor || "#f59e0b";
 
   const particles = useMemo(
     () =>
-      Array.from({ length: 26 }, (_, i) => ({
+      Array.from({ length: isCompact ? 14 : 26 }, (_, i) => ({
         left: (i * 37) % 100,
         delay: (i * 0.53) % 7,
         dur: 6 + ((i * 7) % 6),
         size: 2 + (i % 3),
       })),
-    [],
+    [isCompact],
   );
+
+  const beams = isCompact ? [-18, 18] : [-24, -12, 12, 24];
 
   return (
     <div
-      className={`fixed inset-0 z-[120] overflow-hidden bg-black text-white ${stage === 5 ? "gfc-shake" : ""}`}
+      className={`fixed inset-0 z-[120] overflow-hidden bg-black text-white ${!isCompact && stage === 5 ? "gfc-shake" : ""}`}
       key={runId}
     >
       <style>{`
@@ -535,12 +529,22 @@ export function GrandFinalCinematic({
       `}</style>
 
       {/* Arena ao fundo */}
-      <img
-        src={arenaUrl}
-        alt=""
-        aria-hidden="true"
-        className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35"
-      />
+      {arenaUrl ? (
+        <img
+          src={arenaUrl}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35"
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 opacity-45"
+          style={{
+            background: `radial-gradient(circle at 50% 35%, ${gold}33 0%, transparent 55%), linear-gradient(135deg, ${accentA}22 0%, #050509 50%, ${accentB}22 100%)`,
+          }}
+        />
+      )}
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(0,0,0,0.15)_0%,rgba(0,0,0,0.85)_70%,#000_100%)]" />
       <div
         className="absolute inset-y-0 left-0 w-1/3 opacity-50"
@@ -552,7 +556,7 @@ export function GrandFinalCinematic({
       />
 
       {/* Feixes de luz */}
-      {[-24, -12, 12, 24].map((r, i) => (
+      {beams.map((r, i) => (
         <div
           key={r}
           className="pointer-events-none absolute -top-10 left-1/2 h-[120%] w-24 origin-top"
@@ -707,7 +711,11 @@ export function GrandFinalCinematic({
       </div>
 
       {/* Flash do impacto */}
-      {stage === 5 ? <div className="gfc-flash pointer-events-none absolute inset-0 bg-white" /> : null}
+      {stage === 5 ? (
+        <div
+          className={`gfc-flash pointer-events-none absolute inset-0 bg-white ${isCompact ? "opacity-50" : ""}`}
+        />
+      ) : null}
     </div>
   );
 }
