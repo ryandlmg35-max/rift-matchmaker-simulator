@@ -558,18 +558,19 @@ DOSSIÊ REAL DO CONFRONTO:
 ${params.universeContext ?? ""}
 REGRAS OBRIGATÓRIAS:
 1. Respeite 100% a ETAPA REAL ("${params.stageLabel}"). Nunca trate jogo de grupos, Play-In, Fase Suíça ou Quartas como se fosse a Grande Final!
-2. PROIBIDO usar clichês genéricos como "Duas potências frente a frente" ou "A hora da verdade".
-3. PROIBIDO citar números internos de jogo como "força 76", "OVR", "rating" ou "ELO"! Fale 100% como uma transmissão real de esports (use termos naturais como "favorita", "elenco superior", "zebra", "embalada").
-4. USE A MEMÓRIA GLOBAL DO SIMULADOR (Hall da Fama, Ranking de Regiões, campeões mundiais/MSI anteriores, GOATs e Lei do Ex) para dar contexto real e profundo à narração!
+2. PROIBIDO usar clichês genéricos como "Duas potências frente a frente", "A hora da verdade" ou introduções longas como "Sejam bem-vindos ao Palco Principal...".
+3. PROIBIDO citar números internos de jogo como "força 76", "OVR", "rating" ou "ELO"! Fale 100% como uma transmissão real de esports.
+4. USE A MEMÓRIA GLOBAL DO SIMULADOR (Hall da Fama, títulos anteriores, GOATs, Lei do Ex) de forma cirúrgica para dar peso real.
+5. CURTO E DE IMPACTO (SEM TEXTÃO!): cada palavra precisa bater forte. Vá direto ao ponto, estilo chamada oficial de transmissão.
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {
-  "title": "Título curto e fiel à etapa (máx 7 palavras)",
-  "monologue": "Abertura de pré-jogo em 2 a 3 frases respeitando exatamente a etapa (${params.stageLabel}) e citando os times/jogadores, SEM números de força/OVR.",
-  "keyStoryline": "Enredo principal em 1 frase sobre o que está em jogo NESTA partida."
+  "title": "Título curto e forte fiel à etapa (máx 5 palavras)",
+  "monologue": "Chamada de pré-jogo CURTA e impactante: 1 frase direta (ou 2 bem curtas), NO MÁXIMO 28 palavras no total, respeitando a etapa (${params.stageLabel}) e citando os times/craques sem rodeios nem números de OVR.",
+  "keyStoryline": "Enredo em 1 linha bem curta (máx 14 palavras) sobre o que está em jogo agora."
 }`;
 
-  return callGeminiJson<{ title: string; monologue: string; keyStoryline: string }>(prompt, 340);
+  return callGeminiJson<{ title: string; monologue: string; keyStoryline: string }>(prompt, 220);
 }
 
 export async function generateFinalsMvpSpeechWithAI(params: {
@@ -592,13 +593,13 @@ export async function generateFinalsMvpSpeechWithAI(params: {
   const prompt = `Você está no palco de ${params.championshipName} (${params.game === "cs2" ? "CS2" : "LoL"}).
 ${contextLine}${params.wasSilverScrapes ? " A série foi decidida no último mapa (Silver Scrapes!)." : ""}
 ${params.universeContext ?? ""}
-Escreva a fala em primeira pessoa do jogador ${params.mvpIgn} (2-3 frases autênticas em português do Brasil adequadas à etapa "${params.stageLabel}", podendo citar o peso do Hall da Fama, títulos anteriores ou rivalidade real, SEM números de OVR/força) e a reação da arena.
+Escreva uma fala CURTA e marcante em primeira pessoa do jogador ${params.mvpIgn} (1 a 2 frases curtas, máx 30 palavras, sem textão, adequadas à etapa "${params.stageLabel}", sem números de OVR/força) e a reação da arena.
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {
-  "quote": "Entrevista pós-jogo do MVP adequada à etapa",
-  "crowdReaction": "Descrição curta da reação da arena/torcida (1 frase)"
+  "quote": "Entrevista pós-jogo curta e de impacto do MVP",
+  "crowdReaction": "Reação curta da arena/torcida (máx 12 palavras)"
 }`;
 
-  return callGeminiJson<{ quote: string; crowdReaction: string }>(prompt, 240);
+  return callGeminiJson<{ quote: string; crowdReaction: string }>(prompt, 180);
 }
