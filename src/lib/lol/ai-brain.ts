@@ -1,5 +1,7 @@
 import type { CareerLedger, Championship, GameId, Match, Player, Team } from "./types";
 import { getOfficialRegionRanking } from "./international";
+import { getLocalIdentityStatus } from "./transfers";
+import { pickStarters } from "./players";
 
 const AI_KEY_STORAGE = "lol-esports-sim:gemini-api-key";
 const AI_ENABLED_STORAGE = "lol-esports-sim:gemini-enabled";
@@ -267,6 +269,39 @@ export function buildSimulatorUniverseContext(params: {
     }
     if (exNotes.size > 0) {
       lines.push(`- LEI DO EX detectada: ${Array.from(exNotes).slice(0, 3).join("; ")}`);
+    }
+  }
+
+  // 7. Identidade Local & Crise de Torcida por excesso de estrangeiros (3+ imports)
+  if (focusTeamNames.length > 0 && championships.length > 0) {
+    const identityNotes: string[] = [];
+    for (const name of focusTeamNames) {
+      const norm = name.trim().toLowerCase();
+      let foundTeam: Team | undefined;
+      let foundRegion: string | undefined;
+      for (const c of championships) {
+        if ((c.game ?? "lol") !== game) continue;
+        const t = [...c.teams, ...(c.serieB?.teams ?? [])].find(
+          (x) => x.name.trim().toLowerCase() === norm,
+        );
+        if (t && t.roster && t.roster.length > 0) {
+          foundTeam = t;
+          foundRegion = t.region || c.region;
+          break;
+        }
+      }
+      if (foundTeam?.roster) {
+        const st = pickStarters(foundTeam.roster);
+        const idStatus = getLocalIdentityStatus(st, foundRegion);
+        if (idStatus.level !== "strong") {
+          identityNotes.push(
+            `${foundTeam.name} (${idStatus.label}: ${idStatus.importsCount} estrangeiros titulares — perdendo identificação com a torcida local)`,
+          );
+        }
+      }
+    }
+    if (identityNotes.length > 0) {
+      lines.push(`- Polêmica de Identidade Local: ${identityNotes.join("; ")}`);
     }
   }
 

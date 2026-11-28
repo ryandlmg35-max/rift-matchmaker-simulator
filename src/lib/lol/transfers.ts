@@ -187,6 +187,56 @@ export function isPlayerImport(player: Player, teamRegionRaw?: string): boolean 
   return pCountry !== native;
 }
 
+export interface LocalIdentityStatus {
+  importsCount: number;
+  level: "strong" | "divided" | "crisis";
+  label: string;
+  description: string;
+  cultureDelta: number;
+  sponsorMult: number;
+}
+
+/**
+ * Avalia o impacto de identidade local e torcida conforme a quantidade de imports titulares.
+ * 0–2 imports: identidade local preservada.
+ * 3 imports: torcida dividida (-cultura e -apoio local).
+ * 4–5 imports: crise de identidade local (perda relevante de torcida/engajamento local).
+ */
+export function getLocalIdentityStatus(
+  starters: Player[],
+  teamRegionRaw?: string,
+): LocalIdentityStatus {
+  const importsCount = starters.filter((p) => isPlayerImport(p, teamRegionRaw)).length;
+  if (importsCount >= 4) {
+    return {
+      importsCount,
+      level: "crisis",
+      label: "Crise de Identidade",
+      description: `${importsCount} estrangeiros titulares — torcida local se afastando por falta de raízes na região.`,
+      cultureDelta: -8,
+      sponsorMult: 0.85,
+    };
+  }
+  if (importsCount === 3) {
+    return {
+      importsCount,
+      level: "divided",
+      label: "Identidade Dividida",
+      description: `3 estrangeiros titulares — parte da torcida critica a perda de identidade local.`,
+      cultureDelta: -4,
+      sponsorMult: 0.94,
+    };
+  }
+  return {
+    importsCount,
+    level: "strong",
+    label: "Identidade Local",
+    description: "Elenco com forte identificação com a torcida da liga local.",
+    cultureDelta: 0,
+    sponsorMult: 1,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Pool Global de Agentes Livres Reais (Separados por Região)
 // ---------------------------------------------------------------------------

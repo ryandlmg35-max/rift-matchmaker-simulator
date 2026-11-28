@@ -99,6 +99,7 @@ import {
   GLOBAL_FREE_AGENT_POOL,
   LEGACY_FICTIONAL_FREE_AGENTS,
   applyExternalUpdatesToChampionships,
+  getLocalIdentityStatus,
   isLegacyClonedPlayer,
   runGlobalTransferWindow as executeGlobalTransferWindow,
   runMidSplitMarketTick,
@@ -3108,12 +3109,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const patchTeams = (teams: Team[]) =>
             teams.map((t) => {
               if (normKey(t.name) === targetKey) {
+                const nextStarters = nextRoster.filter((p) => !p.sub);
+                const prevStarters = (t.roster ?? []).filter((p) => !p.sub);
+                const teamReg = t.region || c.region;
+                const prevId = getLocalIdentityStatus(prevStarters, teamReg);
+                const nextId = getLocalIdentityStatus(nextStarters, teamReg);
+                const culturePenalty =
+                  nextId.importsCount > prevId.importsCount && nextId.cultureDelta < 0
+                    ? nextId.cultureDelta
+                    : 0;
                 return {
                   ...t,
                   roster: nextRoster,
                   manualRoster: true,
                   players: starterIgns.length > 0 ? starterIgns : nextRoster.map((p) => p.ign),
                   synergy: Math.max(0, (t.synergy ?? 15) - 5),
+                  culture: Math.max(10, Math.min(100, (t.culture ?? 50) + culturePenalty)),
                 };
               }
               if (removeKey && t.roster?.some((p) => p.ign.trim().toLowerCase() === removeKey)) {

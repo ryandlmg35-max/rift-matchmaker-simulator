@@ -29,6 +29,7 @@ import { REAL_ROSTERS } from "@/lib/lol/real-rosters";
 import { CS2_ALL_TEAMS_DB, getCs2TeamRoster } from "@/lib/lol/cs2-seed";
 import {
   evaluatePlayerTransferInterest,
+  getLocalIdentityStatus,
   getPlayerBuyout,
   getPlayerContractSplits,
   getPlayerSalary,
@@ -369,6 +370,10 @@ export function TeamProfileDrawer({
   const teamRegionEff = liveTeam.region || championship?.region;
   const currentStarterImports = useMemo(
     () => starters.filter((p) => isPlayerImport(p, teamRegionEff)).length,
+    [starters, teamRegionEff],
+  );
+  const localIdentity = useMemo(
+    () => getLocalIdentityStatus(starters, teamRegionEff),
     [starters, teamRegionEff],
   );
 
@@ -1104,8 +1109,17 @@ export function TeamProfileDrawer({
                             ${availableBudget}k
                           </strong>{" "}
                           · Imports:{" "}
-                          <strong className="text-foreground">
-                            {currentStarterImports} (Livre)
+                          <strong
+                            className={
+                              localIdentity.level === "crisis"
+                                ? "text-blood"
+                                : localIdentity.level === "divided"
+                                  ? "text-amber-300"
+                                  : "text-foreground"
+                            }
+                            title={localIdentity.description}
+                          >
+                            {currentStarterImports} ({localIdentity.label})
                           </strong>
                         </span>
                       </div>
@@ -1628,6 +1642,19 @@ export function TeamProfileDrawer({
                 ⚠️ <strong>Resistência inicial:</strong> {negotiatingItem.reason}. Vai exigir uma proposta forte (salário alto ou luvas) para convencê-lo!
               </div>
             )}
+
+            {(() => {
+              const candImp = isPlayerImport(negotiatingItem.player, teamRegionEff);
+              const rep = starters.find((s) => s.role === negotiatingItem.player.role);
+              const repImp = rep ? isPlayerImport(rep, teamRegionEff) : false;
+              const projected = currentStarterImports + (candImp && !repImp ? 1 : 0);
+              if (!candImp || projected < 3) return null;
+              return (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-950/25 p-2.5 text-[11px] font-mono text-amber-300">
+                  📣 <strong>Impacto na Torcida Local:</strong> Com <strong>{projected} estrangeiros</strong> titulares, o clube perde identidade na liga local e sofre queda de apoio da torcida/cultura!
+                </div>
+              );
+            })()}
 
             {/* Exigências & Condições */}
             <div className="rounded-xl border border-border/50 bg-black/40 p-3 space-y-1.5 text-xs font-mono">
