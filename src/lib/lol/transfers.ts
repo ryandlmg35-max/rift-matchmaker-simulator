@@ -1087,7 +1087,7 @@ function replenishSellerTeam(params: {
     const fa = pool[i];
     if (fa.role !== soldPlayer.role) continue;
     if (usedIgns.has(fa.ign.trim().toLowerCase())) continue;
-    if (isPlayerImport(fa, sellerRegion) && currentImports >= 2) continue;
+    // Limite de imports removido — contratação livre de estrangeiros
     const salary = getPlayerSalary(fa, sellerRegion, career, game);
     if (salary > sellerBudget * 0.55) continue;
     const ovr = playerOverall(fa);
@@ -1287,7 +1287,7 @@ function moveSingleTeam(params: {
         if (candOvr <= target.ovr + (buyout > 0 ? 4 : 2)) continue;
 
         const isImp = isPlayerImport(p, region);
-        if (isImp && currentImports >= 2 && !isPlayerImport(target.player, region)) continue;
+        void isImp; // Limite de imports removido
 
         const salary = getPlayerSalary(p, region, career, game);
         const maxShare = candOvr >= 82 ? 0.55 : 0.46;
@@ -1428,7 +1428,7 @@ function moveSingleTeam(params: {
             if (candOvr <= target.ovr + (buyout > 0 ? 4 : 2)) continue;
 
             const isImp = isPlayerImport(p, region);
-            if (isImp && currentImports >= 2 && !isPlayerImport(target.player, region)) continue;
+            void isImp; // Limite de imports removido
 
             const salary = getPlayerSalary(p, region, career, game);
             const maxShare = candOvr >= 82 ? 0.56 : 0.47;
@@ -1598,7 +1598,7 @@ function moveSingleTeam(params: {
     if (candOvr <= target.ovr + minJump) continue;
 
     const isImp = isPlayerImport(fa, region);
-    if (isImp && currentImports >= 2 && !isPlayerImport(target.player, region)) continue;
+    void isImp; // Limite de imports removido
 
     const salary = getPlayerSalary(fa, region, career, game);
     // Para estrelas (OVR 82+) que mudam o patamar do time, aceita investir até 54% do orçamento

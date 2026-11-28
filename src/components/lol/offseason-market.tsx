@@ -139,7 +139,7 @@ export function OffseasonMarketDialog({
                         ${(budget / 1000).toFixed(1)}M
                       </span>
                       <span className="text-[9px] font-mono text-muted-foreground">
-                        {importsCount}/2 imp
+                        {importsCount} imp
                       </span>
                     </div>
                   </button>

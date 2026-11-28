@@ -462,9 +462,7 @@ export function TeamProfileDrawer({
       let uninterestedReason: string | undefined;
       let departureNote: string | undefined;
 
-      if (isImp && projectedImports > 2) {
-        uninterestedReason = "Limite de 2 imports titulares atingido";
-      } else {
+      {
         const evalRes = evaluatePlayerTransferInterest({
           player,
           targetTeam: liveTeam,
@@ -1106,8 +1104,8 @@ export function TeamProfileDrawer({
                             ${availableBudget}k
                           </strong>{" "}
                           · Imports:{" "}
-                          <strong className={currentStarterImports >= 2 ? "text-amber-300" : "text-foreground"}>
-                            {currentStarterImports}/2
+                          <strong className="text-foreground">
+                            {currentStarterImports} (Livre)
                           </strong>
                         </span>
                       </div>
