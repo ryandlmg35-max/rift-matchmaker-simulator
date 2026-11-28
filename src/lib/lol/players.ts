@@ -709,11 +709,12 @@ export function effectiveRating(
 ): number {
   const base = ledgerRating ?? 50;
   const strength = rosterStrength(roster);
-  const synergyPart = Math.max(0, Math.min(50, synergy)) * 0.06; // +3 máx
-  const culturePart = (Math.max(0, Math.min(100, culture)) - 50) * 0.1; // ±5
+  const synergyPart = Math.max(0, Math.min(50, synergy)) * 0.04; // +2 máx
+  const culturePart = (Math.max(0, Math.min(100, culture)) - 50) * 0.04; // ±2
   if (strength === null) return clampAttr(base + culturePart, 15, 95);
   const star = roster ? starBonus(roster) : 0;
-  return clampAttr(base * 0.3 + strength * 0.65 + star + synergyPart + culturePart, 15, 95);
+  // O elenco atual manda de verdade (92% força dos titulares + estrelas, apenas 8% histórico antigo do clube)
+  return clampAttr(base * 0.08 + strength * 0.92 + star + synergyPart + culturePart, 15, 95);
 }
 
 // ---------------------------------------------------------------------------

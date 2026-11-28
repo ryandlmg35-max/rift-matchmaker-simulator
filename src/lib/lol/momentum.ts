@@ -129,11 +129,13 @@ export function winProbability(
   const eloA = ratingA ?? 50;
   const eloB = ratingB ?? 50;
 
+  // Curva logística (Elo real): elenco superior tem constância de verdade.
+  // +4 OVR ≈ 66% | +8 OVR ≈ 79% | +15 OVR ≈ 92% (craque só perde pra time ruim em dia muito atípico).
+  const baseRosterProb = 1 / (1 + Math.pow(10, -(eloA - eloB) / 14));
   let prob =
-    0.5 +
-    (eloA - eloB) * 0.006 + // Rating ELO estrutural
-    (formA - formB) * 0.0015 + // Forma recente e moral
-    (ra - rb) * 0.10; // Aproveitamento na temporada
+    baseRosterProb +
+    (formA - formB) * 0.0007 + // Forma recente/moral (ajuste leve, sem esmagar o elenco)
+    (ra - rb) * 0.04; // Aproveitamento na temporada (leve)
 
   if (ctx) {
     const attrsA = rosterAverageAttrs(ctx.rosterA);
