@@ -15,6 +15,7 @@ import { StoreProvider } from "../lib/lol/store";
 import { Toaster } from "../components/ui/sonner";
 import { AccountButton } from "../components/cloud/account-button";
 import { AiSettingsButton } from "../components/lol/ai-settings-button";
+import { LiveLocalSimHud } from "../components/lol/live-local-sim-hud";
 
 function NotFoundComponent() {
   return (
@@ -161,6 +162,7 @@ function RootComponent() {
           <Outlet />
         </div>
         <AccountButton />
+        <LiveLocalSimHud />
         <AiSettingsButton />
       </StoreProvider>
     </QueryClientProvider>

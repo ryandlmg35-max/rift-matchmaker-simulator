@@ -34,6 +34,7 @@ import {
   buildPhaseMatches,
   createGroupsForTeams,
   generateSwissRound1,
+  groupMatchRounds,
   isPhaseComplete,
   getQualifiers,
   propagateBracketWinner,
@@ -42,6 +43,7 @@ import {
   syncSwiss,
   uid,
 } from "./generate";
+import { toast } from "sonner";
 import { electMatchMvp } from "./mvp";
 import {
   addClubCashDelta,
@@ -72,7 +74,14 @@ import {
   ensureDefaultLoLInternationalChampionships,
 } from "./circuit";
 import { compressExistingLogo, deepCompressLogos, getStorageUsage } from "./image";
-import { applyMatchEffects, revertMatchEffects, seasonRecords } from "./momentum";
+import {
+  applyMatchEffects,
+  getMomentumState,
+  revertMatchEffects,
+  seasonRecords,
+  simulateSeriesGames,
+  winProbability,
+} from "./momentum";
 import {
   applyPlayerDeltas,
   effectiveRating,
@@ -1118,10 +1127,26 @@ function mapDivisionPhases(
   return { ...c, phases: fn(c.phases) };
 }
 
+export interface LiveLocalSimState {
+  active: boolean;
+  paused: boolean;
+  game: GameId;
+  speed: 1 | 2;
+  roundTick: number;
+  activeLeagueNames: string[];
+  completed: boolean;
+}
+
 interface StoreCtx {
   championships: Championship[];
   hydrated: boolean;
   career: CareerLedger;
+  liveLocalSim: LiveLocalSimState;
+  startLiveLocalGroupsSim: (game: GameId) => void;
+  togglePauseLiveLocalSim: () => void;
+  setLiveLocalSimSpeed: (speed: 1 | 2) => void;
+  stopLiveLocalSim: () => void;
+  dismissLiveLocalSimBanner: () => void;
   /** Comprime todas as logos antigas (data URLs grandes) e retorna KB salvos. */
   optimizeStorage: () => Promise<number>;
   getChampionship: (id: string) => Championship | undefined;
@@ -3824,11 +3849,250 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  // ---------- SIMULAÇÃO AO VIVO DE GRUPOS (TODAS AS LIGAS LOCAIS RODADA POR RODADA) ----------
+  const [liveLocalSim, setLiveLocalSim] = useState<LiveLocalSimState>({
+    active: false,
+    paused: false,
+    game: "lol",
+    speed: 1,
+    roundTick: 0,
+    activeLeagueNames: [],
+    completed: false,
+  });
+
+  const isLocalLeagueForLiveSim = useCallback((c: Championship, game: GameId): boolean => {
+    if ((c.game ?? "lol") !== game) return false;
+    if (isWorldCupChamp(c)) return false;
+    if (isInternationalChamp(c)) return false;
+    if (/internacional|international|global|world|mundial/i.test(c.region ?? "")) return false;
+    if (
+      /worlds|msi|first stand|rift rivals|esports world cup|ewc|major|iem|blast|esl pro league|pgl/i.test(
+        c.name ?? "",
+      )
+    ) {
+      return false;
+    }
+    return true;
+  }, []);
+
+  const getNextOpenGroupRound = useCallback((phase: Phase): { openTotal: number; roundMatches: Match[] } => {
+    if (phase.kind !== "groups") return { openTotal: 0, roundMatches: [] };
+    const open = phase.matches.filter(
+      (m) => !m.winnerId && !m.bye && Boolean(m.teamAId) && Boolean(m.teamBId),
+    );
+    if (open.length === 0) return { openTotal: 0, roundMatches: [] };
+    const isGsl = (phase.config as GroupsConfig).format === "gsl";
+    const roundMap = isGsl
+      ? new Map(phase.matches.map((m) => [m.id, m.round ?? 0]))
+      : groupMatchRounds(phase);
+    let minRound = Infinity;
+    for (const m of open) {
+      const r = roundMap.get(m.id) ?? m.round ?? 0;
+      if (r < minRound) minRound = r;
+    }
+    const roundMatches = open.filter((m) => (roundMap.get(m.id) ?? m.round ?? 0) === minRound);
+    return { openTotal: open.length, roundMatches };
+  }, []);
+
+  const findActiveLocalLeagues = useCallback(
+    (list: Championship[], game: GameId): string[] => {
+      const names: string[] = [];
+      for (const c of list) {
+        if (!isLocalLeagueForLiveSim(c, game)) continue;
+        const allGroupPhases = [
+          ...c.phases.filter((p) => p.kind === "groups"),
+          ...(c.serieB?.phases.filter((p) => p.kind === "groups") ?? []),
+        ];
+        const hasOpen = allGroupPhases.some((p) => getNextOpenGroupRound(p).openTotal > 0);
+        if (hasOpen) names.push(c.name);
+      }
+      return names;
+    },
+    [getNextOpenGroupRound, isLocalLeagueForLiveSim],
+  );
+
+  const startLiveLocalGroupsSim = useCallback(
+    (game: GameId) => {
+      const activeNames = findActiveLocalLeagues(championshipsRef.current, game);
+      if (activeNames.length === 0) {
+        toast.info("Todas as fases de grupos das ligas locais já foram concluídas!");
+        setLiveLocalSim((prev) => ({
+          ...prev,
+          active: false,
+          paused: false,
+          activeLeagueNames: [],
+          completed: false,
+        }));
+        return;
+      }
+      setLiveLocalSim((prev) => ({
+        active: true,
+        paused: false,
+        game,
+        speed: prev.speed,
+        roundTick: 0,
+        activeLeagueNames: activeNames,
+        completed: false,
+      }));
+      toast.message("🔴 Simulação Ao Vivo iniciada!", {
+        description: `Simulando fase de grupos rodada por rodada em ${activeNames.length} ${
+          activeNames.length === 1 ? "liga local" : "ligas locais"
+        }. Entre em qualquer liga para acompanhar ao vivo!`,
+        duration: 5000,
+      });
+    },
+    [findActiveLocalLeagues],
+  );
+
+  const togglePauseLiveLocalSim = useCallback(() => {
+    setLiveLocalSim((prev) => (prev.active ? { ...prev, paused: !prev.paused } : prev));
+  }, []);
+
+  const setLiveLocalSimSpeed = useCallback((speed: 1 | 2) => {
+    setLiveLocalSim((prev) => ({ ...prev, speed }));
+  }, []);
+
+  const stopLiveLocalSim = useCallback(() => {
+    setLiveLocalSim((prev) => ({
+      ...prev,
+      active: false,
+      paused: false,
+      activeLeagueNames: [],
+      completed: false,
+    }));
+  }, []);
+
+  const dismissLiveLocalSimBanner = useCallback(() => {
+    setLiveLocalSim((prev) => ({ ...prev, completed: false }));
+  }, []);
+
+  useEffect(() => {
+    if (!liveLocalSim.active || liveLocalSim.paused) return;
+    const intervalMs = liveLocalSim.speed === 2 ? 900 : 1800;
+
+    const runOneRoundTick = () => {
+      const list = championshipsRef.current;
+      const simulatedLeagues: string[] = [];
+      let totalRemainingAfter = 0;
+
+      for (const c of list) {
+        if (!isLocalLeagueForLiveSim(c, liveLocalSim.game)) continue;
+
+        const divisions: Array<{ teams: Team[]; phases: Phase[] }> = [
+          { teams: c.teams, phases: c.phases },
+        ];
+        if (c.serieB) {
+          divisions.push({ teams: c.serieB.teams, phases: c.serieB.phases });
+        }
+
+        let leagueSimulatedThisTick = false;
+
+        for (const div of divisions) {
+          const teamById = new Map(div.teams.map((t) => [t.id, t]));
+          const groupPhases = div.phases.filter((p) => p.kind === "groups");
+          const records = seasonRecords(div.phases);
+          let divSimulatedOnePhase = false;
+
+          for (const phase of groupPhases) {
+            const { openTotal, roundMatches } = getNextOpenGroupRound(phase);
+            if (openTotal === 0) continue;
+
+            if (divSimulatedOnePhase) {
+              // Fase de grupos subsequente fica para rodadas futuras
+              totalRemainingAfter += openTotal;
+              continue;
+            }
+
+            divSimulatedOnePhase = true;
+            leagueSimulatedThisTick = true;
+
+            const batch: Array<{ matchId: string; winnerId: string; score: { a: number; b: number } }> = [];
+            for (const m of roundMatches) {
+              if (!m.teamAId || !m.teamBId) continue;
+              const a = teamById.get(m.teamAId);
+              const b = teamById.get(m.teamBId);
+              if (!a || !b) continue;
+              const probA = winProbability({
+                strengthA: effectiveRating(a),
+                strengthB: effectiveRating(b),
+                momA: getMomentumState(c.momentum, a.id),
+                momB: getMomentumState(c.momentum, b.id),
+                recA: records[a.id],
+                recB: records[b.id],
+                isPlayoff: false,
+                psychA: a.psychology,
+                psychB: b.psychology,
+              });
+              const sim = simulateSeriesGames(m.bestOf, probA, {
+                psychA: a.psychology,
+                psychB: b.psychology,
+                isPlayoff: false,
+              });
+              batch.push({
+                matchId: m.id,
+                winnerId: sim.winner === "a" ? a.id : b.id,
+                score: sim.score,
+              });
+            }
+
+            if (batch.length > 0) {
+              batchSetMatchResults(c.id, phase.id, batch);
+            }
+            const remainingInPhase = Math.max(0, openTotal - batch.length);
+            totalRemainingAfter += remainingInPhase;
+          }
+        }
+
+        if (leagueSimulatedThisTick) {
+          simulatedLeagues.push(c.name);
+        }
+      }
+
+      if (simulatedLeagues.length === 0 || totalRemainingAfter === 0) {
+        setLiveLocalSim((prev) => ({
+          ...prev,
+          active: false,
+          paused: false,
+          roundTick: simulatedLeagues.length > 0 ? prev.roundTick + 1 : prev.roundTick,
+          activeLeagueNames: [],
+          completed: true,
+        }));
+        toast.success("🏆 Fase de Grupos concluída em todas as ligas locais!", {
+          description: "Todos os grupos terminaram. Os Playoffs estão prontos para começar!",
+          duration: 8000,
+        });
+      } else {
+        setLiveLocalSim((prev) => ({
+          ...prev,
+          roundTick: prev.roundTick + 1,
+          activeLeagueNames: simulatedLeagues,
+        }));
+      }
+    };
+
+    const timer = window.setInterval(runOneRoundTick, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [
+    liveLocalSim.active,
+    liveLocalSim.paused,
+    liveLocalSim.speed,
+    liveLocalSim.game,
+    batchSetMatchResults,
+    getNextOpenGroupRound,
+    isLocalLeagueForLiveSim,
+  ]);
+
   const value = useMemo<StoreCtx>(
     () => ({
       championships,
       hydrated,
       career,
+      liveLocalSim,
+      startLiveLocalGroupsSim,
+      togglePauseLiveLocalSim,
+      setLiveLocalSimSpeed,
+      stopLiveLocalSim,
+      dismissLiveLocalSimBanner,
       optimizeStorage,
       getChampionship: (id) => championships.find((c) => c.id === id),
       updateChampionship,
@@ -3897,6 +4161,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       championships,
       hydrated,
       career,
+      liveLocalSim,
+      startLiveLocalGroupsSim,
+      togglePauseLiveLocalSim,
+      setLiveLocalSimSpeed,
+      stopLiveLocalSim,
+      dismissLiveLocalSimBanner,
       optimizeStorage,
       updateChampionship,
       addChampionship,

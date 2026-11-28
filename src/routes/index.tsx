@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Plus, RotateCcw, Trophy, Trash2, CalendarDays, Briefcase, Database, Download, Upload, X, Crown, ArrowLeftRight } from "lucide-react";
+import { Plus, RotateCcw, Trophy, Trash2, CalendarDays, Briefcase, Database, Download, Upload, X, Crown, ArrowLeftRight, Play, Radio } from "lucide-react";
 import { useStore } from "@/lib/lol/store";
 import { loadManagerCareer } from "@/lib/lol/manager-career";
 import { TeamLogo } from "@/components/lol/team-logo";
@@ -28,7 +28,17 @@ const GAMES: Array<{ id: GameId; label: string; accent: string; badge: string }>
 ];
 
 function Index() {
-  const { championships, career, hydrated, removeChampionship, resetChampionship, runGlobalTransferWindow } = useStore();
+  const {
+    championships,
+    career,
+    hydrated,
+    removeChampionship,
+    resetChampionship,
+    runGlobalTransferWindow,
+    liveLocalSim,
+    startLiveLocalGroupsSim,
+    stopLiveLocalSim,
+  } = useStore();
   // Reset em massa: modo seleção na home — marca quantas ligas quiser e zera
   // os resultados delas de uma vez (arquivo, elencos e carreira intactos).
   const [resetMode, setResetMode] = useState(false);
@@ -491,6 +501,14 @@ function Index() {
                         {c.name}
                       </div>
                     </div>
+                    {!resetMode &&
+                    liveLocalSim.active &&
+                    liveLocalSim.activeLeagueNames.includes(c.name) ? (
+                      <div className="absolute left-3 top-3 z-10 flex items-center gap-1.5 border border-red-400/70 bg-black/80 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-red-300 backdrop-blur">
+                        <span className="h-1.5 w-1.5 animate-ping rounded-full bg-red-500" />
+                        AO VIVO
+                      </div>
+                    ) : null}
                     {c.logo ? (
                       <img
                         src={c.logo}
@@ -599,16 +617,39 @@ function Index() {
               <div className="space-y-10">
                 {localGroups.length > 0 && (
                   <section className="space-y-4">
-                    <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-2">
                       <div className="flex items-center gap-2.5">
                         <span className="h-5 w-1 bg-emerald-400" />
                         <h3 className="font-display text-xl uppercase tracking-[0.16em] text-bone">
                           🏛️ Ligas Locais / Regionais
                         </h3>
                       </div>
-                      <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase text-emerald-300">
-                        {localGroups.length} {localGroups.length === 1 ? "liga" : "ligas"}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {liveLocalSim.active && liveLocalSim.game === game ? (
+                          <button
+                            type="button"
+                            onClick={stopLiveLocalSim}
+                            className="flex items-center gap-2 border border-red-400/70 bg-red-500/20 px-3.5 py-1.5 font-display text-xs uppercase tracking-[0.18em] text-red-200 transition-colors hover:bg-red-500/35"
+                            title="Parar a simulação ao vivo das fases de grupos"
+                          >
+                            <Radio className="h-3.5 w-3.5 animate-pulse text-red-400" />
+                            Simulando Grupos · Rodada #{liveLocalSim.roundTick + 1} (Parar)
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => startLiveLocalGroupsSim(game)}
+                            className="flex items-center gap-2 border border-emerald-400/60 bg-emerald-500/15 px-3.5 py-1.5 font-display text-xs uppercase tracking-[0.18em] text-emerald-200 shadow-[0_0_20px_-8px_rgba(16,185,129,0.7)] transition-all hover:border-emerald-300 hover:bg-emerald-500/25 hover:text-white"
+                            title="Simula a fase de grupos de todas as ligas locais rodada por rodada ao vivo (sem simular playoffs). Você pode entrar em qualquer liga para assistir enquanto as outras continuam!"
+                          >
+                            <Play className="h-3.5 w-3.5 fill-current" />
+                            Simular Grupos Ao Vivo
+                          </button>
+                        )}
+                        <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase text-emerald-300">
+                          {localGroups.length} {localGroups.length === 1 ? "liga" : "ligas"}
+                        </span>
+                      </div>
                     </div>
                     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                       {localGroups.map(renderCard)}
