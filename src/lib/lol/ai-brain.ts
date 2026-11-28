@@ -177,7 +177,7 @@ REGRAS DE REALISMO:
    - Se o dinheiro for comum ou pouco acima, ele RECUSA ("reject") ou faz CONTRAPROPOSTA ("counter") exigindo salário muito alto (1.8x-2.5x), luvas pesadas ou contrato curto (1-2 splits) para não ficar preso.
    - Se o dinheiro for absurdo (ex: >= 1.8x o mercado + boas luvas) OU se ele for veterano (>= 26 anos) / agente livre, ele pode se convencer e ACEITAR ("accept") admitindo que a proposta financeira é irrecusável.
 3. Se o salário oferecido for abaixo de 80% do mercado sem compensação em luvas, recuse ou peça contraproposta.
-4. Responda em português do Brasil natural, direto e com personalidade de pro-player/agente.
+4. Responda em português do Brasil natural, direto e com personalidade de pro-player/agente. PROIBIDO citar números internos de jogo como "OVR", "força 76" ou "rating" na fala — fale como um jogador real!
 
 Retorne EXCLUSIVAMENTE um JSON válido neste formato exato:
 {
@@ -326,6 +326,18 @@ export async function generateFinalTeaserWithAI(params: {
     ? "Esta partida É A GRANDE FINAL valendo o TÍTULO e o TROFÉU do campeonato!"
     : `ATENÇÃO CRÍTICA: Esta partida NÃO É UMA FINAL! A etapa real é: "${params.stageLabel}" (MD${params.bestOf}). É ESTRITAMENTE PROIBIDO dizer que vale título, troféu ou campeonato hoje! Fale APENAS do que realmente está em jogo nesta etapa (ex: vaga nos playoffs, sobrevivência no Play-In, pontos na fase de grupos, avanço nas quartas/semifinal ou rodada da Fase Suíça).`;
 
+  const diff = params.ratingA - params.ratingB;
+  const favSummary =
+    Math.abs(diff) <= 2
+      ? "Confronto muito equilibrado no papel (sem favorito claro)"
+      : diff > 6
+        ? `${params.teamAName} chega como grande favorita no papel diante da zebra ${params.teamBName}`
+        : diff > 2
+          ? `${params.teamAName} chega com leve favoritismo sobre ${params.teamBName}`
+          : diff < -6
+            ? `${params.teamBName} chega como grande favorita no papel diante da zebra ${params.teamAName}`
+            : `${params.teamBName} chega com leve favoritismo sobre ${params.teamAName}`;
+
   const prompt = `Você é o apresentador/comentarista oficial de pré-jogo de ${gameName}.
 Escreva uma abertura ÚNICA e precisa em português do Brasil analisando a ETAPA REAL e o HISTÓRICO REAL destes dois clubes.
 
@@ -334,20 +346,22 @@ DOSSIÊ REAL DO CONFRONTO:
 - ETAPA REAL DA PARTIDA: ${params.stageLabel} (Melhor de ${params.bestOf})
 - ${stakesInstruction}
 - Arena/Sede: ${params.arenaName ?? "Palco Principal"} ${params.hostCity ? `(${params.hostCity})` : ""}
-- Time A: ${params.teamAName} | Região: ${params.regionA || "N/A"} | Títulos na carreira: ${params.titlesA} | Força: ${params.ratingA} | Seed: ${params.seedA ? `#${params.seedA}` : "N/A"} | Titulares: ${params.rosterA.join(", ") || params.teamAName}
-- Time B: ${params.teamBName} | Região: ${params.regionB || "N/A"} | Títulos na carreira: ${params.titlesB} | Força: ${params.ratingB} | Seed: ${params.seedB ? `#${params.seedB}` : "N/A"} | Titulares: ${params.rosterB.join(", ") || params.teamBName}
+- Time A: ${params.teamAName} | Região: ${params.regionA || "N/A"} | Títulos na carreira: ${params.titlesA} | Seed: ${params.seedA ? `#${params.seedA}` : "N/A"} | Titulares: ${params.rosterA.join(", ") || params.teamAName}
+- Time B: ${params.teamBName} | Região: ${params.regionB || "N/A"} | Títulos na carreira: ${params.titlesB} | Seed: ${params.seedB ? `#${params.seedB}` : "N/A"} | Titulares: ${params.rosterB.join(", ") || params.teamBName}
+- Favoritismo no papel: ${favSummary}
 - Retrospecto Direto (H2H): ${h2hText}
 - Duelo de Craques: ${params.starA ?? params.teamAName} vs ${params.starB ?? params.teamBName}
 
 REGRAS OBRIGATÓRIAS:
 1. Respeite 100% a ETAPA REAL ("${params.stageLabel}"). Nunca trate jogo de grupos, Play-In, Fase Suíça ou Quartas como se fosse a Grande Final!
 2. PROIBIDO usar clichês genéricos como "Duas potências frente a frente" ou "A hora da verdade".
-3. Cite fatos reais do dossiê: etapa exata, regiões, H2H, diferença de força (favorito vs zebra) e nomes reais dos craques (${params.starA ?? ""} e ${params.starB ?? ""}).
+3. PROIBIDO citar números internos de jogo como "força 76", "OVR", "rating" ou "ELO"! Fale 100% como uma transmissão real de esports (use termos naturais como "favorita", "elenco superior", "zebra", "embalada").
+4. Cite fatos reais do dossiê: etapa exata, regiões, H2H, favoritismo natural e nomes reais dos craques (${params.starA ?? ""} e ${params.starB ?? ""}).
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {
   "title": "Título curto e fiel à etapa (máx 7 palavras)",
-  "monologue": "Abertura de pré-jogo em 2 a 3 frases respeitando exatamente a etapa (${params.stageLabel}) e citando os times/jogadores.",
+  "monologue": "Abertura de pré-jogo em 2 a 3 frases respeitando exatamente a etapa (${params.stageLabel}) e citando os times/jogadores, SEM números de força/OVR.",
   "keyStoryline": "Enredo principal em 1 frase sobre o que está em jogo NESTA partida."
 }`;
 
