@@ -17,10 +17,12 @@ import { TeamLogo } from "./team-logo";
 import { buildPressConference, type PressQuestion } from "@/lib/lol/press-conference";
 import {
   askCustomPressQuestionWithAI,
+  buildSimulatorUniverseContext,
   generatePressConferenceWithAI,
   isGeminiEnabled,
   type AIPressItem,
 } from "@/lib/lol/ai-brain";
+import { useStore } from "@/lib/lol/store";
 
 const TONE_CLASSES: Record<PressQuestion["speakerTone"], string> = {
   gold: "border-gold/50 bg-gold/15 text-gold",
@@ -49,6 +51,7 @@ export function PressConferenceModal({
   career?: Record<string, CareerTeam>;
   onClose: () => void;
 }) {
+  const { career: storeCareer, championships: storeChampionships } = useStore();
   const [activeTab, setActiveTab] = useState<"winner" | "loser">(
     initialTab ?? (isGrandFinal ? "winner" : "loser"),
   );
@@ -59,6 +62,21 @@ export function PressConferenceModal({
   const [aiError, setAiError] = useState<string | null>(null);
   const [customQuestion, setCustomQuestion] = useState("");
   const [askingCustom, setAskingCustom] = useState(false);
+
+  const universeContext = useMemo(
+    () =>
+      buildSimulatorUniverseContext({
+        career: storeCareer,
+        championships: storeChampionships,
+        game: championship.game ?? "lol",
+        focusTeamNames: [winnerTeam.name, loserTeam.name],
+        focusPlayerIgns: [
+          ...(winnerTeam.roster ?? []).map((p) => p.ign),
+          ...(loserTeam.roster ?? []).map((p) => p.ign),
+        ],
+      }),
+    [storeCareer, storeChampionships, championship.game, winnerTeam, loserTeam],
+  );
 
   const handleGenerateAiPress = async () => {
     setAiLoading(true);
@@ -71,6 +89,7 @@ export function PressConferenceModal({
         loserTeam,
         activeSide: activeTab,
         isGrandFinal,
+        universeContext,
       });
       setAiHeadline(res.headline);
       setAiItems(res.items ?? []);
@@ -94,6 +113,7 @@ export function PressConferenceModal({
         loserTeam,
         activeSide: activeTab,
         userQuestion: q,
+        universeContext,
       });
       setAiItems((prev) => [item, ...prev]);
       setCustomQuestion("");

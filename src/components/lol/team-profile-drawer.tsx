@@ -40,6 +40,7 @@ import { canonicalTournamentName, extractSeasonFromChampName } from "@/lib/lol/i
 import { useStore } from "@/lib/lol/store";
 import { getPlayerCareerAwards } from "@/lib/lol/mvp";
 import {
+  buildSimulatorUniverseContext,
   evaluateContractWithAI,
   isGeminiEnabled,
   type ContractNegotiationAIResult,
@@ -226,6 +227,14 @@ export function TeamProfileDrawer({
       const titlesCount = pAwards.splitMvpTitles.length + pAwards.allProSelections.length;
       const isHof = negotiatingItem.ovr >= 85 || pAwards.splitMvpTitles.length >= 2;
 
+      const universeContext = buildSimulatorUniverseContext({
+        career: storeCareer,
+        championships: storeChampionships,
+        game: activeGame,
+        focusTeamNames: [liveTeam.name, negotiatingItem.teamName],
+        focusPlayerIgns: [negotiatingItem.player.ign],
+      });
+
       const res = await evaluateContractWithAI({
         game: activeGame,
         player: negotiatingItem.player,
@@ -246,6 +255,7 @@ export function TeamProfileDrawer({
         offeredSplits: contractSplits,
         offeredSignOnBonusK: signOnBonus,
         reluctanceReason: negotiatingItem.status === "refused" ? negotiatingItem.reason : undefined,
+        universeContext,
       });
       setAiDecision(res);
     } catch (err) {

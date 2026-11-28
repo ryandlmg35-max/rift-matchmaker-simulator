@@ -1,4 +1,5 @@
-import type { Championship, GameId, Match, Player, Team } from "./types";
+import type { CareerLedger, Championship, GameId, Match, Player, Team } from "./types";
+import { getOfficialRegionRanking } from "./international";
 
 const AI_KEY_STORAGE = "lol-esports-sim:gemini-api-key";
 const AI_ENABLED_STORAGE = "lol-esports-sim:gemini-enabled";
@@ -156,6 +157,123 @@ export async function testGeminiConnection(
 }
 
 // ---------------------------------------------------------------------------
+// Memória Global do Simulador (Hall da Fama, Regiões, Títulos, GOATs e Lei do Ex)
+// ---------------------------------------------------------------------------
+
+export function buildSimulatorUniverseContext(params: {
+  career?: CareerLedger;
+  championships?: Championship[];
+  game: GameId;
+  focusTeamNames?: string[];
+  focusPlayerIgns?: string[];
+}): string {
+  const { career, championships = [], game, focusTeamNames = [], focusPlayerIgns = [] } = params;
+  if (!career) return "";
+
+  const lines: string[] = [];
+  const table = career[game] ?? {};
+  const rankedClubs = Object.values(table).sort(
+    (a, b) => (b.points ?? 0) - (a.points ?? 0) || (b.titles ?? 0) - (a.titles ?? 0),
+  );
+
+  // 1. Top 5 Hall da Fama Global de Clubes
+  if (rankedClubs.length > 0) {
+    const top5 = rankedClubs
+      .slice(0, 5)
+      .map((c, idx) => `#${idx + 1} ${c.name} (${c.titles ?? 0} títulos)`)
+      .join(", ");
+    lines.push(`- Hall da Fama Global (Top 5 clubes do universo): ${top5}`);
+  }
+
+  // 2. Ranking Oficial de Regiões do Save
+  try {
+    const regionRank = getOfficialRegionRanking(career, game);
+    if (regionRank.length > 0) {
+      const regText = regionRank
+        .slice(0, 6)
+        .map((r, i) => `#${i + 1} ${r.region}`)
+        .join(", ");
+      lines.push(`- Ranking Atual de Regiões no universo: ${regText}`);
+    }
+  } catch {
+    /* ignore */
+  }
+
+  // 3. Últimos Campeões Mundiais / MSI do Save
+  const allTitles = (career.titles ?? []).filter((t) => (t.game ?? "lol") === game);
+  const intlMajors = allTitles
+    .filter((t) => /world|mundial|msi|major|iem/i.test(t.champName))
+    .slice(-5)
+    .reverse();
+  if (intlMajors.length > 0) {
+    const majorStr = intlMajors.map((t) => `${t.champName} ${t.label}: ${t.teamName}`).join(" | ");
+    lines.push(`- Últimos campeões internacionais do save: ${majorStr}`);
+  }
+
+  // 4. Posição exata no Hall da Fama e títulos específicos dos times em foco
+  const normFocus = focusTeamNames.map((n) => n.trim().toLowerCase()).filter(Boolean);
+  for (const name of focusTeamNames) {
+    const norm = name.trim().toLowerCase();
+    if (!norm) continue;
+    const rankIdx = rankedClubs.findIndex((c) => c.name.trim().toLowerCase() === norm);
+    const clubTitles = allTitles.filter((t) => t.teamName.trim().toLowerCase() === norm);
+    const titlesSummary =
+      clubTitles.length > 0
+        ? clubTitles
+            .slice(-6)
+            .map((t) => `${t.champName} ${t.label}`)
+            .join(", ")
+        : "nenhum título registrado";
+    const rankText = rankIdx >= 0 ? `#${rankIdx + 1} do Hall da Fama Global` : "fora do Hall da Fama";
+    lines.push(`- Histórico de ${name}: ${rankText} | Títulos: ${titlesSummary}`);
+  }
+
+  // 5. Lendas / GOATs internacionais presentes nos jogadores em foco
+  if (career.intlPlayers && focusPlayerIgns.length > 0) {
+    const goatHighlights: string[] = [];
+    for (const ign of focusPlayerIgns) {
+      const key = ign.trim().toLowerCase();
+      const entry = Object.values(career.intlPlayers).find(
+        (p) => p.ign.trim().toLowerCase() === key,
+      );
+      if (entry && (entry.worldsTitles > 0 || entry.msiTitles > 0 || entry.finalsMvps > 0)) {
+        const badges: string[] = [];
+        if (entry.worldsTitles > 0) badges.push(`${entry.worldsTitles}x Campeão Mundial`);
+        if (entry.msiTitles > 0) badges.push(`${entry.msiTitles}x Campeão MSI`);
+        if (entry.finalsMvps > 0) badges.push(`${entry.finalsMvps}x Finals MVP`);
+        goatHighlights.push(`${entry.ign} (${badges.join(", ")})`);
+      }
+    }
+    if (goatHighlights.length > 0) {
+      lines.push(`- Lendas / GOATs em destaque: ${goatHighlights.join("; ")}`);
+    }
+  }
+
+  // 6. Lei do Ex (jogadores que já passaram pelo adversário nas transferências do save)
+  if (normFocus.length >= 2 && focusPlayerIgns.length > 0) {
+    const focusSet = new Set(normFocus);
+    const ignSet = new Set(focusPlayerIgns.map((i) => i.trim().toLowerCase()));
+    const exNotes = new Set<string>();
+    for (const c of championships) {
+      if ((c.game ?? "lol") !== game) continue;
+      for (const tr of c.transferHistory ?? []) {
+        const pIgn = tr.playerIgn.trim().toLowerCase();
+        const fromN = (tr.fromTeam ?? "").trim().toLowerCase();
+        const toN = (tr.toTeam ?? "").trim().toLowerCase();
+        if (ignSet.has(pIgn) && focusSet.has(fromN) && focusSet.has(toN)) {
+          exNotes.add(`${tr.playerIgn} (ex-${tr.fromTeam}, hoje na ${tr.toTeam})`);
+        }
+      }
+    }
+    if (exNotes.size > 0) {
+      lines.push(`- LEI DO EX detectada: ${Array.from(exNotes).slice(0, 3).join("; ")}`);
+    }
+  }
+
+  return lines.length > 0 ? `\nMEMÓRIA GLOBAL DO SIMULADOR (HALL DA FAMA & HISTÓRIA DO SAVE):\n${lines.join("\n")}\n` : "";
+}
+
+// ---------------------------------------------------------------------------
 // 1. Cérebro de Negociação Contratual (Jogador pensando como Pro-Player real)
 // ---------------------------------------------------------------------------
 
@@ -179,6 +297,7 @@ export interface ContractNegotiationInput {
   offeredSplits: number;
   offeredSignOnBonusK: number;
   reluctanceReason?: string;
+  universeContext?: string;
 }
 
 export interface ContractNegotiationAIResult {
@@ -216,7 +335,7 @@ PROPOSTA RECEBIDA:
 - Duração: ${input.offeredSplits} split(s)
 - Luvas à vista (bônus de assinatura): $${input.offeredSignOnBonusK}k
 - Multa paga ao clube atual: $${input.buyoutK}k${input.reluctanceReason ? `\n- Resistência inicial do jogador/agente: "${input.reluctanceReason}" (só aceita se a oferta financeira ou duração compensar muito essa objeção!)` : ""}
-
+${input.universeContext ?? ""}
 REGRAS DE REALISMO:
 1. Regiões Major de elite (LCK, LPL no LoL; EU/CIS Tier 1 no CS2) têm muito mais prestígio que regiões intermediárias (LEC, LCS) e muito mais que regiões Minor (CBLOL, LLA, PCS, VCS, Série B).
 2. Se um jogador de elite/Hall da Fama ou jovem no auge (<=24 anos, OVR >= 82) de região Major recebe proposta de região Minor/Série B:
@@ -262,23 +381,24 @@ export async function generatePressConferenceWithAI(params: {
   loserTeam: Team;
   activeSide: "winner" | "loser";
   isGrandFinal: boolean;
+  universeContext?: string;
 }): Promise<{ headline: string; items: AIPressItem[] }> {
-  const { championship, match, winnerTeam, loserTeam, activeSide, isGrandFinal } = params;
+  const { championship, match, winnerTeam, loserTeam, activeSide, isGrandFinal, universeContext } = params;
   const activeTeam = activeSide === "winner" ? winnerTeam : loserTeam;
   const oppTeam = activeSide === "winner" ? loserTeam : winnerTeam;
   const rosterNames = (activeTeam.roster ?? []).slice(0, 5).map((p) => `${p.ign} (${p.role.toUpperCase()})`).join(", ");
   const score = `${match.scoreA ?? 0}x${match.scoreB ?? 0}`;
 
   const prompt = `Você é o diretor de imprensa de um campeonato profissional de ${championship.game === "cs2" ? "CS2" : "League of Legends"}.
-Gere uma coletiva de imprensa realista e envolvente em português do Brasil após a partida.
+Gere uma coletiva de imprensa realista e envolvente em português do Brasil após a partida, usando o Hall da Fama, títulos anteriores, Lei do Ex e rivalidades reais do universo.
 
 CONTEXTO:
 - Campeonato: ${championship.name} (${championship.region || "Internacional"}) ${isGrandFinal ? "— GRANDE FINAL" : ""}
 - Vencedor: ${winnerTeam.name} | Perdedor: ${loserTeam.name} | Placar: ${score}
 - Time sendo entrevistado agora: ${activeTeam.name} (${activeSide === "winner" ? "VENCEU" : "PERDEU"} contra ${oppTeam.name})
 - Jogadores do elenco entrevistado: ${rosterNames || activeTeam.name}
-
-Gere 3 perguntas afiadas de jornalistas de esports (ex: Mais Esports, Sheep Esports, HLTV, ESPN Esports) e as respostas autênticas de jogadores reais do elenco ou do técnico.
+${universeContext ?? ""}
+Gere 3 perguntas afiadas de jornalistas de esports (ex: Mais Esports, Sheep Esports, HLTV, ESPN Esports) e as respostas autênticas de jogadores reais do elenco ou do técnico. PROIBIDO citar números internos como OVR ou força.
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {
@@ -305,8 +425,9 @@ export async function askCustomPressQuestionWithAI(params: {
   loserTeam: Team;
   activeSide: "winner" | "loser";
   userQuestion: string;
+  universeContext?: string;
 }): Promise<AIPressItem> {
-  const { championship, match, winnerTeam, loserTeam, activeSide, userQuestion } = params;
+  const { championship, match, winnerTeam, loserTeam, activeSide, userQuestion, universeContext } = params;
   const activeTeam = activeSide === "winner" ? winnerTeam : loserTeam;
   const oppTeam = activeSide === "winner" ? loserTeam : winnerTeam;
   const rosterNames = (activeTeam.roster ?? []).slice(0, 5).map((p) => `${p.ign} (${p.role.toUpperCase()})`).join(", ");
@@ -314,11 +435,11 @@ export async function askCustomPressQuestionWithAI(params: {
   const prompt = `Você está na coletiva de imprensa pós-jogo de ${championship.name} (${championship.game === "cs2" ? "CS2" : "LoL"}).
 Time entrevistado: ${activeTeam.name} (${activeSide === "winner" ? "venceu" : "perdeu"} para ${oppTeam.name} por ${match.scoreA ?? 0}x${match.scoreB ?? 0}).
 Elenco: ${rosterNames || activeTeam.name}.
-
+${universeContext ?? ""}
 Um jornalista fez esta pergunta ao vivo:
 "${userQuestion}"
 
-Escolha quem responde (um jogador do elenco que faça sentido ou o Head Coach) e dê uma resposta autêntica, com personalidade de esports, em português do Brasil.
+Escolha quem responde (um jogador do elenco que faça sentido ou o Head Coach) e dê uma resposta autêntica, com personalidade de esports e usando o histórico real do universo, em português do Brasil (sem citar OVR/força numérica).
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {
@@ -362,6 +483,7 @@ export async function generateFinalTeaserWithAI(params: {
   starB?: string;
   isGrandFinal: boolean;
   game: GameId;
+  universeContext?: string;
 }): Promise<{ title: string; monologue: string; keyStoryline: string }> {
   const gameName = params.game === "cs2" ? "CS2" : "League of Legends";
   const h2hText =
@@ -398,12 +520,12 @@ DOSSIÊ REAL DO CONFRONTO:
 - Favoritismo no papel: ${favSummary}
 - Retrospecto Direto (H2H): ${h2hText}
 - Duelo de Craques: ${params.starA ?? params.teamAName} vs ${params.starB ?? params.teamBName}
-
+${params.universeContext ?? ""}
 REGRAS OBRIGATÓRIAS:
 1. Respeite 100% a ETAPA REAL ("${params.stageLabel}"). Nunca trate jogo de grupos, Play-In, Fase Suíça ou Quartas como se fosse a Grande Final!
 2. PROIBIDO usar clichês genéricos como "Duas potências frente a frente" ou "A hora da verdade".
 3. PROIBIDO citar números internos de jogo como "força 76", "OVR", "rating" ou "ELO"! Fale 100% como uma transmissão real de esports (use termos naturais como "favorita", "elenco superior", "zebra", "embalada").
-4. Cite fatos reais do dossiê: etapa exata, regiões, H2H, favoritismo natural e nomes reais dos craques (${params.starA ?? ""} e ${params.starB ?? ""}).
+4. USE A MEMÓRIA GLOBAL DO SIMULADOR (Hall da Fama, Ranking de Regiões, campeões mundiais/MSI anteriores, GOATs e Lei do Ex) para dar contexto real e profundo à narração!
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {
@@ -426,6 +548,7 @@ export async function generateFinalsMvpSpeechWithAI(params: {
   arenaName?: string;
   wasSilverScrapes: boolean;
   game: GameId;
+  universeContext?: string;
 }): Promise<{ quote: string; crowdReaction: string }> {
   const contextLine = params.isGrandFinal
     ? `A ${params.championName} acabou de vencer a GRANDE FINAL contra a ${params.opponentName} por ${params.scoreLabel} e É CAMPEÃ! O jogador ${params.mvpIgn} foi eleito FINALS MVP.`
@@ -433,8 +556,8 @@ export async function generateFinalsMvpSpeechWithAI(params: {
 
   const prompt = `Você está no palco de ${params.championshipName} (${params.game === "cs2" ? "CS2" : "LoL"}).
 ${contextLine}${params.wasSilverScrapes ? " A série foi decidida no último mapa (Silver Scrapes!)." : ""}
-
-Escreva a fala em primeira pessoa do jogador ${params.mvpIgn} (2-3 frases autênticas em português do Brasil adequadas à etapa "${params.stageLabel}") e a reação da arena.
+${params.universeContext ?? ""}
+Escreva a fala em primeira pessoa do jogador ${params.mvpIgn} (2-3 frases autênticas em português do Brasil adequadas à etapa "${params.stageLabel}", podendo citar o peso do Hall da Fama, títulos anteriores ou rivalidade real, SEM números de OVR/força) e a reação da arena.
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {

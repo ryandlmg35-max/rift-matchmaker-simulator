@@ -27,6 +27,7 @@ import worldsArena from "@/assets/worlds-arena.jpg.asset.json";
 import msiArena from "@/assets/msi-arena.jpg.asset.json";
 import { Button } from "@/components/ui/button";
 import {
+  buildSimulatorUniverseContext,
   generateFinalTeaserWithAI,
   generateFinalsMvpSpeechWithAI,
   isGeminiEnabled,
@@ -848,6 +849,13 @@ export function LiveFinalModal({
     try {
       const eventType = championship.game === "cs2" ? null : detectEliteEventType(championship.name);
       const arenaInfo = eventType ? getEliteArena(championship.hostCity, eventType) : null;
+      const universeContext = buildSimulatorUniverseContext({
+        career: storeCareer,
+        championships,
+        game: championship.game ?? "lol",
+        focusTeamNames: [teamA.name, teamB.name],
+        focusPlayerIgns: [...historyDossier.rosterA, ...historyDossier.rosterB],
+      });
       const res = await generateFinalTeaserWithAI({
         championshipName: championship.name,
         season: championship.season,
@@ -873,6 +881,7 @@ export function LiveFinalModal({
         starB: starB?.ign,
         isGrandFinal,
         game: championship.game ?? "lol",
+        universeContext,
       });
       setAiTeaser(res);
     } catch {
@@ -899,6 +908,13 @@ export function LiveFinalModal({
       const loseTeam = seriesWinnerSide === "A" ? teamB : teamA;
       const eventType = championship.game === "cs2" ? null : detectEliteEventType(championship.name);
       const arenaInfo = eventType ? getEliteArena(championship.hostCity, eventType) : null;
+      const universeContext = buildSimulatorUniverseContext({
+        career: storeCareer,
+        championships,
+        game: championship.game ?? "lol",
+        focusTeamNames: [winTeam.name, loseTeam.name],
+        focusPlayerIgns: [finalsMvpName],
+      });
       const res = await generateFinalsMvpSpeechWithAI({
         championshipName: championship.name,
         stageLabel,
@@ -910,6 +926,7 @@ export function LiveFinalModal({
         arenaName: arenaInfo?.arena,
         wasSilverScrapes: scoreA + scoreB === match.bestOf,
         game: championship.game ?? "lol",
+        universeContext,
       });
       setAiMvpSpeech(res);
     } catch {
