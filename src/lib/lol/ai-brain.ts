@@ -297,28 +297,52 @@ export async function generateFinalTeaserWithAI(params: {
   hostCity?: string;
   teamAName: string;
   teamBName: string;
+  regionA?: string;
+  regionB?: string;
+  titlesA: number;
+  titlesB: number;
+  ratingA: number;
+  ratingB: number;
+  seedA?: number | null;
+  seedB?: number | null;
+  h2hWinsA: number;
+  h2hWinsB: number;
+  rosterA: string[];
+  rosterB: string[];
   starA?: string;
   starB?: string;
   isGrandFinal: boolean;
   game: GameId;
 }): Promise<{ title: string; monologue: string; keyStoryline: string }> {
   const gameName = params.game === "cs2" ? "CS2" : "League of Legends";
-  const prompt = `Você é o roteirista oficial dos teasers cinematográficos do Worlds / Grande Final de ${gameName}.
-Escreva uma abertura épica e arrepiante em português do Brasil para este confronto:
+  const h2hText =
+    params.h2hWinsA + params.h2hWinsB > 0
+      ? `${params.teamAName} ${params.h2hWinsA} × ${params.h2hWinsB} ${params.teamBName} no histórico direto`
+      : "Primeiro encontro oficial registrado entre as duas equipes (confronto inédito!)";
 
+  const prompt = `Você é o roteirista oficial dos teasers do Worlds / Grande Final de ${gameName}.
+Escreva uma abertura ÚNICA, específica e arrepiante em português do Brasil analisando o HISTÓRICO REAL desses dois clubes.
+
+DOSSIÊ REAL DO CONFRONTO:
 - Torneio: ${params.championshipName} ${params.season ?? ""} (${params.isGrandFinal ? "GRANDE FINAL" : "PLAYOFFS DECISIVOS"})
 - Arena/Sede: ${params.arenaName ?? "Arena Principal"} ${params.hostCity ? `(${params.hostCity})` : ""}
-- Confronto: ${params.teamAName} vs ${params.teamBName}
-- Estrelas frente a frente: ${params.starA ?? params.teamAName} vs ${params.starB ?? params.teamBName}
+- Time A: ${params.teamAName} | Região: ${params.regionA || "N/A"} | Títulos na carreira: ${params.titlesA} | Força: ${params.ratingA} | Seed: ${params.seedA ? `#${params.seedA}` : "N/A"} | Titulares: ${params.rosterA.join(", ") || params.teamAName}
+- Time B: ${params.teamBName} | Região: ${params.regionB || "N/A"} | Títulos na carreira: ${params.titlesB} | Força: ${params.ratingB} | Seed: ${params.seedB ? `#${params.seedB}` : "N/A"} | Titulares: ${params.rosterB.join(", ") || params.teamBName}
+- Retrospecto Direto (H2H): ${h2hText}
+- Duelo de Craques: ${params.starA ?? params.teamAName} vs ${params.starB ?? params.teamBName}
+
+REGRAS OBRIGATÓRIAS:
+1. PROIBIDO usar frases genéricas clichês como "Duas potências frente a frente", "A hora da verdade" ou "Cada detalhe vai decidir".
+2. Cite OBRIGATORIAMENTE fatos reais do dossiê acima: regiões em choque (ex: se for final histórica entre regiões menores como CBLOL vs LCP, exalte isso!), número de títulos (busca pelo 1º título vs hegemonia), retrospecto H2H, diferença de força (favorito vs zebra) e nomes reais dos craques (${params.starA ?? ""} e ${params.starB ?? ""}).
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {
-  "title": "Título cinematográfico curto (ex: O CHOQUE DE DINASTIAS)",
-  "monologue": "Narração épica estilo vídeo de abertura do Worlds (2 a 3 frases curtas e marcantes).",
-  "keyStoryline": "Resumo em 1 frase do grande enredo dessa final."
+  "title": "Título cinematográfico curto e específico para ESTE confronto (máx 7 palavras)",
+  "monologue": "Narração épica em 2 a 3 frases citando a história real, regiões, títulos ou jogadores desses dois times.",
+  "keyStoryline": "Enredo principal em 1 frase citando H2H, títulos ou choque de regiões."
 }`;
 
-  return callGeminiJson<{ title: string; monologue: string; keyStoryline: string }>(prompt, 280);
+  return callGeminiJson<{ title: string; monologue: string; keyStoryline: string }>(prompt, 340);
 }
 
 export async function generateFinalsMvpSpeechWithAI(params: {

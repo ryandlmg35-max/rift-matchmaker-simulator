@@ -719,6 +719,41 @@ export function LiveFinalModal({
   const starA = useMemo(() => pickStarPlayer(teamA, "mechanics"), [teamA]);
   const starB = useMemo(() => pickStarPlayer(teamB, "mechanics"), [teamB]);
 
+  // Dossiê histórico real dos dois clubes (títulos, retrospecto H2H em todo o save, elencos)
+  const historyDossier = useMemo(() => {
+    const normA = teamA.name.trim().toLowerCase();
+    const normB = teamB.name.trim().toLowerCase();
+    const titlesA = career?.[normA]?.titles ?? 0;
+    const titlesB = career?.[normB]?.titles ?? 0;
+    let h2hWinsA = 0;
+    let h2hWinsB = 0;
+
+    for (const c of championships) {
+      if ((c.game ?? "lol") !== (championship.game ?? "lol")) continue;
+      const teamById = new Map<string, string>();
+      for (const t of [...c.teams, ...(c.serieB?.teams ?? [])]) {
+        teamById.set(t.id, t.name.trim().toLowerCase());
+      }
+      for (const ph of c.phases) {
+        for (const m of ph.matches) {
+          if (!m.winnerId || !m.teamAId || !m.teamBId) continue;
+          const nA = teamById.get(m.teamAId);
+          const nB = teamById.get(m.teamBId);
+          if ((nA === normA && nB === normB) || (nA === normB && nB === normA)) {
+            const winName = teamById.get(m.winnerId);
+            if (winName === normA) h2hWinsA++;
+            else if (winName === normB) h2hWinsB++;
+          }
+        }
+      }
+    }
+
+    const rosterA = pickStarters(ensureRoster(teamA) ?? []).map((p) => p.ign);
+    const rosterB = pickStarters(ensureRoster(teamB) ?? []).map((p) => p.ign);
+
+    return { titlesA, titlesB, h2hWinsA, h2hWinsB, rosterA, rosterB };
+  }, [championships, championship.game, career, teamA, teamB]);
+
   const computeTacticalProbA = (call: TacticalCall, side: "A" | "B", curA: number, curB: number) => {
     if (call === "neutral") return simContext.baseProbA;
     let delta = 0.035;
@@ -809,6 +844,18 @@ export function LiveFinalModal({
         hostCity: championship.hostCity,
         teamAName: teamA.name,
         teamBName: teamB.name,
+        regionA: teamA.region,
+        regionB: teamB.region,
+        titlesA: historyDossier.titlesA,
+        titlesB: historyDossier.titlesB,
+        ratingA: simContext.ratingA,
+        ratingB: simContext.ratingB,
+        seedA,
+        seedB,
+        h2hWinsA: historyDossier.h2hWinsA,
+        h2hWinsB: historyDossier.h2hWinsB,
+        rosterA: historyDossier.rosterA,
+        rosterB: historyDossier.rosterB,
         starA: starA?.ign,
         starB: starB?.ign,
         isGrandFinal,
@@ -821,6 +868,15 @@ export function LiveFinalModal({
       setAiTeaserLoading(false);
     }
   };
+
+  // Auto-gera o teaser personalizado com IA assim que a final abre (quando a IA Gemini está ativa)
+  const autoTeaserTriggeredRef = useRef(false);
+  useEffect(() => {
+    if (showPreMatch && isGeminiEnabled() && !autoTeaserTriggeredRef.current) {
+      autoTeaserTriggeredRef.current = true;
+      void handleGenerateTeaser();
+    }
+  }, [showPreMatch]);
 
   const handleGenerateMvpSpeech = async () => {
     if (!isGeminiEnabled() || !seriesWinnerSide || !finalsMvpName) return;
@@ -847,6 +903,15 @@ export function LiveFinalModal({
       setAiMvpLoading(false);
     }
   };
+
+  // Auto-gera o discurso do Finals MVP quando o campeão é definido
+  const autoMvpTriggeredRef = useRef(false);
+  useEffect(() => {
+    if (seriesWinnerSide && finalsMvpName && isGeminiEnabled() && !autoMvpTriggeredRef.current) {
+      autoMvpTriggeredRef.current = true;
+      void handleGenerateMvpSpeech();
+    }
+  }, [seriesWinnerSide, finalsMvpName]);
 
   // Avança os ticks ao vivo do mapa atual
   useEffect(() => {
@@ -1262,15 +1327,46 @@ export function LiveFinalModal({
               </div>
 
               <h3 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wider text-bone">
-                {aiTeaser?.title ?? `${teamA.tag} × ${teamB.tag}: A HORA DA VERDADE`}
+                {aiTeaser?.title ??
+                  (historyDossier.h2hWinsA + historyDossier.h2hWinsB > 0
+                    ? `${teamA.tag} × ${teamB.tag}: REVANCHE HISTÓRICA`
+                    : `${teamA.tag} × ${teamB.tag}: CONFRONTO INÉDITO`)}
               </h3>
 
-              <p className="mx-auto max-w-xl text-xs sm:text-sm italic leading-relaxed text-bone/90">
-                “
-                {aiTeaser?.monologue ??
-                  `Duas potências frente a frente no maior palco de ${championship.name}. Cada luta, cada objetivo e cada detalhe vai decidir quem ergue o troféu diante da arena lotada.`}
-                ”
-              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] font-mono text-muted-foreground">
+                <span className="rounded border border-border/60 bg-black/50 px-2 py-0.5">
+                  H2H Histórico:{" "}
+                  <strong className="text-bone">
+                    {teamA.tag} {historyDossier.h2hWinsA} × {historyDossier.h2hWinsB} {teamB.tag}
+                  </strong>
+                </span>
+                <span className="rounded border border-border/60 bg-black/50 px-2 py-0.5">
+                  Títulos:{" "}
+                  <strong className="text-gold">
+                    {teamA.tag} ({historyDossier.titlesA}) vs {teamB.tag} ({historyDossier.titlesB})
+                  </strong>
+                </span>
+                {teamA.region && teamB.region && (
+                  <span className="rounded border border-border/60 bg-black/50 px-2 py-0.5">
+                    Regiões: <strong className="text-sky-300">{teamA.region} × {teamB.region}</strong>
+                  </span>
+                )}
+              </div>
+
+              {aiTeaserLoading ? (
+                <p className="mx-auto max-w-xl text-xs font-mono text-gold animate-pulse py-2">
+                  ✨ IA Gemini analisando histórico, títulos e retrospecto de {teamA.name} × {teamB.name}...
+                </p>
+              ) : (
+                <p className="mx-auto max-w-xl text-xs sm:text-sm italic leading-relaxed text-bone/90">
+                  “
+                  {aiTeaser?.monologue ??
+                    (historyDossier.h2hWinsA + historyDossier.h2hWinsB > 0
+                      ? `Com retrospecto de ${historyDossier.h2hWinsA}×${historyDossier.h2hWinsB} no histórico, ${teamA.name} (${historyDossier.titlesA} título(s)) e ${teamB.name} (${historyDossier.titlesB} título(s)) voltam a se cruzar no palco de ${championship.name} liderados por ${starA?.ign ?? teamA.tag} e ${starB?.ign ?? teamB.tag}.`
+                      : `Pela primeira vez frente a frente, ${teamA.name} (${teamA.region ?? "REG"}, ${historyDossier.titlesA} título(s)) encara ${teamB.name} (${teamB.region ?? "REG"}, ${historyDossier.titlesB} título(s)) com ${starA?.ign ?? teamA.tag} e ${starB?.ign ?? teamB.tag} disputando a glória em ${championship.name}.`)}
+                  ”
+                </p>
+              )}
 
               {aiTeaser?.keyStoryline && (
                 <p className="text-[11px] font-mono text-gold/90">
