@@ -2067,17 +2067,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
 
       // Auto-correção para Rift Masters se todos os 32 times caíram no Stage 1 sem jogos disputados
+      // + Auto-aplicação de play-ins de promoção/rebaixamento já concluídos
       next = next.map((c) => {
-        if (!isCopaGlobalChampName(c.name) || c.teams.length < 24 || c.phases.length < 3) return c;
-        const p0 = c.phases[0];
-        const hasPlayed = c.phases.some((p) => p.matches.some((m) => !!m.winnerId));
+        let updated = c;
+        if (updated.serieB && updated.promotion) {
+          const outcome = promotionOutcome(updated.promotion.matches);
+          if (outcome && outcome.qualified.length === 2) {
+            const needsSwap =
+              outcome.qualified.some((id) => !updated.teams.some((t) => t.id === id)) ||
+              outcome.eliminated.some((id) => !updated.serieB!.teams.some((t) => t.id === id));
+            if (needsSwap) {
+              const participantIds = new Set(
+                updated.promotion.matches
+                  .flatMap((m) => [m.teamAId, m.teamBId])
+                  .filter((id): id is string => !!id),
+              );
+              const byId = new Map([...updated.teams, ...updated.serieB.teams].map((t) => [t.id, t]));
+              updated = {
+                ...updated,
+                teams: [
+                  ...updated.teams.filter((t) => !participantIds.has(t.id)),
+                  ...outcome.qualified.map((id) => byId.get(id)).filter((t): t is Team => !!t),
+                ],
+                serieB: {
+                  ...updated.serieB,
+                  teams: [
+                    ...updated.serieB.teams.filter((t) => !participantIds.has(t.id)),
+                    ...outcome.eliminated.map((id) => byId.get(id)).filter((t): t is Team => !!t),
+                  ],
+                },
+              };
+            }
+          }
+        }
+        if (!isCopaGlobalChampName(updated.name) || updated.teams.length < 24 || updated.phases.length < 3) return updated;
+        const p0 = updated.phases[0];
+        const hasPlayed = updated.phases.some((p) => p.matches.some((m) => !!m.winnerId));
         const stage1Teams = new Set(
           p0.matches.flatMap((m) => [m.teamAId, m.teamBId]).filter((x): x is string => !!x),
         );
         if (!hasPlayed && stage1Teams.size > 16) {
-          const gameKey = (c.game ?? "lol") as "lol" | "cs2";
+          const gameKey = (updated.game ?? "lol") as "lol" | "cs2";
           const ledger = careerRef.current[gameKey] ?? {};
-          const sortedByRank = [...c.teams].sort((a, b) => {
+          const sortedByRank = [...updated.teams].sort((a, b) => {
             const la = ledger[a.name.trim().toLowerCase()];
             const lb = ledger[b.name.trim().toLowerCase()];
             return (
@@ -2088,12 +2120,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             );
           });
           return {
-            ...c,
+            ...updated,
             teams: sortedByRank,
             phases: buildCopaGlobalClubCupPhases(sortedByRank),
           };
         }
-        return c;
+        return updated;
       });
     } catch {
       /* ignore */
@@ -3769,8 +3801,55 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             momentum = effect.momentum;
             log = effect.log;
           }
+          // Aplica promoção e rebaixamento AUTOMATICAMENTE assim que o play-in termina!
+          let nextTeamsA = c.teams;
+          let nextSerieB = c.serieB;
+          if (c.serieB) {
+            const outcome = promotionOutcome(matches);
+            if (outcome && outcome.qualified.length === 2) {
+              const participantIds = new Set(
+                matches
+                  .flatMap((m) => [m.teamAId, m.teamBId])
+                  .filter((id): id is string => !!id),
+              );
+              const allPool = [...c.teams, ...c.serieB.teams];
+              const byId = new Map(allPool.map((t) => [t.id, t]));
+              const qualifiedTeams = outcome.qualified
+                .map((id) => byId.get(id))
+                .filter((t): t is Team => !!t);
+              const eliminatedTeams = outcome.eliminated
+                .map((id) => byId.get(id))
+                .filter((t): t is Team => !!t);
+
+              const changed =
+                qualifiedTeams.some((t) => !c.teams.some((a) => a.id === t.id)) ||
+                eliminatedTeams.some((t) => !c.serieB!.teams.some((b) => b.id === t.id));
+
+              nextTeamsA = [
+                ...c.teams.filter((t) => !participantIds.has(t.id)),
+                ...qualifiedTeams,
+              ];
+              nextSerieB = {
+                ...c.serieB,
+                teams: [
+                  ...c.serieB.teams.filter((t) => !participantIds.has(t.id)),
+                  ...eliminatedTeams,
+                ],
+              };
+
+              if (changed) {
+                toast.success("⬆️⬇️ Promoção & Rebaixamento aplicados!", {
+                  description: `Série A: ${qualifiedTeams.map((t) => t.name).join(" & ")} · Série B: ${eliminatedTeams.map((t) => t.name).join(" & ")}`,
+                  duration: 6500,
+                });
+              }
+            }
+          }
+
           return {
             ...c,
+            teams: nextTeamsA,
+            serieB: nextSerieB,
             promotion: { ...c.promotion, matches },
             momentum,
             momentumLog: log,

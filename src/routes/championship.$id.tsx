@@ -494,7 +494,12 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     // Campeão da série que está sendo vista (A ou B, independentes) — a busca
     // inclui times arquivados: quem saiu do elenco continua sendo o campeão
     // daquela edição.
-    const lookup = [...poolTeams, ...(championship.formerTeams ?? [])];
+    const lookup = [
+      ...poolTeams,
+      ...championship.teams,
+      ...(championship.serieB?.teams ?? []),
+      ...(championship.formerTeams ?? []),
+    ];
     const finalPhase = poolPhases[poolPhases.length - 1];
     if (finalPhase?.kind !== "bracket") return null;
     const last = [...finalPhase.matches].sort((a, b) => {
@@ -523,7 +528,12 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     })[0];
     if (!last?.winnerId || !last.teamAId || !last.teamBId) return undefined;
     const runnerUpId = last.winnerId === last.teamAId ? last.teamBId : last.teamAId;
-    const lookup = [...poolTeams, ...(championship.formerTeams ?? [])];
+    const lookup = [
+      ...poolTeams,
+      ...championship.teams,
+      ...(championship.serieB?.teams ?? []),
+      ...(championship.formerTeams ?? []),
+    ];
     return lookup.find((t) => t.id === runnerUpId);
   }, [champion, poolPhases, poolTeams, championship.formerTeams]);
 
@@ -556,7 +566,12 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
 
   // Elenco + arquivados: confrontos antigos continuam mostrando quem jogou
   // (o seletor ⇄ continua oferecendo só quem está no elenco).
-  const matchLookupTeams = [...poolTeams, ...(championship.formerTeams ?? [])];
+  const matchLookupTeams = [
+    ...poolTeams,
+    ...championship.teams,
+    ...(championship.serieB?.teams ?? []),
+    ...(championship.formerTeams ?? []),
+  ];
 
   // Detecta se a Grande Final da série atual já está pronta e aguardando campeão
   const readyGrandFinal = useMemo(() => {

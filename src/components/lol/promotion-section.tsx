@@ -1,10 +1,8 @@
 import { useMemo } from "react";
-import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeftRight, Check, TrendingUp, X } from "lucide-react";
+import { ArrowLeftRight, Check, X } from "lucide-react";
 import type { Championship, Match, Team } from "@/lib/lol/types";
 import { useStore } from "@/lib/lol/store";
 import {
-  nextSeasonLabel,
   promotionOutcome,
   seriesBottomTwo,
   seriesFinalists,
@@ -82,8 +80,7 @@ function StageColumn({
  * vaga na Série A do próximo split.
  */
 export function PromotionSection({ championship }: { championship: Championship }) {
-  const { setupPromotion, setPromotionResult, createNextSplit, updateChampionship } = useStore();
-  const navigate = useNavigate();
+  const { setupPromotion, setPromotionResult, updateChampionship } = useStore();
   const { confirm, confirmDialog } = useConfirm();
 
   const serieB = championship.serieB;
@@ -114,22 +111,6 @@ export function PromotionSection({ championship }: { championship: Championship 
     ...(championship.formerTeams ?? []),
   ];
   const canGenerate = bothDone && bottomA.length === 2 && !!finalistsB;
-
-  const createSplit = async () => {
-    const label = nextSeasonLabel(championship.season);
-    const ok = await confirm({
-      title: `Criar o próximo split ("${championship.name} · ${label}")?`,
-      message:
-        "Série A: quem se manteve + os 2 sobreviventes do play-in\n" +
-        "Série B: quem se manteve + os 2 eliminados do play-in\n\n" +
-        "As fases das duas séries são recriadas com os novos times.",
-      confirmLabel: "Criar split",
-      tone: "gold",
-    });
-    if (!ok) return;
-    const newId = createNextSplit(championship.id);
-    if (newId) navigate({ to: "/championship/$id", params: { id: newId } });
-  };
 
   const discardPromotion = async () => {
     const ok = await confirm({
@@ -283,12 +264,12 @@ export function PromotionSection({ championship }: { championship: Championship 
           {promotionDone && outcome ? (
             <div className="border-2 border-gold/50 bg-gold/10 p-4">
               <div className="mb-2 flex items-center gap-2 font-display text-lg uppercase tracking-widest text-gold">
-                <Check className="h-5 w-5" /> Chave concluída — sobraram 2
+                <Check className="h-5 w-5" /> Promoção & Rebaixamento aplicados automaticamente
               </div>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div>
                   <div className="mb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                    Garantidos na Série A do próximo split
+                    Na Série A (promovidos / mantidos)
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {winners.map((t) => (
@@ -298,7 +279,7 @@ export function PromotionSection({ championship }: { championship: Championship 
                 </div>
                 <div>
                   <div className="mb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                    Na Série B do próximo split
+                    Na Série B (rebaixados / mantidos)
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {losers.map((t) => (
@@ -307,13 +288,6 @@ export function PromotionSection({ championship }: { championship: Championship 
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={createSplit}
-                className="mt-4 flex items-center gap-2 border-2 border-gold bg-gold px-5 py-3 font-display text-lg uppercase tracking-widest text-ink transition-transform hover:-translate-y-0.5"
-              >
-                <TrendingUp className="h-5 w-5" /> Criar próximo split (com promoção aplicada)
-              </button>
             </div>
           ) : (
             <p className="text-xs uppercase tracking-widest text-muted-foreground">
