@@ -638,17 +638,17 @@ function Index() {
                             title="Parar a simulação ao vivo das fases de grupos"
                           >
                             <Radio className="h-3.5 w-3.5 animate-pulse text-red-400" />
-                            Simulando Grupos · Rodada #{liveLocalSim.roundTick + 1} (Parar)
+                            Simulando Ligas · Rodada #{liveLocalSim.roundTick + 1} (Parar)
                           </button>
                         ) : (
                           <button
                             type="button"
                             onClick={() => startLiveLocalGroupsSim(game)}
                             className="flex items-center gap-2 border border-emerald-400/60 bg-emerald-500/15 px-3.5 py-1.5 font-display text-xs uppercase tracking-[0.18em] text-emerald-200 shadow-[0_0_20px_-8px_rgba(16,185,129,0.7)] transition-all hover:border-emerald-300 hover:bg-emerald-500/25 hover:text-white"
-                            title="Simula a fase de grupos de todas as ligas locais rodada por rodada ao vivo (sem simular playoffs). Você pode entrar em qualquer liga para assistir enquanto as outras continuam!"
+                            title="Simula Grupos no CBLOL (Playoffs manuais) e Grupos + Playoffs até a Grande Final nas demais ligas locais, rodada por rodada ao vivo!"
                           >
                             <Play className="h-3.5 w-3.5 fill-current" />
-                            Simular Grupos Ao Vivo
+                            Simular Ligas Ao Vivo
                           </button>
                         )}
                         <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase text-emerald-300">

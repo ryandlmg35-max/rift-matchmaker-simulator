@@ -20,10 +20,10 @@ export function LiveLocalSimHud() {
             <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
             <div className="min-w-0">
               <div className="font-display text-sm uppercase tracking-[0.14em] text-emerald-300">
-                🏆 Fase de Grupos concluída!
+                🏆 Finais Prontas!
               </div>
               <div className="truncate font-sans text-xs text-bone/80">
-                Todas as ligas locais terminaram os grupos. Os Playoffs estão prontos!
+                CBLOL concluiu os grupos e as demais ligas chegaram na Grande Final!
               </div>
             </div>
           </div>
@@ -62,7 +62,7 @@ export function LiveLocalSimHud() {
           <Radio className="h-4 w-4 shrink-0 text-emerald-400" />
           <div className="min-w-0">
             <div className="flex items-center gap-2 font-display text-sm uppercase tracking-[0.14em] text-bone">
-              <span>{liveLocalSim.paused ? "Grupos Pausados" : "Simulando Grupos Ao Vivo"}</span>
+              <span>{liveLocalSim.paused ? "Simulação Pausada" : "Simulando Ligas Ao Vivo"}</span>
               <span className="rounded border border-emerald-400/40 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
                 Rodada #{liveLocalSim.roundTick + 1}
               </span>

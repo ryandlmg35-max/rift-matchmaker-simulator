@@ -3919,28 +3919,81 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return { openTotal: open.length, roundMatches };
   }, []);
 
+  const isCblolLeague = useCallback((c: Championship): boolean => {
+    return /\bcblol\b/i.test(c.name ?? "") || /\bcblol\b/i.test(c.region ?? "");
+  }, []);
+
+  const isGrandFinalBracketMatch = useCallback((phase: Phase, m: Match): boolean => {
+    if (m.bracketSide === "grand" || m.bracketSide === "reset") return true;
+    if (m.roundName && /^\s*(grande\s+final|grand\s+final|final)\s*$/i.test(m.roundName)) {
+      return true;
+    }
+    const decisive = [...phase.matches].sort(
+      (a, b) => decisivePriority(b) - decisivePriority(a) || (b.round ?? 0) - (a.round ?? 0),
+    )[0];
+    return decisive?.id === m.id;
+  }, []);
+
+  const getNextOpenBracketRound = useCallback(
+    (phase: Phase): { playableNow: Match[]; nonFinalRemainingTotal: number; needsAdvance: boolean } => {
+      if (phase.kind !== "bracket") {
+        return { playableNow: [], nonFinalRemainingTotal: 0, needsAdvance: false };
+      }
+      const hasAnyTeam = phase.matches.some((m) => Boolean(m.teamAId) || Boolean(m.teamBId));
+      if (!hasAnyTeam) {
+        return { playableNow: [], nonFinalRemainingTotal: 1, needsAdvance: true };
+      }
+      const nonFinalOpen = phase.matches.filter(
+        (m) => !m.winnerId && !m.bye && !isGrandFinalBracketMatch(phase, m),
+      );
+      if (nonFinalOpen.length === 0) {
+        return { playableNow: [], nonFinalRemainingTotal: 0, needsAdvance: false };
+      }
+      const readyNow = nonFinalOpen.filter((m) => Boolean(m.teamAId) && Boolean(m.teamBId));
+      if (readyNow.length === 0) {
+        return { playableNow: [], nonFinalRemainingTotal: 0, needsAdvance: false };
+      }
+      const minRound = Math.min(...readyNow.map((m) => m.round ?? 0));
+      const playableNow = readyNow.filter((m) => (m.round ?? 0) === minRound);
+      return {
+        playableNow,
+        nonFinalRemainingTotal: nonFinalOpen.length,
+        needsAdvance: false,
+      };
+    },
+    [isGrandFinalBracketMatch],
+  );
+
   const findActiveLocalLeagues = useCallback(
     (list: Championship[], game: GameId): string[] => {
       const names: string[] = [];
       for (const c of list) {
         if (!isLocalLeagueForLiveSim(c, game)) continue;
-        const allGroupPhases = [
-          ...c.phases.filter((p) => p.kind === "groups"),
-          ...(c.serieB?.phases.filter((p) => p.kind === "groups") ?? []),
-        ];
-        const hasOpen = allGroupPhases.some((p) => getNextOpenGroupRound(p).openTotal > 0);
-        if (hasOpen) names.push(c.name);
+        const cblol = isCblolLeague(c);
+        const allPhases = [...c.phases, ...(c.serieB?.phases ?? [])];
+        const hasOpenGroup = allPhases
+          .filter((p) => p.kind === "groups")
+          .some((p) => getNextOpenGroupRound(p).openTotal > 0);
+        const hasOpenPlayoff =
+          !cblol &&
+          allPhases
+            .filter((p) => p.kind === "bracket")
+            .some((p) => {
+              const info = getNextOpenBracketRound(p);
+              return info.nonFinalRemainingTotal > 0 || info.needsAdvance;
+            });
+        if (hasOpenGroup || hasOpenPlayoff) names.push(c.name);
       }
       return names;
     },
-    [getNextOpenGroupRound, isLocalLeagueForLiveSim],
+    [getNextOpenBracketRound, getNextOpenGroupRound, isCblolLeague, isLocalLeagueForLiveSim],
   );
 
   const startLiveLocalGroupsSim = useCallback(
     (game: GameId) => {
       const activeNames = findActiveLocalLeagues(championshipsRef.current, game);
       if (activeNames.length === 0) {
-        toast.info("Todas as fases de grupos das ligas locais já foram concluídas!");
+        toast.info("Todas as ligas locais já concluíram os grupos e chegaram nas Finais!");
         setLiveLocalSim((prev) => ({
           ...prev,
           active: false,
@@ -3960,10 +4013,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         completed: false,
       }));
       toast.message("🔴 Simulação Ao Vivo iniciada!", {
-        description: `Simulando fase de grupos rodada por rodada em ${activeNames.length} ${
+        description: `Simulando Grupos no CBLOL e Grupos + Playoffs (até a Final) em ${activeNames.length} ${
           activeNames.length === 1 ? "liga local" : "ligas locais"
-        }. Entre em qualquer liga para acompanhar ao vivo!`,
-        duration: 5000,
+        }. Entre em qualquer liga para assistir!`,
+        duration: 5500,
       });
     },
     [findActiveLocalLeagues],
@@ -4265,6 +4318,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       for (const c of list) {
         if (!isLocalLeagueForLiveSim(c, liveLocalSim.game)) continue;
+        const cblol = isCblolLeague(c);
 
         const divisions: Array<{ teams: Team[]; phases: Phase[] }> = [
           { teams: c.teams, phases: c.phases },
@@ -4277,19 +4331,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
         for (const div of divisions) {
           const groupPhases = div.phases.filter((p) => p.kind === "groups");
-          let divSimulatedOnePhase = false;
+          const bracketPhases = cblol ? [] : div.phases.filter((p) => p.kind === "bracket");
+          let divActedThisTick = false;
 
+          // 1. Fase de Grupos (todas as ligas locais, incluindo CBLOL)
           for (const phase of groupPhases) {
             const { openTotal, roundMatches } = getNextOpenGroupRound(phase);
             if (openTotal === 0) continue;
 
-            if (divSimulatedOnePhase) {
-              // Fase de grupos subsequente fica para rodadas futuras
+            if (divActedThisTick) {
               totalRemainingAfter += openTotal;
               continue;
             }
 
-            divSimulatedOnePhase = true;
+            divActedThisTick = true;
             leagueSimulatedThisTick = true;
 
             const careerTable = careerRef.current[c.game ?? "lol"];
@@ -4310,6 +4365,55 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             const remainingInPhase = Math.max(0, openTotal - batch.length);
             totalRemainingAfter += remainingInPhase;
           }
+
+          // Se é não-CBLOL e ainda tem playoffs pela frente depois dos grupos, mantém rodando
+          if (divActedThisTick && bracketPhases.length > 0) {
+            totalRemainingAfter += 1;
+            continue;
+          }
+
+          // 2. Playoffs até a Grande Final (somente ligas locais que NÃO sejam CBLOL)
+          if (!cblol && !divActedThisTick) {
+            for (const phase of bracketPhases) {
+              const info = getNextOpenBracketRound(phase);
+              if (info.needsAdvance) {
+                const idx = div.phases.findIndex((p) => p.id === phase.id);
+                const prevPhase = idx > 0 ? div.phases[idx - 1] : null;
+                if (!prevPhase || isPhaseComplete(prevPhase)) {
+                  advanceToPhase(c.id, phase.id);
+                  divActedThisTick = true;
+                  leagueSimulatedThisTick = true;
+                  totalRemainingAfter += 1;
+                  break;
+                }
+                continue;
+              }
+
+              if (info.playableNow.length === 0) continue;
+
+              divActedThisTick = true;
+              leagueSimulatedThisTick = true;
+
+              const careerTable = careerRef.current[c.game ?? "lol"];
+              const batch: Array<{ matchId: string; winnerId: string; score: { a: number; b: number } }> = [];
+              for (const m of info.playableNow) {
+                if (!m.teamAId || !m.teamBId) continue;
+                const score = simulateForMatch(c, m, careerTable);
+                batch.push({
+                  matchId: m.id,
+                  winnerId: score.a > score.b ? m.teamAId : m.teamBId,
+                  score,
+                });
+              }
+
+              if (batch.length > 0) {
+                batchSetMatchResults(c.id, phase.id, batch);
+              }
+              const remainingNonFinal = Math.max(0, info.nonFinalRemainingTotal - batch.length);
+              totalRemainingAfter += remainingNonFinal;
+              break;
+            }
+          }
         }
 
         if (leagueSimulatedThisTick) {
@@ -4326,9 +4430,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           activeLeagueNames: [],
           completed: true,
         }));
-        toast.success("🏆 Fase de Grupos concluída em todas as ligas locais!", {
-          description: "Todos os grupos terminaram. Os Playoffs estão prontos para começar!",
-          duration: 8000,
+        toast.success("🏆 Finais prontas em todas as ligas locais!", {
+          description:
+            "CBLOL terminou a Fase de Grupos (Playoffs livres pra você) e as demais ligas chegaram na Grande Final!",
+          duration: 8500,
         });
       } else {
         setLiveLocalSim((prev) => ({
@@ -4346,8 +4451,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     liveLocalSim.paused,
     liveLocalSim.speed,
     liveLocalSim.game,
+    advanceToPhase,
     batchSetMatchResults,
+    getNextOpenBracketRound,
     getNextOpenGroupRound,
+    isCblolLeague,
     isLocalLeagueForLiveSim,
   ]);
 
