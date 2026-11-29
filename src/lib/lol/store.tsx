@@ -1203,6 +1203,15 @@ interface StoreCtx {
     statement?: string;
     counterTarget?: { playerIgn: string; role: Player["role"]; offerK: number };
   }) => number;
+  executePlayerTrade: (params: {
+    game: GameId;
+    myTeamName: string;
+    rivalTeamName: string;
+    myPlayerIgn: string;
+    rivalPlayerIgn: string;
+    /** Positivo = eu pago ao rival; negativo = rival me paga na volta */
+    cashPaidByMeK: number;
+  }) => boolean;
   respondClubOffer: (offerId: string, accept: boolean) => void;
   dismissClubAlert: (alertId: string) => void;
   assignSlotTeam: (
@@ -4126,6 +4135,125 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const executePlayerTrade = useCallback<StoreCtx["executePlayerTrade"]>(
+    ({ game, myTeamName, rivalTeamName, myPlayerIgn, rivalPlayerIgn, cashPaidByMeK }) => {
+      const myKey = normKey(myTeamName);
+      const rivalKey = normKey(rivalTeamName);
+      const myIgnKey = myPlayerIgn.trim().toLowerCase();
+      const rivalIgnKey = rivalPlayerIgn.trim().toLowerCase();
+      if (!myKey || !rivalKey || myKey === rivalKey || !myIgnKey || !rivalIgnKey) return false;
+
+      // Localiza os objetos completos dos dois jogadores no estado atual
+      let myPlayerObj: Player | null = null;
+      let rivalPlayerObj: Player | null = null;
+      for (const c of championshipsRef.current) {
+        if ((c.game ?? "lol") !== game) continue;
+        for (const t of [...c.teams, ...(c.serieB?.teams ?? [])]) {
+          const tk = normKey(t.name);
+          if (tk === myKey && !myPlayerObj) {
+            myPlayerObj =
+              (t.roster ?? []).find((p) => p.ign.trim().toLowerCase() === myIgnKey) ?? null;
+          }
+          if (tk === rivalKey && !rivalPlayerObj) {
+            rivalPlayerObj =
+              (t.roster ?? []).find((p) => p.ign.trim().toLowerCase() === rivalIgnKey) ?? null;
+          }
+        }
+      }
+      if (!myPlayerObj || !rivalPlayerObj) return false;
+
+      const sentToRival: Player = { ...myPlayerObj, id: myPlayerObj.id || uid() };
+      const sentToMe: Player = { ...rivalPlayerObj, id: rivalPlayerObj.id || uid() };
+      const now = new Date().toISOString();
+
+      setChampionships((prev) =>
+        prev.map((c) => {
+          if ((c.game ?? "lol") !== game) return c;
+          const allTeams = [...c.teams, ...(c.serieB?.teams ?? [])];
+          const usedIgns = new Set<string>();
+          for (const tm of allTeams) {
+            for (const p of tm.roster ?? []) usedIgns.add(normKey(p.ign));
+          }
+
+          const patchList = (list: Team[]): Team[] =>
+            list.map((t) => {
+              const tk = normKey(t.name);
+              if (tk === myKey) {
+                const withoutMine = (t.roster ?? []).filter(
+                  (p) => p.ign.trim().toLowerCase() !== myIgnKey && p.ign.trim().toLowerCase() !== rivalIgnKey,
+                );
+                const hasStarterInRole = withoutMine.some((p) => !p.sub && p.role === sentToMe.role);
+                const incoming: Player = { ...sentToMe, sub: hasStarterInRole };
+                const nextRoster = [...withoutMine, incoming];
+                const patched: Team = {
+                  ...t,
+                  roster: nextRoster,
+                  manualRoster: true,
+                  players: nextRoster.filter((p) => !p.sub).map((p) => p.ign),
+                  synergy: Math.max(0, (t.synergy ?? 15) - 3),
+                };
+                return fillMissingStarterRoles(patched, c.region, usedIgns, `trade-my:${c.id}`);
+              }
+              if (tk === rivalKey) {
+                const withoutRival = (t.roster ?? []).filter(
+                  (p) => p.ign.trim().toLowerCase() !== rivalIgnKey && p.ign.trim().toLowerCase() !== myIgnKey,
+                );
+                const hasStarterInRole = withoutRival.some((p) => !p.sub && p.role === sentToRival.role);
+                const incoming: Player = { ...sentToRival, sub: hasStarterInRole };
+                const nextRoster = [...withoutRival, incoming];
+                const patched: Team = {
+                  ...t,
+                  roster: nextRoster,
+                  players: nextRoster.filter((p) => !p.sub).map((p) => p.ign),
+                  synergy: Math.max(0, (t.synergy ?? 15) - 3),
+                };
+                return fillMissingStarterRoles(patched, c.region, usedIgns, `trade-rival:${c.id}`);
+              }
+              return t;
+            });
+
+          const touchesChamp = allTeams.some((t) => normKey(t.name) === myKey || normKey(t.name) === rivalKey);
+          if (!touchesChamp) return c;
+
+          const cashNote =
+            cashPaidByMeK > 0
+              ? ` + $${cashPaidByMeK}k`
+              : cashPaidByMeK < 0
+                ? ` (recebendo $${Math.abs(cashPaidByMeK)}k)`
+                : "";
+          const newsItem = {
+            id: uid(),
+            headline: `🔄 TROCA OFICIAL: ${myTeamName} envia ${sentToRival.ign}${cashNote} para ${rivalTeamName} por ${sentToMe.ign}!`,
+            fromTeam: rivalTeamName,
+            toTeam: myTeamName,
+            playerIgn: sentToMe.ign,
+            role: sentToMe.role,
+            kind: "trade" as const,
+            value: Math.abs(cashPaidByMeK),
+            date: now,
+          };
+
+          return deduplicateChampionshipRosters({
+            ...c,
+            teams: patchList(c.teams),
+            serieB: c.serieB ? { ...c.serieB, teams: patchList(c.serieB.teams) } : c.serieB,
+            transferHistory: [newsItem, ...(c.transferHistory ?? [])].slice(0, 60),
+          });
+        }),
+      );
+
+      if (cashPaidByMeK !== 0) {
+        adjustControlledCash(
+          -cashPaidByMeK,
+          `Troca: ${sentToRival.ign} ⇄ ${sentToMe.ign} (${rivalTeamName})`,
+        );
+      }
+
+      return true;
+    },
+    [adjustControlledCash],
+  );
+
   useEffect(() => {
     if (!liveLocalSim.active || liveLocalSim.paused) return;
     const intervalMs = liveLocalSim.speed === 2 ? 900 : 1800;
@@ -4253,6 +4381,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       adjustControlledCash,
       applyClubDilemmaEffect,
       recordClubRaid,
+      executePlayerTrade,
       respondClubOffer,
       dismissClubAlert,
       assignSlotTeam,
@@ -4328,6 +4457,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       adjustControlledCash,
       applyClubDilemmaEffect,
       recordClubRaid,
+      executePlayerTrade,
       respondClubOffer,
       dismissClubAlert,
       assignSlotTeam,

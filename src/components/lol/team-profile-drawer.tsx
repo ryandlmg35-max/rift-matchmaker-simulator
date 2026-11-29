@@ -43,10 +43,13 @@ import { getPlayerCareerAwards } from "@/lib/lol/mvp";
 import {
   buildSimulatorUniverseContext,
   evaluateContractWithAI,
+  evaluateTradeWithAI,
   generateRivalRaidReactionWithAI,
   isGeminiEnabled,
   type ContractNegotiationAIResult,
+  type TradeEvaluationAIResult,
 } from "@/lib/lol/ai-brain";
+import { toast } from "sonner";
 
 export function TeamProfileDrawer({
   team,
@@ -71,6 +74,7 @@ export function TeamProfileDrawer({
     releaseControlledClub,
     adjustControlledCash,
     recordClubRaid,
+    executePlayerTrade,
     respondClubOffer,
     dismissClubAlert,
   } = useStore();
@@ -94,6 +98,14 @@ export function TeamProfileDrawer({
     quote: string;
     counterAttackIgn?: string;
   } | null>(null);
+
+  // --- Modal de Troca de Jogadores (Trade) ---
+  const [tradeTargetItem, setTradeTargetItem] = useState<MarketItem | null>(null);
+  const [tradeOfferedIgn, setTradeOfferedIgn] = useState<string>("");
+  const [tradeCashK, setTradeCashK] = useState<number>(0);
+  const [tradeThinking, setTradeThinking] = useState(false);
+  const [tradeResult, setTradeResult] = useState<TradeEvaluationAIResult | null>(null);
+  const [tradeError, setTradeError] = useState<string | null>(null);
   const [customIgn, setCustomIgn] = useState("");
   const [customRole, setCustomRole] = useState<PlayerRole>("mid");
   const [customOvr, setCustomOvr] = useState<number>(65);
@@ -378,6 +390,116 @@ export function TeamProfileDrawer({
     }
 
     setNegotiatingItem(null);
+  };
+
+  const openTradeModal = (item: MarketItem) => {
+    setTradeTargetItem(item);
+    // Seleciona por padrão um jogador da mesma rota (se existir), senão o primeiro do elenco
+    const sameRole = roster.find((p) => p.role === item.player.role);
+    const defaultPick = sameRole ?? roster[0];
+    setTradeOfferedIgn(defaultPick?.ign ?? "");
+    const ovrDiff = (defaultPick ? Math.round(playerOverall(defaultPick)) : 70) - Math.round(item.ovr);
+    setTradeCashK(ovrDiff < 0 ? Math.min(1500, Math.abs(ovrDiff) * 40) : 0);
+    setTradeResult(null);
+    setTradeError(null);
+    setTradeThinking(false);
+  };
+
+  const handleSubmitTradeToAI = async () => {
+    if (!tradeTargetItem) return;
+    const offered = roster.find((p) => p.ign === tradeOfferedIgn);
+    if (!offered) return;
+    const offeredOvr = Math.round(playerOverall(offered));
+    const targetOvr = Math.round(tradeTargetItem.ovr);
+    const hostLevel = tradeTargetItem.hostilityLevel ?? 0;
+
+    setTradeThinking(true);
+    setTradeError(null);
+    try {
+      if (isGeminiEnabled()) {
+        const universeContext = buildSimulatorUniverseContext({
+          championships: storeChampionships,
+          career: storeCareer,
+          game: activeGame,
+          focusTeamNames: [liveTeam.name, tradeTargetItem.teamName],
+          focusPlayerIgns: [offered.ign, tradeTargetItem.player.ign],
+        });
+        const res = await evaluateTradeWithAI({
+          game: activeGame,
+          myTeamName: liveTeam.name,
+          rivalTeamName: tradeTargetItem.teamName,
+          offeredPlayer: {
+            ign: offered.ign,
+            role: offered.role,
+            ovr: offeredOvr,
+            age: offered.age ?? 21,
+            country: offered.country,
+          },
+          targetPlayer: {
+            ign: tradeTargetItem.player.ign,
+            role: tradeTargetItem.player.role,
+            ovr: targetOvr,
+            age: tradeTargetItem.player.age ?? 21,
+            country: tradeTargetItem.player.country,
+          },
+          cashPaidByMeK: tradeCashK,
+          hostilityLevel: hostLevel,
+          universeContext,
+        });
+        setTradeResult(res);
+      } else {
+        // Avaliação local justa caso IA Gemini esteja desligada
+        const penalty = hostLevel * 180;
+        const neededCash = Math.max(0, (targetOvr - offeredOvr) * 45 + penalty);
+        if (tradeCashK >= neededCash) {
+          setTradeResult({
+            decision: "accept",
+            gmQuote: `Fechado! Acreditamos que ${offered.ign} encaixa muito bem no nosso projeto na ${tradeTargetItem.teamName}.`,
+            reasoning: "Troca equilibrada para ambos os clubes.",
+          });
+        } else if (targetOvr - offeredOvr <= 12) {
+          setTradeResult({
+            decision: "counter",
+            gmQuote: `Para liberar ${tradeTargetItem.player.ign} nessa troca por ${offered.ign}, precisamos de uma compensação financeira maior.`,
+            reasoning: "Diferença de valor de mercado entre os atletas.",
+            counterCashK: Math.round(neededCash),
+          });
+        } else {
+          setTradeResult({
+            decision: "reject",
+            gmQuote: `Sem chance. Não vamos abrir mão de ${tradeTargetItem.player.ign} por essa proposta.`,
+            reasoning: "Proposta muito abaixo do valor do jogador alvo.",
+          });
+        }
+      }
+    } catch (err) {
+      setTradeError(err instanceof Error ? err.message : "Erro ao consultar GM rival.");
+    } finally {
+      setTradeThinking(false);
+    }
+  };
+
+  const confirmTrade = (cashPaidByMeK: number) => {
+    if (!tradeTargetItem || !tradeOfferedIgn) return;
+    if (cashPaidByMeK > availableBudget) {
+      setTradeError(`Caixa insuficiente ($${cashPaidByMeK}k > $${availableBudget}k disponíveis).`);
+      return;
+    }
+    const ok = executePlayerTrade({
+      game: activeGame,
+      myTeamName: liveTeam.name,
+      rivalTeamName: tradeTargetItem.teamName,
+      myPlayerIgn: tradeOfferedIgn,
+      rivalPlayerIgn: tradeTargetItem.player.ign,
+      cashPaidByMeK,
+    });
+    if (ok) {
+      toast.success(
+        `🔄 Troca concluída! ${tradeTargetItem.player.ign} chegou à ${liveTeam.name} e ${tradeOfferedIgn} foi para ${tradeTargetItem.teamName}.`,
+      );
+      setTradeTargetItem(null);
+      setTradeResult(null);
+    }
   };
 
   const handleHireCustom = () => {
@@ -806,6 +928,16 @@ export function TeamProfileDrawer({
         >
           {item.status === "uninterested" ? "Tentar Negociar" : "Negociar"}
         </button>
+        {!item.isFree && roster.length > 0 && (
+          <button
+            type="button"
+            onClick={() => openTradeModal(item)}
+            title={`Oferecer um jogador seu para ${item.teamName} em troca de ${item.player.ign}`}
+            className="rounded border border-sky-400/50 bg-sky-500/15 px-2 py-1 text-[10px] font-bold uppercase text-sky-300 transition-all hover:bg-sky-500/30"
+          >
+            🔄 Trocar
+          </button>
+        )}
       </div>
     </div>
   );
@@ -2294,6 +2426,230 @@ export function TeamProfileDrawer({
                   className="rounded-lg border border-gold bg-gold/20 px-4 py-1.5 text-xs font-bold text-gold hover:bg-gold/30 disabled:opacity-40 disabled:cursor-not-allowed shadow-[0_0_15px_rgba(234,179,8,0.2)]"
                 >
                   ✍️ Assinar Contrato Oficial
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Troca de Jogadores (Trade) */}
+      {tradeTargetItem && (
+        <div
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in"
+          onClick={() => setTradeTargetItem(null)}
+        >
+          <div
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-sky-400/50 bg-[#0d0e12] p-5 shadow-2xl space-y-4 text-foreground"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-3">
+              <div>
+                <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-sky-300">
+                  🔄 Proposta Oficial de Troca (Trade)
+                </div>
+                <h3 className="font-display text-lg font-bold uppercase tracking-wider text-bone">
+                  {liveTeam.name} ⇄ {tradeTargetItem.teamName}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTradeTargetItem(null)}
+                className="rounded-lg p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {(tradeTargetItem.hostilityLevel ?? 0) >= 1 && (
+              <div className="rounded-lg border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-[11px] font-mono text-rose-200">
+                ⚠️ A diretoria da <strong>{tradeTargetItem.teamName}</strong> está irritada com você — eles vão exigir mais valor nessa troca!
+              </div>
+            )}
+
+            {/* Comparativo Visual da Troca */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {/* Você envia */}
+              <div className="rounded-xl border border-border/60 bg-black/40 p-3 space-y-2">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                  📤 Você envia ({liveTeam.tag})
+                </div>
+                <select
+                  value={tradeOfferedIgn}
+                  onChange={(e) => {
+                    setTradeOfferedIgn(e.target.value);
+                    setTradeResult(null);
+                  }}
+                  className="w-full rounded-lg border border-border/70 bg-card px-2.5 py-1.5 text-xs font-mono text-bone focus:border-sky-400 focus:outline-none"
+                >
+                  {roster.map((p) => (
+                    <option key={p.id || p.ign} value={p.ign}>
+                      {p.ign} ({roleLabel(p.role)} · {Math.round(playerOverall(p))})
+                      {p.sub ? " [RES]" : ""}
+                    </option>
+                  ))}
+                </select>
+                {(() => {
+                  const sel = roster.find((p) => p.ign === tradeOfferedIgn);
+                  if (!sel) return null;
+                  return (
+                    <div className="flex items-center gap-2.5 pt-1">
+                      <PlayerAvatar ign={sel.ign} role={sel.role} size="sm" />
+                      <div className="min-w-0 text-xs">
+                        <div className="truncate font-bold text-bone">{sel.ign}</div>
+                        <div className="font-mono text-[10px] text-muted-foreground">
+                          {roleLabel(sel.role)} · {sel.age ?? 21}a ·{" "}
+                          <strong className="text-gold">{Math.round(playerOverall(sel))}</strong>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Você recebe */}
+              <div className="rounded-xl border border-sky-400/40 bg-sky-950/20 p-3 space-y-2">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                  📥 Você recebe ({tradeTargetItem.teamName})
+                </div>
+                <div className="flex items-center gap-2.5 pt-1">
+                  <PlayerAvatar
+                    ign={tradeTargetItem.player.ign}
+                    role={tradeTargetItem.player.role}
+                    size="md"
+                    highlight
+                  />
+                  <div className="min-w-0 text-xs">
+                    <div className="truncate font-display text-base font-bold uppercase text-bone">
+                      {tradeTargetItem.player.ign}
+                    </div>
+                    <div className="font-mono text-[10px] text-muted-foreground">
+                      {roleLabel(tradeTargetItem.player.role)} · {tradeTargetItem.player.age ?? 21}a ·{" "}
+                      <strong className="text-gold">{Math.round(tradeTargetItem.ovr)}</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Compensação financeira */}
+            <div className="rounded-xl border border-border/50 bg-black/35 p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs font-mono">
+                <span className="text-muted-foreground">Compensação financeira:</span>
+                <span
+                  className={`font-bold ${
+                    tradeCashK > 0
+                      ? "text-amber-300"
+                      : tradeCashK < 0
+                        ? "text-emerald-300"
+                        : "text-bone"
+                  }`}
+                >
+                  {tradeCashK > 0
+                    ? `Você paga +$${tradeCashK}k`
+                    : tradeCashK < 0
+                      ? `Você recebe +$${Math.abs(tradeCashK)}k`
+                      : "Troca pura ($0)"}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={-500}
+                max={2000}
+                step={25}
+                value={tradeCashK}
+                onChange={(e) => {
+                  setTradeCashK(Number(e.target.value));
+                  setTradeResult(null);
+                }}
+                className="w-full accent-sky-400"
+              />
+              <div className="flex justify-between font-mono text-[10px] text-muted-foreground">
+                <span>Pedir $500k</span>
+                <span>$0 (Pura)</span>
+                <span>Pagar +$2.000k</span>
+              </div>
+            </div>
+
+            {tradeError && (
+              <div className="rounded-lg border border-blood/50 bg-blood/10 p-2.5 text-xs font-mono text-red-300">
+                ⚠️ {tradeError}
+              </div>
+            )}
+
+            {/* Resposta do GM Rival */}
+            {tradeResult && (
+              <div
+                className={`rounded-xl border p-3.5 space-y-2 ${
+                  tradeResult.decision === "accept"
+                    ? "border-emerald-500/50 bg-emerald-950/30"
+                    : tradeResult.decision === "counter"
+                      ? "border-amber-500/50 bg-amber-950/30"
+                      : "border-blood/50 bg-blood/10"
+                }`}
+              >
+                <div className="flex items-center justify-between font-mono text-xs font-bold uppercase">
+                  <span
+                    className={
+                      tradeResult.decision === "accept"
+                        ? "text-emerald-300"
+                        : tradeResult.decision === "counter"
+                          ? "text-amber-300"
+                          : "text-red-300"
+                    }
+                  >
+                    {tradeResult.decision === "accept"
+                      ? `✅ GM da ${tradeTargetItem.teamName} ACEITOU!`
+                      : tradeResult.decision === "counter"
+                        ? `🤝 GM da ${tradeTargetItem.teamName} fez CONTRAPROPOSTA`
+                        : `❌ GM da ${tradeTargetItem.teamName} RECUSOU`}
+                  </span>
+                </div>
+                <p className="text-xs italic text-bone/95">“{tradeResult.gmQuote}”</p>
+                <p className="text-[11px] font-mono text-muted-foreground">{tradeResult.reasoning}</p>
+
+                {tradeResult.decision === "counter" && typeof tradeResult.counterCashK === "number" && (
+                  <button
+                    type="button"
+                    disabled={tradeResult.counterCashK > availableBudget}
+                    onClick={() => confirmTrade(tradeResult.counterCashK!)}
+                    className="w-full rounded-lg border border-emerald-400 bg-emerald-500/20 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-40"
+                  >
+                    🤝 Aceitar Contraproposta (Pagar +${tradeResult.counterCashK}k e Trocar Agora)
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 border-t border-border/50 pt-3">
+              <button
+                type="button"
+                onClick={() => setTradeTargetItem(null)}
+                className="rounded-lg border border-border/60 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+              >
+                Cancelar
+              </button>
+              {tradeResult?.decision === "accept" ? (
+                <button
+                  type="button"
+                  disabled={tradeCashK > availableBudget}
+                  onClick={() => confirmTrade(tradeCashK)}
+                  className="rounded-lg border border-emerald-400 bg-emerald-500/20 px-4 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/35 disabled:opacity-40"
+                >
+                  ✅ Concluir Troca Oficial
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={tradeThinking || !tradeOfferedIgn || tradeCashK > availableBudget}
+                  onClick={handleSubmitTradeToAI}
+                  className="rounded-lg border border-sky-400 bg-sky-500/20 px-4 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/35 disabled:opacity-40"
+                >
+                  {tradeThinking
+                    ? "🧠 GM analisando troca..."
+                    : tradeResult
+                      ? "🔄 Enviar Nova Proposta"
+                      : "🤖 Enviar Proposta de Troca"}
                 </button>
               )}
             </div>

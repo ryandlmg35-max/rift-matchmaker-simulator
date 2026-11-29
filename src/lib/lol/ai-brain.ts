@@ -939,3 +939,73 @@ Retorne EXCLUSIVAMENTE JSON válido:
 
   return callGeminiJson<{ headline: string; ceoQuote: string }>(prompt, 180);
 }
+
+// ---------------------------------------------------------------------------
+// 10. Avaliação de Troca de Jogadores (GM Rival analisando Trade)
+// ---------------------------------------------------------------------------
+
+export interface TradeEvaluationAIResult {
+  decision: "accept" | "counter" | "reject";
+  gmQuote: string;
+  reasoning: string;
+  /** Valor em K dólares que o GM rival exige que o comprador pague na troca (se decision === "counter") */
+  counterCashK?: number;
+}
+
+export async function evaluateTradeWithAI(params: {
+  game: GameId;
+  myTeamName: string;
+  rivalTeamName: string;
+  offeredPlayer: { ign: string; role: string; ovr: number; age: number; country?: string };
+  targetPlayer: { ign: string; role: string; ovr: number; age: number; country?: string };
+  /** Positivo = comprador paga ao rival; negativo = comprador pede dinheiro na volta */
+  cashPaidByMeK: number;
+  hostilityLevel: number;
+  universeContext?: string;
+}): Promise<TradeEvaluationAIResult> {
+  const gameName = params.game === "cs2" ? "CS2" : "League of Legends";
+  const ovrDiff = params.offeredPlayer.ovr - params.targetPlayer.ovr;
+  const cashDesc =
+    params.cashPaidByMeK > 0
+      ? `${params.myTeamName} ainda paga +$${params.cashPaidByMeK}k em dinheiro vivo para vocês`
+      : params.cashPaidByMeK < 0
+        ? `${params.myTeamName} ainda exige que vocês paguem $${Math.abs(params.cashPaidByMeK)}k na volta`
+        : "Troca direta sem dinheiro envolvido";
+  const hostilityDesc =
+    params.hostilityLevel >= 3
+      ? "EMBARGO / INIMIGO MORTAL (vocês odeiam esse clube — só aceitem se a oferta for ABSURDAMENTE vantajosa pra vocês!)"
+      : params.hostilityLevel === 2
+        ? "EM GUERRA (vocês estão furiosos com eles — exijam muito mais valor ou recusem!)"
+        : params.hostilityLevel === 1
+          ? "IRRITADOS (vocês não confiam muito neles — sejam duros na negociação)"
+          : "Relação profissional normal";
+
+  const prompt = `Você é o Diretor Esportivo (GM) do clube ${params.rivalTeamName} (${gameName}) avaliando uma PROPOSTA DE TROCA enviada pela ${params.myTeamName}.
+
+PROPOSTA NA MESA:
+- Vocês RECEBEM: ${params.offeredPlayer.ign} (${params.offeredPlayer.role.toUpperCase()}, ${params.offeredPlayer.age} anos, nível interno ${params.offeredPlayer.ovr})
+- Vocês ENTREGAM: ${params.targetPlayer.ign} (${params.targetPlayer.role.toUpperCase()}, ${params.targetPlayer.age} anos, nível interno ${params.targetPlayer.ovr})
+- Diferença de nível (recebido - entregue): ${ovrDiff >= 0 ? "+" : ""}${ovrDiff}
+- Compensação financeira: ${cashDesc}
+- Relação com ${params.myTeamName}: ${hostilityDesc}
+${params.universeContext ?? ""}
+REGRAS DE REALISMO DO GM:
+1. Se o jogador oferecido for muito inferior (ex: -8 ou mais) sem dinheiro pesado compensando, RECUSA ("reject") ou faz CONTRAPROPOSTA ("counter") pedindo uma compensação justa em dinheiro (counterCashK).
+2. Se o jogador oferecido for de nível parecido ou melhor (ou jovem com boa compensação em dinheiro), ACEITA ("accept")!
+3. Se vocês estiverem IRRITADOS/EM GUERRA com ${params.myTeamName}, endureça a exigência financeira e deixe a bronca clara na fala!
+4. Fala curta e natural de diretor esportivo em português do Brasil (1–2 frases, máx 28 palavras). PROIBIDO citar "OVR", "nível interno" ou números de força!
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "decision": "accept" | "counter" | "reject",
+  "gmQuote": "Resposta direta do GM da ${params.rivalTeamName} (1-2 frases curtas, sem OVR)",
+  "reasoning": "Motivo resumido em 1 linha curta",
+  "counterCashK": 250
+}`;
+
+  const res = await callGeminiJson<TradeEvaluationAIResult>(prompt, 320);
+  if (!res || !["accept", "counter", "reject"].includes(res.decision)) {
+    throw new Error("Formato inesperado na avaliação de troca.");
+  }
+  return res;
+}
