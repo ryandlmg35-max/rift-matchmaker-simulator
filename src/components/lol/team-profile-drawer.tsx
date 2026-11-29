@@ -679,11 +679,15 @@ export function TeamProfileDrawer({
       const riotImportCap = storeCareer.riotGlobal?.importCap ?? null;
       const violatesRiotImportCap =
         riotImportCap !== null && isImp && projectedImports > riotImportCap;
+      const myBanReason =
+        storeCareer.riotGlobal?.bannedClubs?.[liveTeam.name.trim().toLowerCase()];
 
       let uninterestedReason: string | undefined;
       let departureNote: string | undefined;
 
-      if (violatesRiotImportCap) {
+      if (myBanReason) {
+        uninterestedReason = `⛔ Embargo de Transferências pela Riot Global (${myBanReason})`;
+      } else if (violatesRiotImportCap) {
         uninterestedReason = `⚖️ Bloqueado pela Riot Global (limite atual: máx ${riotImportCap} imports)`;
       } else {
         const evalRes = evaluatePlayerTransferInterest({

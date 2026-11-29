@@ -412,11 +412,21 @@ export interface RiotDecree {
   id: string;
   title: string;
   statement: string;
-  actionType: "set_import_cap" | "fine_club" | "meta_patch" | "luxury_tax" | "status_quo";
+  actionType:
+    | "set_import_cap"
+    | "fine_club"
+    | "points_deduction"
+    | "transfer_ban"
+    | "suspend_star"
+    | "meta_patch"
+    | "luxury_tax"
+    | "status_quo";
   summaryEffect: string;
   targetClubName?: string;
+  targetPlayerIgn?: string;
   importCap?: number | null;
   fineK?: number;
+  pointsDeducted?: number;
   metaMode?: "normal" | "fearless" | "chaotic";
   taxMultiplier?: number;
   createdAt: string;
@@ -429,6 +439,8 @@ export interface RiotGlobalState {
   metaMode: "normal" | "fearless" | "chaotic";
   /** Multiplicador de taxa/multas de mercado (1 = normal, >1 = taxa de luxo) */
   taxMultiplier: number;
+  /** Clubes atualmente sob embargo de transferências (chave normalizada -> motivo) */
+  bannedClubs?: Record<string, string>;
   /** Histórico de comunicados e decretos oficiais da Riot Global */
   decrees: RiotDecree[];
 }

@@ -3799,13 +3799,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const { next, externalUpdates } = advanceChampionshipWithGlobalMarket(archived, careerRef.current, prev);
       if (!next) return prev;
       ok = true;
-      setCareer((prevCareer) =>
-        applyControlledSplitSponsor(
+      setCareer((prevCareer) => {
+        const sponsored = applyControlledSplitSponsor(
           prevCareer,
           (next.game ?? "lol") as GameId,
           `${next.id}:${next.season ?? Date.now()}`,
-        ),
-      );
+        );
+        // Embargos de transferência da Riot expiram na virada de split
+        if (sponsored.riotGlobal?.bannedClubs && Object.keys(sponsored.riotGlobal.bannedClubs).length > 0) {
+          return {
+            ...sponsored,
+            riotGlobal: { ...sponsored.riotGlobal, bannedClubs: {} },
+          };
+        }
+        return sponsored;
+      });
       let nextList = prev.map((item) => (item.id === championshipId ? next : item));
       if (externalUpdates.length > 0) {
         nextList = applyExternalUpdatesToChampionships(nextList, externalUpdates);
@@ -3856,13 +3864,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const { next, externalUpdates } = buildNextSplitWithGlobalMarket(archived, careerRef.current, prev);
       if (!next) return prev;
       newId = next.id;
-      setCareer((prevCareer) =>
-        applyControlledSplitSponsor(
+      setCareer((prevCareer) => {
+        const sponsored = applyControlledSplitSponsor(
           prevCareer,
           (next.game ?? "lol") as GameId,
           `${next.id}:${next.season ?? Date.now()}`,
-        ),
-      );
+        );
+        // Embargos de transferência da Riot expiram na virada de split
+        if (sponsored.riotGlobal?.bannedClubs && Object.keys(sponsored.riotGlobal.bannedClubs).length > 0) {
+          return {
+            ...sponsored,
+            riotGlobal: { ...sponsored.riotGlobal, bannedClubs: {} },
+          };
+        }
+        return sponsored;
+      });
       return applyExternalUpdatesToChampionships(
         prev.map((item) => (item.id === championshipId ? archived : item)).concat(next),
         externalUpdates,
@@ -4280,48 +4296,143 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           nextState.metaMode = fullDecree.metaMode;
         } else if (fullDecree.actionType === "luxury_tax" && typeof fullDecree.taxMultiplier === "number") {
           nextState.taxMultiplier = Math.max(0.7, Math.min(2.5, fullDecree.taxMultiplier));
+        } else if (fullDecree.actionType === "transfer_ban" && fullDecree.targetClubName) {
+          const tKey = fullDecree.targetClubName.trim().toLowerCase();
+          nextState.bannedClubs = {
+            ...(cur.bannedClubs ?? {}),
+            [tKey]: fullDecree.title,
+          };
         }
 
-        // Se a Riot multou o clube controlado pelo usuário, desconta direto do caixa!
+        // Perda de pontos no Ranking Global + queda de ELO!
+        let nextGameTable = prev[game];
+        if (fullDecree.actionType === "points_deduction" && fullDecree.targetClubName) {
+          const tKey = fullDecree.targetClubName.trim().toLowerCase();
+          const pts = Math.max(80, Math.min(350, Math.round(fullDecree.pointsDeducted ?? 150)));
+          const existing = nextGameTable?.[tKey];
+          if (existing) {
+            nextGameTable = {
+              ...(nextGameTable ?? {}),
+              [tKey]: {
+                ...existing,
+                points: Math.max(0, existing.points - pts),
+                rating: Math.max(25, Math.round((existing.rating ?? 50) - 4)),
+              },
+            };
+          }
+        }
+
+        // Se a Riot multou ou deduziu pontos do clube controlado pelo usuário, desconta pesado do caixa!
         let nextControlled = prev.controlledClub;
+        const fineAmount =
+          fullDecree.actionType === "fine_club"
+            ? Math.max(500, fullDecree.fineK ?? 900)
+            : fullDecree.actionType === "points_deduction"
+              ? Math.max(400, fullDecree.fineK ?? 500)
+              : 0;
         if (
-          fullDecree.actionType === "fine_club" &&
+          fineAmount > 0 &&
           fullDecree.targetClubName &&
-          (fullDecree.fineK ?? 0) > 0 &&
           nextControlled &&
           nextControlled.game === game &&
           normKey(nextControlled.teamName) === normKey(fullDecree.targetClubName)
         ) {
           nextControlled = addClubCashDelta(
             nextControlled,
-            -(fullDecree.fineK ?? 0),
-            `⚖️ Multa Riot Global: ${fullDecree.title}`,
+            -fineAmount,
+            `⚖️ Sanção Riot Global: ${fullDecree.title}`,
           );
         }
 
         return {
           ...prev,
+          [game]: nextGameTable,
           controlledClub: nextControlled,
           riotGlobal: nextState,
         };
       });
 
-      // Se a Riot puniu um clube, aplica queda de cultura em todas as ligas do jogo
-      if (fullDecree.actionType === "fine_club" && fullDecree.targetClubName) {
+      // Aplica consequências esportivas PESADAS no clube alvo em todas as ligas do jogo
+      const punitiveActions = new Set([
+        "fine_club",
+        "points_deduction",
+        "transfer_ban",
+        "suspend_star",
+      ]);
+      if (punitiveActions.has(fullDecree.actionType) && fullDecree.targetClubName) {
         const targetKey = normKey(fullDecree.targetClubName);
+        const targetIgnKey = fullDecree.targetPlayerIgn?.trim().toLowerCase() || "";
         setChampionships((prev) =>
           prev.map((c) => {
             if ((c.game ?? "lol") !== game) return c;
+            const affectedTeamIds: string[] = [];
             const patch = (teams: Team[]) =>
-              teams.map((t) =>
-                normKey(t.name) === targetKey
-                  ? { ...t, culture: Math.max(10, Math.round((t.culture ?? 50) - 8)) }
-                  : t,
-              );
+              teams.map((t) => {
+                if (normKey(t.name) !== targetKey) return t;
+                affectedTeamIds.push(t.id);
+                const cultureHit =
+                  fullDecree.actionType === "fine_club"
+                    ? 18
+                    : fullDecree.actionType === "points_deduction" ||
+                        fullDecree.actionType === "transfer_ban"
+                      ? 15
+                      : 12;
+                const synergyHit =
+                  fullDecree.actionType === "suspend_star"
+                    ? 15
+                    : fullDecree.actionType === "fine_club"
+                      ? 12
+                      : 10;
+
+                let nextRoster = t.roster;
+                if (fullDecree.actionType === "suspend_star") {
+                  const baseRoster = ensureRoster(t) ?? [];
+                  const starters = pickStarters(baseRoster);
+                  const chosen =
+                    (targetIgnKey
+                      ? baseRoster.find((p) => p.ign.trim().toLowerCase() === targetIgnKey)
+                      : undefined) ??
+                    [...starters].sort((a, b) => playerOverall(b) - playerOverall(a))[0];
+                  if (chosen) {
+                    nextRoster = applyPlayerDeltas(baseRoster, {
+                      [chosen.id]: {
+                        clutch: -6,
+                        mentality: -6,
+                        mechanics: -4,
+                        consistency: -4,
+                      },
+                    });
+                  }
+                }
+
+                return {
+                  ...t,
+                  roster: nextRoster,
+                  culture: Math.max(10, Math.round((t.culture ?? 50) - cultureHit)),
+                  synergy: Math.max(0, Math.round((t.synergy ?? 15) - synergyHit)),
+                };
+              });
+
+            const nextTeams = patch(c.teams);
+            const nextSerieB = c.serieB ? { ...c.serieB, teams: patch(c.serieB.teams) } : c.serieB;
+            let nextMomentum = c.momentum;
+            if (affectedTeamIds.length > 0) {
+              nextMomentum = { ...(c.momentum ?? {}) };
+              for (const tid of affectedTeamIds) {
+                const curM = nextMomentum[tid] ?? { form: 50, streak: 0 };
+                const baseForm = Number.isFinite(curM.form) ? curM.form : 50;
+                nextMomentum[tid] = {
+                  ...curM,
+                  form: Math.max(10, Math.round(baseForm - 15)),
+                  lastDelta: -15,
+                };
+              }
+            }
             return {
               ...c,
-              teams: patch(c.teams),
-              serieB: c.serieB ? { ...c.serieB, teams: patch(c.serieB.teams) } : c.serieB,
+              teams: nextTeams,
+              serieB: nextSerieB,
+              momentum: nextMomentum,
             };
           }),
         );
@@ -4365,10 +4476,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             const sameGame = curChamps.filter((c) => (c.game ?? "lol") === game);
             const heavyImports: string[] = [];
             const dominantTeams: string[] = [];
+            const globalSpotlightClubs: string[] = [];
             const seenTeams = new Set<string>();
 
             for (const c of sameGame) {
               const rec = seasonRecords(c.phases);
+              let pickedFromLeague = 0;
               for (const t of c.teams) {
                 const key = t.name.trim().toLowerCase();
                 if (!seenTeams.has(key)) {
@@ -4378,9 +4491,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                   if (idStatus.importsCount >= 3) {
                     heavyImports.push(`${t.name} (${c.name}: ${idStatus.importsCount}/5 imports)`);
                   }
+                  if (!isInternationalChamp(c) && pickedFromLeague < 2 && starters.length > 0) {
+                    const star = [...starters].sort((a, b) => playerOverall(b) - playerOverall(a))[0];
+                    globalSpotlightClubs.push(
+                      `${t.name} (${c.name}, estrela: ${star?.ign ?? "N/A"})`,
+                    );
+                    pickedFromLeague++;
+                  }
                 }
                 const r = rec.get(t.id);
-                if (r && r.played >= 6 && r.winRate >= 0.82) {
+                if (r && r.played >= 5 && r.winRate >= 0.78) {
                   dominantTeams.push(`${t.name} (${c.name}: ${r.w}V-${r.l}D)`);
                 }
               }
@@ -4389,24 +4509,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             const lines: string[] = [];
             lines.push(`- GATILHO AUTOMÁTICO DO SIMULADOR: ${triggerReason}`);
             lines.push(`- Ligas ativas no simulador: ${sameGame.length}`);
+            if (globalSpotlightClubs.length > 0) {
+              lines.push(
+                `- Clubes sob investigação/fiscalização mundial (varie entre eles!): ${globalSpotlightClubs.slice(0, 12).join("; ")}`,
+              );
+            }
             if (heavyImports.length > 0) {
               lines.push(`- Clubes com excesso de estrangeiros (3+ imports): ${heavyImports.slice(0, 8).join("; ")}`);
             } else {
               lines.push("- Nenhum clube abusando de imports no momento.");
             }
             if (dominantTeams.length > 0) {
-              lines.push(`- Clubes dominando de forma extrema (>82% vitórias): ${dominantTeams.slice(0, 6).join("; ")}`);
+              lines.push(`- Clubes dominando de forma extrema (>78% vitórias): ${dominantTeams.slice(0, 8).join("; ")}`);
             }
             const controlled = curCareer.controlledClub;
             if (controlled && controlled.game === game) {
               const wars = Object.values(controlled.hostility ?? {})
                 .filter((h) => h.level >= 1)
                 .map((h) => `${h.teamName} (nível ${h.level}, roubou ${h.raidedPlayers.join("/")})`);
-              lines.push(
-                `- Clube em destaque na mídia: ${controlled.teamName} (Caixa: $${controlled.cash}k${
-                  wars.length > 0 ? ` | Guerras de mercado contra: ${wars.join(", ")}` : ""
-                })`,
-              );
+              if (wars.length > 0) {
+                lines.push(
+                  `- Conflitos de mercado envolvendo ${controlled.teamName}: ${wars.join(", ")}`,
+                );
+              }
             }
 
             const universeContext = buildSimulatorUniverseContext({

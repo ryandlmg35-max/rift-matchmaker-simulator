@@ -1173,40 +1173,67 @@ export async function runRiotGlobalCouncilAI(params: {
   const isCs2 = params.game === "cs2";
   const orgName = isCs2 ? "Valve / Comitê Global de CS2" : "Riot Games Global Esports";
 
-  const prompt = `Você é o Comissário Global da ${orgName} — dono absoluto do jogo e do ecossistema competitivo.
-Você tem poder total para criar, mudar ou revogar regras, multar clubes abusivos, lançar patches de meta ou proteger o equilíbrio do cenário.
+  const recentDecrees = params.currentRules.decrees.slice(0, 5);
+  const recentSummary =
+    recentDecrees.length > 0
+      ? recentDecrees
+          .map(
+            (d, i) =>
+              `${i + 1}. [${d.actionType}${d.targetClubName ? ` -> ${d.targetClubName}` : ""}] "${d.title}" (${d.summaryEffect})`,
+          )
+          .join("\n")
+      : "Nenhum ainda";
+  const lastActionType = recentDecrees[0]?.actionType;
+  const blockedTargets = Array.from(
+    new Set(recentDecrees.slice(0, 2).map((d) => d.targetClubName).filter(Boolean)),
+  );
+
+  const prompt = `Você é o Comissário Global da ${orgName} — autoridade implacável e dona absoluta do competitivo mundial.
+Você fiscaliza TODAS as ligas (LCK, LPL, LEC, LCS, CBLOL, LCP) e aplica punições SEVERAS e variadas quando há abuso, além de reformas estruturais no circuito.
 
 REGRAS ATUAIS EM VIGOR:
 - Limite de Imports: ${params.currentRules.importCap === null ? "LIBERADO (sem limite)" : `MÁX ${params.currentRules.importCap} imports titulares`}
 - Meta / Patch Global: ${params.currentRules.metaMode}
 - Taxa de Luxo no Mercado: ${params.currentRules.taxMultiplier}x
-- Últimos decretos: ${params.currentRules.decrees.slice(0, 3).map((d) => `"${d.title}"`).join(", ") || "Nenhum ainda"}
+- Clubes sob Embargo de Transferências: ${Object.keys(params.currentRules.bannedClubs ?? {}).join(", ") || "Nenhum"}
+
+ÚLTIMOS DECRETOS EMITIDOS (NÃO REPITA!):
+${recentSummary}
+
+REGRAS ANTI-REPETIÇÃO (OBRIGATÓRIAS):
+${!params.userPetition && blockedTargets.length > 0 ? `- PROIBIDO punir novamente estes clubes agora: ${blockedTargets.join(", ")}. Escolha OUTRO clube de qualquer liga do relatório ou faça uma mudança global de regra/meta!\n` : ""}${lastActionType ? `- PROIBIDO repetir o mesmo actionType do último decreto ("${lastActionType}"). Escolha uma ação DIFERENTE!\n` : ""}- NÃO fixe apenas no clube do usuário: fiscalize e puna clubes reais de LCK, LPL, LEC, LCS, CBLOL e LCP!
+- Quando punir, seja DURO e REALISTA (escândalo de poaching, vazamento de scrims, irregularidade contratual, toxicidade competitiva, monopólio de elenco, manipulação de mercado).
 
 RELATÓRIO REAL DO ECOSSISTEMA DO SIMULADOR AGORA:
 ${params.ecosystemReport}
 ${params.universeContext ?? ""}
 ${params.userPetition ? `\nPETIÇÃO / RECLAMAÇÃO ENVIADA POR UM DIRIGENTE:\n"${params.userPetition.replace(/"/g, '\\"')}"\nVocê NÃO é obrigado a obedecer — analise friamente se faz bem pro ecossistema! Pode aprovar, recusar com firmeza ou fazer o oposto se achar melhor pro jogo.\n` : ""}
 AÇÕES REAIS QUE VOCÊ PODE DECRETAR (escolha EXATAMENTE 1 actionType):
-1. "set_import_cap": muda o limite de imports (importCap: 2, 3 ou null para liberar tudo). Use se clubes estiverem abusando de 4-5 imports e destruindo identidade local, ou se quiser liberar o mercado.
-2. "fine_club": aplica multa real (fineK: 150 a 800) e queda de cultura num clube específico (targetClubName: nome exato de um clube do relatório) por assédio de mercado (poaching), guerra de diretorias ou violação de fair play.
-3. "meta_patch": lança um novo patch global alterando metaMode ("normal" | "fearless" | "chaotic") para sacudir a dominância de um supertime ou região.
-4. "luxury_tax": ajusta o multiplicador de multas/taxas de mercado (taxMultiplier: entre 0.85 e 1.8) para conter ou aquecer gastos absurdos.
-5. "status_quo": mantém as regras atuais e publica um comunicado oficial avaliando o cenário.
+1. "points_deduction": PUNIÇÃO PESADA — arranca pontos do Ranking Global (pointsDeducted: 100 a 250), reduz ELO, derruba cultura (-15) e aplica multa pesada ($500k) em um clube (targetClubName).
+2. "transfer_ban": EMBARGO DE MERCADO — proíbe um clube (targetClubName) de contratar qualquer jogador nesta temporada e abala cultura/sinergia (-15/-10).
+3. "suspend_star": SUSPENSÃO DE ESTRELA — suspende/pune um jogador titular específico (targetClubName + targetPlayerIgn) por conduta antidesportiva/vazamento/aposta, derrubando severamente sua forma/mentalidade/mecânica e destruindo a sinergia do time (-15).
+4. "fine_club": MULTA PESADA + INTERVENÇÃO — multa pesada (fineK: 600 a 2000), -18 cultura, -12 sinergia e queda brusca de momento (-15) no clube (targetClubName).
+5. "set_import_cap": muda o limite global de estrangeiros (importCap: 2, 3 ou null para liberar tudo).
+6. "meta_patch": lança um patch sísmico alterando metaMode ("normal" | "fearless" | "chaotic") para sacudir a dominância global.
+7. "luxury_tax": ajusta o multiplicador de multas/taxas de mercado (taxMultiplier: entre 0.85 e 2.0).
+8. "status_quo": mantém tudo igual se o cenário estiver genuinamente equilibrado.
 
 REGRAS DE RESPOSTA:
-- Tom oficial, autoritário e realista de comunicado da ${orgName} em português do Brasil (curto e direto, máx 35 palavras no statement, sem citar OVR/números internos).
+- Tom oficial, duro e realista de comunicado da ${orgName} em português do Brasil (máx 38 palavras no statement, sem citar OVR/números internos).
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {
   "title": "Título oficial do decreto (máx 7 palavras)",
-  "statement": "Comunicado oficial da ${orgName} justificando a decisão (máx 35 palavras)",
-  "actionType": "set_import_cap" | "fine_club" | "meta_patch" | "luxury_tax" | "status_quo",
-  "summaryEffect": "Resumo curto do efeito prático (ex: 'Limite de imports fixado em 2' ou 'SPACE multada em $400k')",
-  "targetClubName": "Nome exato do clube se actionType for fine_club",
+  "statement": "Comunicado oficial da ${orgName} justificando a decisão (máx 38 palavras)",
+  "actionType": "points_deduction" | "transfer_ban" | "suspend_star" | "fine_club" | "set_import_cap" | "meta_patch" | "luxury_tax" | "status_quo",
+  "summaryEffect": "Resumo curto e impactante (ex: 'T1 perde 180 pts no Ranking' ou 'Embargo de mercado na G2')",
+  "targetClubName": "Nome exato do clube se punição",
+  "targetPlayerIgn": "Nick exato do jogador se actionType for suspend_star",
+  "pointsDeducted": 180,
   "importCap": 2,
-  "fineK": 400,
+  "fineK": 1200,
   "metaMode": "fearless",
-  "taxMultiplier": 1.4
+  "taxMultiplier": 1.6
 }`;
 
   const res = await callDeepGeminiJson<Omit<RiotDecree, "id" | "createdAt">>(prompt, 700);
