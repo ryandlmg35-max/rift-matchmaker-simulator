@@ -437,20 +437,35 @@ export function GrandFinalCinematic({
   const [needsSound, setNeedsSound] = useState(false);
   const [runId, setRunId] = useState(0);
   const scoreRef = useRef<Score | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const mutedRef = useRef(false);
   mutedRef.current = muted;
 
   useEffect(() => {
     setStage(0);
-    const score = createScore(isCompact);
-    scoreRef.current = score;
-    if (score) {
-      score.setMuted(mutedRef.current);
-      // Navegadores podem bloquear áudio sem gesto prévio.
-      window.setTimeout(() => {
-        if (score.ctx.state !== "running") setNeedsSound(true);
-      }, 400);
+    let score: Score | null = null;
+    let audio: HTMLAudioElement | null = null;
+
+    if (kind === "worlds" && typeof window !== "undefined") {
+      audio = new Audio("/audio/worlds-theme.mp3");
+      audio.volume = 0.85;
+      audio.muted = mutedRef.current;
+      audioRef.current = audio;
+      audio.play().catch(() => {
+        setNeedsSound(true);
+      });
+    } else {
+      score = createScore(isCompact);
+      scoreRef.current = score;
+      if (score) {
+        score.setMuted(mutedRef.current);
+        // Navegadores podem bloquear áudio sem gesto prévio.
+        window.setTimeout(() => {
+          if (score && score.ctx.state !== "running") setNeedsSound(true);
+        }, 400);
+      }
     }
+
     const marks: Array<[number, number]> = isCompact
       ? [
           [80, 1],
@@ -473,8 +488,22 @@ export function GrandFinalCinematic({
       timers.forEach((t) => window.clearTimeout(t));
       score?.stop();
       scoreRef.current = null;
+      if (audio) {
+        const a = audio;
+        audioRef.current = null;
+        // Fade-out suave ao sair da abertura
+        const fade = window.setInterval(() => {
+          if (a.volume > 0.08) {
+            a.volume = Math.max(0, a.volume - 0.12);
+          } else {
+            window.clearInterval(fade);
+            a.pause();
+            a.currentTime = 0;
+          }
+        }, 60);
+      }
     };
-  }, [runId, isCompact]);
+  }, [runId, isCompact, kind]);
 
   const accentA = teamA.color || "#38bdf8";
   const accentB = teamB.color || "#f43f5e";
@@ -595,6 +624,12 @@ export function GrandFinalCinematic({
             setMuted(next);
             scoreRef.current?.setMuted(next);
             void scoreRef.current?.ctx.resume();
+            if (audioRef.current) {
+              audioRef.current.muted = next;
+              if (!next && audioRef.current.paused) {
+                void audioRef.current.play().catch(() => undefined);
+              }
+            }
           }}
           className="rounded border border-white/30 bg-black/60 p-2 text-white/80 hover:border-white hover:text-white"
           title={muted ? "Ligar som" : "Silenciar"}
