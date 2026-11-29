@@ -264,9 +264,8 @@ export function SwissStageView({
       <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {columns}
       </div>
-      <p className="text-xs text-muted-foreground">
-        Toque num confronto para ver detalhes ou jogar a partida. {W} vitórias classificam, {L}{" "}
-        derrotas eliminam.
+      <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+        {W}V classifica · {L}D elimina
       </p>
       {openMatch && <div className="max-w-xl">{renderMatch(openMatch.id)}</div>}
     </div>

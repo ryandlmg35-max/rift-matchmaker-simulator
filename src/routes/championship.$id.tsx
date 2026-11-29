@@ -959,15 +959,10 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
           />
         ) : showTeamsTab ? (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/30 pb-3">
-              <div>
-                <h2 className="font-display text-lg font-semibold uppercase tracking-wider text-gold">
-                  Times &amp; Elencos ({poolTeams.length})
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  Clique em qualquer time para expandir e ver foto, nome, nacionalidade e atributos dos jogadores.
-                </p>
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/30 pb-2">
+              <h2 className="font-display text-lg font-semibold uppercase tracking-wider text-gold">
+                Times ({poolTeams.length})
+              </h2>
             </div>
             <div className="space-y-2">
               {poolTeams.map((t) => {
@@ -1204,32 +1199,23 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
               }}
             />
 
-            {/* Copa Global de Clubes: botão direto para classificar Top 32 pelo Ranking Global de Clubes */}
             {isCopaGlobalChampName(championship.name) &&
             !championship.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId))) ? (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-cyan-400/50 bg-cyan-950/30 p-4">
-                <div className="space-y-1">
-                  <div className="font-display text-lg font-bold uppercase tracking-wider text-cyan-300">
-                    🌍 Rift Masters · Classificação pelo Ranking Global
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Classifica os <strong>32 melhores clubes do Ranking Global</strong> (não depende de ganhar liga local):
-                    <strong> #17–#32</strong> abrem no Stage 1, <strong>#9–#16</strong> esperam no Stage 2 e o <strong>Top 8</strong> espera no Stage 3!
-                  </p>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-400/50 bg-cyan-950/25 px-4 py-3">
+                <div className="font-display text-base font-bold uppercase tracking-wider text-cyan-300">
+                  🌍 Top 32 · Ranking Global (#17–#32 → #9–#16 → Top 8)
                 </div>
                 <button
                   type="button"
                   onClick={() => {
                     const count = seedCopaGlobalFromRanking(championship.id);
                     if (count > 0) {
-                      toast.success(
-                        `🌍 Top ${count} do Ranking Global classificados! Stage 1 (#17–#32) pronto para jogar!`,
-                      );
+                      toast.success(`🌍 Top ${count} classificados pelo Ranking Global!`);
                     }
                   }}
-                  className="rounded-lg border border-cyan-400 bg-cyan-500/20 px-4 py-2 font-display text-sm font-bold uppercase tracking-wider text-cyan-200 transition-colors hover:bg-cyan-500/35"
+                  className="rounded-lg border border-cyan-400 bg-cyan-500/20 px-4 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-cyan-200 transition-colors hover:bg-cyan-500/35"
                 >
-                  🌍 Classificar Top 32 pelo Ranking
+                  Puxar Top 32
                 </button>
               </div>
             ) : null}
@@ -1238,16 +1224,9 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
             {currentPhase.kind === "swiss" &&
             currentPhase.matches.length === 0 &&
             (currentPhase.directTeamIds?.length ?? 0) > 0 ? (
-              <div className="mb-4 rounded-xl border border-gold/40 bg-black/45 p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="font-display text-base font-bold uppercase tracking-wider text-gold">
-                      ⏳ {currentPhase.directTeamIds!.length} Clubes Pré-Classificados Esperando Nesta Fase
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      Assim que a fase anterior terminar, clique em <strong>Puxar classificados</strong> acima para juntar esses {currentPhase.directTeamIds!.length} clubes com os classificados e iniciar a Fase Suíça!
-                    </p>
-                  </div>
+              <div className="mb-4 rounded-xl border border-gold/35 bg-black/40 p-4 space-y-3">
+                <div className="font-display text-sm font-bold uppercase tracking-wider text-gold">
+                  ⏳ Pré-classificados ({currentPhase.directTeamIds!.length})
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {currentPhase.directTeamIds!.map((tid, idx) => {

@@ -204,7 +204,7 @@ function Index() {
     <div className="min-h-screen">
       <ConfirmDialog {...confirmDialog} />
       <header className="sticky top-0 z-40 border-b border-gold/25 bg-ink/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+        <div className="mx-auto flex w-full max-w-[1680px] flex-wrap items-center justify-between gap-4 px-6 py-3.5">
           <Link to="/" search={{ game }} className="flex items-center gap-3">
             <div
               className="notch-tl flex h-11 w-11 items-center justify-center font-display text-xl text-bone shadow-[0_8px_24px_-10px_rgba(0,0,0,0.9)]"
@@ -310,51 +310,7 @@ function Index() {
         </div>
       </header>
 
-      <section className="noise-layer scanlines relative overflow-hidden border-b border-gold/25">
-        <div className="arena-light absolute inset-0 opacity-70" />
-        <div className="grunge absolute inset-0 opacity-40" />
-        <div className="tech-grid absolute inset-0 opacity-70" />
-        <div className="stripes-strong absolute -right-48 top-0 h-full w-80 -rotate-12 opacity-[0.12]" />
-        <div
-          className="text-outline pointer-events-none absolute -bottom-10 right-8 hidden select-none font-display text-[9rem] leading-none tracking-tighter opacity-[0.09] lg:block"
-          aria-hidden="true"
-        >
-          {isCs2 ? "CS2" : "LOL"}
-        </div>
-        <div className="relative mx-auto max-w-6xl px-6 py-24">
-          <div
-            className="inline-flex items-center gap-2 border bg-ink/80 px-3 py-1 font-display text-xs uppercase tracking-[0.35em] backdrop-blur"
-            style={{ borderColor: activeGame.accent, color: activeGame.accent }}
-          >
-            <span
-              className="h-1.5 w-1.5 animate-pulse rounded-full"
-              style={{ background: activeGame.accent }}
-            />
-            Modo Sandbox · {activeGame.label}
-          </div>
-          <h1 className="mt-5 max-w-4xl font-display text-6xl uppercase leading-[0.85] tracking-tight text-bone drop-shadow-[0_6px_0_rgba(0,0,0,0.55)] md:text-8xl">
-            Você é o
-            <br />
-            <span
-              style={{
-                color: activeGame.accent,
-                textShadow: `0 0 42px color-mix(in oklab, ${activeGame.accent} 55%, transparent)`,
-              }}
-            >
-              comissário técnico
-            </span>
-            <br />
-            do próximo <span className="text-gold">torneio</span>.
-          </h1>
-          <div className="hairline-gold mt-7 h-px w-56" />
-          <p className="mt-5 max-w-xl font-sans text-base leading-relaxed text-muted-foreground">
-            Monte qualquer campeonato de {isCs2 ? "Counter-Strike 2" : "League of Legends"} do zero.
-            Escolha times, formato de fases, número de vagas — e simule até a final.
-          </p>
-        </div>
-      </section>
-
-      <main className="mx-auto max-w-6xl px-6 py-12">
+      <main className="mx-auto w-full max-w-[1680px] px-6 py-8">
         {/* Abas separadas: Ligas & Torneios de Clubes vs Copa do Mundo de Seleções */}
         <div className="mb-6 flex flex-wrap items-center gap-3">
           <button

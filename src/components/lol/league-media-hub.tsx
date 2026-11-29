@@ -656,23 +656,18 @@ export function LeagueMediaHub({
       {/* 1. FEED SOCIAL */}
       {subTab === "social" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-black/40 p-4">
-            <div>
-              <h3 className="font-display text-xl uppercase tracking-wider text-bone">
-                📱 Feed Social — {championship.name}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Reações da torcida, memes, vazamentos de mercado e provocações reagindo ao momento atual da liga.
-              </p>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="font-display text-xl uppercase tracking-wider text-bone">
+              📱 Feed Social · {championship.name}
+            </h3>
             <button
               type="button"
               disabled={socialLoading}
               onClick={handleGenerateSocial}
-              className="inline-flex items-center gap-2 rounded-lg border border-gold bg-gold/15 px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-gold hover:bg-gold/25 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg border border-gold bg-gold/15 px-4 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-gold hover:bg-gold/25 disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${socialLoading ? "animate-spin" : ""}`} />
-              {socialLoading ? "Gerando posts..." : socialFeed ? "Atualizar Feed" : "✨ Gerar Feed da Rodada"}
+              {socialLoading ? "Gerando..." : socialFeed ? "Atualizar" : "Gerar Feed"}
             </button>
           </div>
 
@@ -757,15 +752,10 @@ export function LeagueMediaHub({
       {/* 2. DILEMAS DO VESTIÁRIO */}
       {subTab === "dilemma" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-black/40 p-4">
-            <div className="space-y-1">
-              <h3 className="font-display text-xl uppercase tracking-wider text-bone">
-                ⚡ Dilemas & Crises de Vestiário
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Situações reais de bastidores com consequências diretas em Cultura, Sinergia, Moral e Caixa.
-              </p>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="font-display text-xl uppercase tracking-wider text-bone">
+              ⚡ Vestiário
+            </h3>
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={selectedTeamId}
@@ -774,12 +764,12 @@ export function LeagueMediaHub({
                   setDilemma(null);
                   setResolvedChoice(null);
                 }}
-                className="rounded-lg border border-border bg-card px-3 py-2 text-xs font-mono text-bone"
+                className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-mono text-bone"
               >
                 {teams.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
-                    {t.name.trim().toLowerCase() === controlledName ? " ★ (Seu Clube)" : ""}
+                    {t.name.trim().toLowerCase() === controlledName ? " ★" : ""}
                   </option>
                 ))}
               </select>
@@ -787,10 +777,10 @@ export function LeagueMediaHub({
                 type="button"
                 disabled={dilemmaLoading}
                 onClick={handleGenerateDilemma}
-                className="inline-flex items-center gap-2 rounded-lg border border-amber-400 bg-amber-500/15 px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-lg border border-amber-400 bg-amber-500/15 px-4 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
               >
                 <Zap className={`h-3.5 w-3.5 ${dilemmaLoading ? "animate-pulse" : ""}`} />
-                {dilemmaLoading ? "Criando crise..." : "⚡ Novo Evento / Dilema"}
+                {dilemmaLoading ? "Gerando..." : "Novo Evento"}
               </button>
             </div>
           </div>
@@ -961,25 +951,18 @@ export function LeagueMediaHub({
       {/* 3. MESA REDONDA / DEBATE AO VIVO COM APRESENTADORES & STREAMERS */}
       {subTab === "podcast" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-500/30 bg-black/40 p-4">
-            <div>
-              <h3 className="font-display text-xl uppercase tracking-wider text-bone">
-                🎧 Mesa Redonda &amp; Debate Ao Vivo
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {game === "cs2"
-                  ? "Gaules, Apoka e BT debatem ao vivo com você analisando todas as ligas, Hall da Fama e elencos do simulador!"
-                  : "Baiano, Mylon, Schaeppi e Djoko debatem ao vivo com você analisando todas as ligas, Hall da Fama e elencos do simulador!"}
-              </p>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="font-display text-xl uppercase tracking-wider text-bone">
+              🎧 Bancada Ao Vivo · {game === "cs2" ? "Gaules · Apoka · BT" : "Baiano · Mylon · Schaeppi · Djoko"}
+            </h3>
             <button
               type="button"
               disabled={podcastLoading}
               onClick={handleGeneratePodcast}
-              className="inline-flex items-center gap-2 rounded-lg border border-violet-400 bg-violet-500/15 px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-violet-200 hover:bg-violet-500/25 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg border border-violet-400 bg-violet-500/15 px-4 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-violet-200 hover:bg-violet-500/25 disabled:opacity-50"
             >
               <Mic className={`h-3.5 w-3.5 ${podcastLoading ? "animate-pulse" : ""}`} />
-              {podcastLoading ? "Abrindo live..." : podcast ? "Novo Episódio" : "🎧 Abrir Mesa Redonda"}
+              {podcastLoading ? "Abrindo..." : podcast ? "Novo Episódio" : "Abrir Live"}
             </button>
           </div>
 
@@ -1099,23 +1082,18 @@ export function LeagueMediaHub({
       {/* 4. GALA DE PREMIAÇÃO DO SPLIT */}
       {subTab === "awards" && (
         <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/40 bg-gradient-to-r from-gold/15 via-black/70 to-gold/10 p-4">
-            <div>
-              <h3 className="font-display text-2xl uppercase tracking-wider text-gold">
-                🏆 {awardsAI?.ceremonyHeadline ?? `Gala de Premiação — ${championship.name}`}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Prêmios oficiais calculados pela campanha real ({computedAwards.playedMatches} jogos registrados).
-              </p>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="font-display text-2xl uppercase tracking-wider text-gold">
+              🏆 {awardsAI?.ceremonyHeadline ?? `Premiação · ${championship.name}`}
+            </h3>
             <button
               type="button"
               disabled={awardsLoading}
               onClick={handleGenerateAwards}
-              className="inline-flex items-center gap-2 rounded-lg border border-gold bg-gold px-4 py-2 font-display text-xs font-black uppercase tracking-wider text-ink hover:bg-gold/90 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg border border-gold bg-gold px-4 py-1.5 font-display text-xs font-black uppercase tracking-wider text-ink hover:bg-gold/90 disabled:opacity-50"
             >
               <Sparkles className={`h-3.5 w-3.5 ${awardsLoading ? "animate-spin" : ""}`} />
-              {awardsLoading ? "Preparando discursos..." : "✨ Narrar Cerimônia com IA"}
+              {awardsLoading ? "Gerando..." : "Narrar com IA"}
             </button>
           </div>
 
