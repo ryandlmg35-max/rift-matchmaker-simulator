@@ -442,7 +442,10 @@ export const PLAYER_PHOTOS: Record<string, string> = {
   "mir": "https://wsrv.nl/?url=liquipedia.net/commons/images/5/5b/Mir_at_Esports_World_Cup_2026_LCQ.jpg&w=160&h=160&fit=cover&a=top",
 };
 
+import { getAiPlayerPhoto } from "./ai-player-photos";
+
 export function getPlayerPhoto(ign?: string | null): string | undefined {
   if (!ign) return undefined;
-  return PLAYER_PHOTOS[ign.trim().toLowerCase()];
+  const key = ign.trim().toLowerCase();
+  return PLAYER_PHOTOS[key] ?? getAiPlayerPhoto(key);
 }

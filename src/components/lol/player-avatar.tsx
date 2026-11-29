@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getPlayerPhoto } from "@/lib/lol/player-photos";
+import { subscribeAiPhotos } from "@/lib/lol/ai-player-photos";
 import type { PlayerRole } from "@/lib/lol/types";
 
 const ROLE_COLORS: Record<PlayerRole, string> = {
@@ -24,7 +25,12 @@ export function PlayerAvatar({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
+  const [, setPhotoVersion] = useState(0);
+  useEffect(() => subscribeAiPhotos(() => setPhotoVersion((v) => v + 1)), []);
   const photoUrl = getPlayerPhoto(ign);
+  useEffect(() => {
+    setFailed(false);
+  }, [photoUrl]);
 
   const dims =
     size === "xs"
