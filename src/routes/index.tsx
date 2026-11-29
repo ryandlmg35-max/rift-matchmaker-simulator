@@ -501,8 +501,8 @@ function Index() {
                   >
                     <div className="splatter absolute inset-0 opacity-40" />
                     <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 to-transparent" />
-                    <div className="absolute bottom-2 left-4">
-                      <div className="font-display text-4xl uppercase leading-none tracking-tight text-bone drop-shadow-[2px_2px_0_rgba(0,0,0,0.8)]">
+                    <div className="absolute bottom-2 left-4 right-20">
+                      <div className="font-display text-2xl sm:text-3xl font-bold uppercase leading-[0.98] tracking-tight text-bone drop-shadow-[2px_2px_0_rgba(0,0,0,0.8)] line-clamp-2">
                         {c.name}
                       </div>
                     </div>
