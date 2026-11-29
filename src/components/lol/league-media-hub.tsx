@@ -7,6 +7,7 @@ import {
   Mic,
   RefreshCw,
   Repeat2,
+  Send,
   Sparkles,
   TrendingDown,
   Trophy,
@@ -16,6 +17,7 @@ import { toast } from "sonner";
 import type { Championship, GameId, Phase, Player, PlayerRole, Team } from "@/lib/lol/types";
 import {
   buildSimulatorUniverseContext,
+  debateWithBroadcastersAI,
   generateManagerDilemmaWithAI,
   generateRoundtablePodcastWithAI,
   generateSocialFeedWithAI,
@@ -88,8 +90,10 @@ export function LeagueMediaHub({
     Array<{ title: string; teamName: string; choiceLabel: string; outcome: string }>
   >([]);
 
-  // --- Podcast state ---
+  // --- Podcast / Debate ao Vivo state ---
   const [podcastLoading, setPodcastLoading] = useState(false);
+  const [debateInput, setDebateInput] = useState("");
+  const [debateSending, setDebateSending] = useState(false);
   const [podcast, setPodcast] = useState<{
     episodeTitle: string;
     hotTake: string;
@@ -225,6 +229,27 @@ export function LeagueMediaHub({
 
     return { mvp, rookie, disappointment, allPro, playedMatches };
   }, [phases, teams, records]);
+
+  // Resumo compacto de TODAS as ligas e torneios do simulador para a bancada responder sobre qualquer coisa
+  const allLeaguesSummary = useMemo(() => {
+    const sameGame = championships.filter((c) => (c.game ?? "lol") === game);
+    const lines: string[] = [];
+    for (const c of sameGame.slice(0, 14)) {
+      const rec = seasonRecords(c.phases);
+      const top = [...c.teams]
+        .map((t) => ({ name: t.name, w: rec.get(t.id)?.w ?? 0, l: rec.get(t.id)?.l ?? 0 }))
+        .sort((a, b) => b.w - a.w || a.l - b.l)
+        .slice(0, 3);
+      const lastChamp = c.history?.[0]?.teamName;
+      const topTxt = top.some((x) => x.w + x.l > 0)
+        ? top.map((x) => `${x.name} (${x.w}V-${x.l}D)`).join(", ")
+        : `${c.teams.length} times`;
+      lines.push(
+        `${c.name}${c.season ? ` ${c.season}` : ""}: ${topTxt}${lastChamp ? ` | Último campeão: ${lastChamp}` : ""}`,
+      );
+    }
+    return lines.join(" ; ");
+  }, [championships, game]);
 
   const universeContext = useMemo(() => {
     const topTwo = leagueSnapshot.ranked.slice(0, 2).map((r) => r.team.name);
@@ -402,35 +427,35 @@ export function LeagueMediaHub({
           game,
           standingsSummary: leagueSnapshot.standingsSummary,
           recentMatchesSummary: leagueSnapshot.recentMatchesSummary,
+          allLeaguesSummary,
           universeContext,
         });
         setPodcast(res);
       } else {
         const leader = leagueSnapshot.ranked[0]?.team.name ?? "Líder";
         const second = leagueSnapshot.ranked[1]?.team.name ?? "Vice-líder";
+        const isCs2 = game === "cs2";
         setPodcast({
           episodeTitle: `Quem para a ${leader} na ${championship.name}?`,
           hotTake: `Se a ${second} encaixar o draft, pode surpreender nos playoffs!`,
           dialogue: [
             {
-              speaker: "hype",
-              name: "Léo Hype",
-              text: `Esquece! A ${leader} está jogando outro jogo nessa temporada, já pode entregar a taça!`,
+              speaker: isCs2 ? "gaules" : "baiano",
+              name: isCs2 ? "Gaules" : "Baiano",
+              role: isCs2 ? "Streamer · Tribo" : "Streamer · Ilha das Lendas",
+              text: `Rapaziada, esquece! A ${leader} está jogando outro jogo nessa temporada, já pode entregar a taça!`,
             },
             {
-              speaker: "data",
-              name: "Bruno Data",
-              text: `Calma lá, Léo. Fase regular não ganha título — a ${second} tem uma curva de evolução muito sólida em séries longas.`,
+              speaker: isCs2 ? "apoka" : "mylon",
+              name: isCs2 ? "Apoka" : "Mylon",
+              role: isCs2 ? "Analista" : "Comentarista",
+              text: `Calma lá, menos emoção! Fase regular não ganha título — a ${second} tem muito mais casca em série decisiva.`,
             },
             {
-              speaker: "hype",
-              name: "Léo Hype",
-              text: `Sempre com o freio de mão puxado! Mas você viu a confiança do elenco deles? É absurda!`,
-            },
-            {
-              speaker: "data",
-              name: "Bruno Data",
-              text: `Confiança ajuda, mas nos playoffs quem controla melhor o mapa e não tilta no jogo decisivo leva o troféu.`,
+              speaker: isCs2 ? "bt" : "schaeppi",
+              name: isCs2 ? "BT" : "Schaeppi",
+              role: isCs2 ? "Comentarista" : "Narrador",
+              text: `Mas a confiança da ${leader} tá absurda! Se chegarem assim no internacional vão dar trabalho pra todo mundo!`,
             },
           ],
         });
@@ -439,6 +464,66 @@ export function LeagueMediaHub({
       toast.error(err instanceof Error ? err.message : "Erro ao gerar Mesa Redonda.");
     } finally {
       setPodcastLoading(false);
+    }
+  };
+
+  const handleSendDebateMessage = async (customText?: string) => {
+    const msg = (customText ?? debateInput).trim();
+    if (!msg || debateSending) return;
+    setDebateInput("");
+    const userLine: AIRoundtableLine = {
+      speaker: "user",
+      name: "Você",
+      role: "Convidado Especial",
+      text: msg,
+    };
+    const basePodcast = podcast ?? {
+      episodeTitle: `Debate Ao Vivo · ${championship.name}`,
+      hotTake: "Bancada aberta analisando todo o universo do simulador!",
+      dialogue: [],
+    };
+    const updatedDialogue = [...basePodcast.dialogue, userLine];
+    setPodcast({ ...basePodcast, dialogue: updatedDialogue });
+    setDebateSending(true);
+    try {
+      if (isGeminiEnabled()) {
+        const res = await debateWithBroadcastersAI({
+          championshipName: championship.name,
+          game,
+          userMessage: msg,
+          recentDialogue: updatedDialogue,
+          allLeaguesSummary,
+          standingsSummary: leagueSnapshot.standingsSummary,
+          universeContext,
+        });
+        const replies = Array.isArray(res?.replies) ? res.replies : [];
+        setPodcast((prev) =>
+          prev ? { ...prev, dialogue: [...prev.dialogue, ...replies] } : prev,
+        );
+      } else {
+        const isCs2 = game === "cs2";
+        const fallbackReplies: AIRoundtableLine[] = [
+          {
+            speaker: isCs2 ? "gaules" : "baiano",
+            name: isCs2 ? "Gaules" : "Baiano",
+            role: isCs2 ? "Streamer" : "Ilha das Lendas",
+            text: `Boa pergunta! Olhando o que tá rolando na ${championship.name}, quem chegar embalado nos playoffs vai atropelar.`,
+          },
+          {
+            speaker: isCs2 ? "apoka" : "mylon",
+            name: isCs2 ? "Apoka" : "Mylon",
+            role: isCs2 ? "Analista" : "Comentarista",
+            text: `Discordo parcialmente — ative a IA Gemini no botão de baixo pra gente analisar todo o seu save em detalhes ao vivo!`,
+          },
+        ];
+        setPodcast((prev) =>
+          prev ? { ...prev, dialogue: [...prev.dialogue, ...fallbackReplies] } : prev,
+        );
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao debater com a bancada.");
+    } finally {
+      setDebateSending(false);
     }
   };
 
@@ -836,16 +921,18 @@ export function LeagueMediaHub({
         </div>
       )}
 
-      {/* 3. MESA REDONDA / PODCAST */}
+      {/* 3. MESA REDONDA / DEBATE AO VIVO COM APRESENTADORES & STREAMERS */}
       {subTab === "podcast" && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-500/30 bg-black/40 p-4">
             <div>
               <h3 className="font-display text-xl uppercase tracking-wider text-bone">
-                🎧 Mesa Redonda — Podcast da Rodada
+                🎧 Mesa Redonda &amp; Debate Ao Vivo
               </h3>
               <p className="text-xs text-muted-foreground">
-                Bruno &quot;Data&quot; Mendes (analista frio) vs Léo &quot;Hype&quot; Silva (emocionado) debatem o momento da liga.
+                {game === "cs2"
+                  ? "Gaules, Apoka e BT debatem ao vivo com você analisando todas as ligas, Hall da Fama e elencos do simulador!"
+                  : "Baiano, Mylon, Schaeppi e Djoko debatem ao vivo com você analisando todas as ligas, Hall da Fama e elencos do simulador!"}
               </p>
             </div>
             <button
@@ -855,16 +942,16 @@ export function LeagueMediaHub({
               className="inline-flex items-center gap-2 rounded-lg border border-violet-400 bg-violet-500/15 px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-violet-200 hover:bg-violet-500/25 disabled:opacity-50"
             >
               <Mic className={`h-3.5 w-3.5 ${podcastLoading ? "animate-pulse" : ""}`} />
-              {podcastLoading ? "Gravando episódio..." : podcast ? "Novo Episódio" : "🎧 Gravar Mesa Redonda"}
+              {podcastLoading ? "Abrindo live..." : podcast ? "Novo Episódio" : "🎧 Abrir Mesa Redonda"}
             </button>
           </div>
 
-          {podcast ? (
-            <div className="rounded-xl border border-violet-400/40 bg-gradient-to-b from-violet-950/30 via-black/70 to-black/80 p-5 space-y-4">
+          <div className="rounded-xl border border-violet-400/40 bg-gradient-to-b from-violet-950/30 via-black/70 to-black/80 p-5 space-y-4">
+            {podcast && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-3">
                 <div>
                   <span className="font-mono text-[10px] uppercase tracking-widest text-violet-300">
-                    🎙️ NO AR · {championship.name}
+                    🎙️ NO AR · BANCADA AO VIVO
                   </span>
                   <h4 className="font-display text-2xl uppercase tracking-wider text-bone">
                     {podcast.episodeTitle}
@@ -875,53 +962,100 @@ export function LeagueMediaHub({
                   <strong>Hot Take:</strong> {podcast.hotTake}
                 </span>
               </div>
+            )}
 
-              <div className="space-y-3">
+            {podcast && podcast.dialogue.length > 0 ? (
+              <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
                 {podcast.dialogue.map((line, i) => {
-                  const isHype = line.speaker === "hype";
+                  const isUser = line.speaker === "user";
+                  const styleMap: Record<string, { badge: string; box: string; name: string; init: string }> = {
+                    baiano: { badge: "border-emerald-400 bg-emerald-500/20 text-emerald-200", box: "border-emerald-500/30 bg-emerald-950/25", name: "text-emerald-300", init: "BA" },
+                    mylon: { badge: "border-rose-400 bg-rose-500/20 text-rose-200", box: "border-rose-500/30 bg-rose-950/25", name: "text-rose-300", init: "MY" },
+                    schaeppi: { badge: "border-amber-400 bg-amber-500/20 text-amber-200", box: "border-amber-500/30 bg-amber-950/25", name: "text-amber-300", init: "SC" },
+                    djoko: { badge: "border-sky-400 bg-sky-500/20 text-sky-200", box: "border-sky-500/30 bg-sky-950/25", name: "text-sky-300", init: "DJ" },
+                    gaules: { badge: "border-emerald-400 bg-emerald-500/20 text-emerald-200", box: "border-emerald-500/30 bg-emerald-950/25", name: "text-emerald-300", init: "GA" },
+                    apoka: { badge: "border-sky-400 bg-sky-500/20 text-sky-200", box: "border-sky-500/30 bg-sky-950/25", name: "text-sky-300", init: "AP" },
+                    bt: { badge: "border-amber-400 bg-amber-500/20 text-amber-200", box: "border-amber-500/30 bg-amber-950/25", name: "text-amber-300", init: "BT" },
+                    user: { badge: "border-gold bg-gold/25 text-gold", box: "border-gold/50 bg-gold/10", name: "text-gold", init: "VC" },
+                  };
+                  const st = styleMap[line.speaker] ?? styleMap.baiano;
                   return (
                     <div
                       key={i}
-                      className={`flex gap-3 ${isHype ? "flex-row" : "flex-row-reverse text-right"}`}
+                      className={`flex gap-3 ${isUser ? "flex-row-reverse text-right" : "flex-row"}`}
                     >
                       <div
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border font-display text-xs font-bold ${
-                          isHype
-                            ? "border-rose-400 bg-rose-500/20 text-rose-200"
-                            : "border-sky-400 bg-sky-500/20 text-sky-200"
-                        }`}
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border font-display text-xs font-bold ${st.badge}`}
                       >
-                        {isHype ? "LH" : "BD"}
+                        {st.init}
                       </div>
-                      <div
-                        className={`max-w-xl rounded-xl border px-4 py-2.5 ${
-                          isHype
-                            ? "border-rose-500/30 bg-rose-950/25"
-                            : "border-sky-500/30 bg-sky-950/25"
-                        }`}
-                      >
-                        <div
-                          className={`mb-0.5 font-mono text-[10px] font-bold uppercase tracking-wider ${
-                            isHype ? "text-rose-300" : "text-sky-300"
-                          }`}
-                        >
+                      <div className={`max-w-xl rounded-xl border px-4 py-2.5 ${st.box}`}>
+                        <div className={`mb-0.5 font-mono text-[10px] font-bold uppercase tracking-wider ${st.name}`}>
                           {line.name}
+                          {line.role ? <span className="ml-1.5 opacity-75">· {line.role}</span> : null}
                         </div>
                         <p className="text-sm leading-relaxed text-bone/95">{line.text}</p>
                       </div>
                     </div>
                   );
                 })}
+                {debateSending && (
+                  <div className="font-mono text-xs text-violet-300 animate-pulse pl-12">
+                    🎙️ Bancada analisando todo o simulador para responder...
+                  </div>
+                )}
               </div>
+            ) : (
+              <div className="py-6 text-center text-sm text-muted-foreground">
+                Clique em <strong className="text-violet-300">🎧 Abrir Mesa Redonda</strong> ou mande sua opinião abaixo para começar o debate ao vivo!
+              </div>
+            )}
+
+            {/* Caixa interativa pro usuário debater ao vivo com a bancada */}
+            <div className="space-y-2 border-t border-border/50 pt-3">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "Quem é o grande favorito ao Worlds esse ano?",
+                  "Qual time tá mais decepcionando no simulador?",
+                  "O que vocês acham das contratações e guerras de mercado?",
+                ].map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    disabled={debateSending}
+                    onClick={() => void handleSendDebateMessage(q)}
+                    className="rounded-full border border-violet-400/35 bg-violet-500/10 px-2.5 py-1 text-[11px] text-violet-200 transition-colors hover:bg-violet-500/25 disabled:opacity-40"
+                  >
+                    💬 {q}
+                  </button>
+                ))}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleSendDebateMessage();
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={debateInput}
+                  onChange={(e) => setDebateInput(e.target.value)}
+                  disabled={debateSending}
+                  placeholder="Entre no debate! Pergunte sobre qualquer liga, Worlds, time, jogador ou polêmica..."
+                  className="flex-1 rounded-lg border border-border/70 bg-black/60 px-3 py-2 text-sm text-bone placeholder:text-muted-foreground focus:border-violet-400 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={debateSending || !debateInput.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gold bg-gold/20 px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-gold hover:bg-gold/35 disabled:opacity-40"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  Debater
+                </button>
+              </form>
             </div>
-          ) : (
-            <div className="rounded-xl border border-dashed border-border/60 bg-black/30 p-10 text-center">
-              <p className="text-sm text-muted-foreground">
-                Clique em <strong className="text-violet-300">🎧 Gravar Mesa Redonda</strong> para ouvir o debate
-                da semana sobre quem tá voando e quem tá pipocando!
-              </p>
-            </div>
-          )}
+          </div>
         </div>
       )}
 

@@ -816,8 +816,9 @@ Retorne EXCLUSIVAMENTE JSON válido:
 // ---------------------------------------------------------------------------
 
 export interface AIRoundtableLine {
-  speaker: "data" | "hype";
+  speaker: "baiano" | "mylon" | "schaeppi" | "djoko" | "gaules" | "apoka" | "bt" | "user" | "data" | "hype";
   name: string;
+  role?: string;
   text: string;
 }
 
@@ -827,32 +828,99 @@ export async function generateRoundtablePodcastWithAI(params: {
   game: GameId;
   standingsSummary: string;
   recentMatchesSummary: string;
+  allLeaguesSummary?: string;
   universeContext?: string;
 }): Promise<{ episodeTitle: string; hotTake: string; dialogue: AIRoundtableLine[] }> {
-  const gameName = params.game === "cs2" ? "CS2" : "League of Legends";
-  const prompt = `Você roteiriza uma Mesa Redonda / Podcast semanal de ${gameName} em português do Brasil com 2 apresentadores de perfis opostos:
-- "data": Bruno "Data" Mendes (analista tático, frio, racional, pé no chão)
-- "hype": Léo "Hype" Silva (comentarista emocionado, polêmico, adora zebra e drama)
+  const isCs2 = params.game === "cs2";
+  const gameName = isCs2 ? "CS2" : "League of Legends";
+  const castDesc = isCs2
+    ? `- "gaules": Gaules (streamer da Tribo — emocionado, vibra com zebra e drama)
+- "apoka": Apoka (analista/ex-coach — técnico, frio, cobra disciplina)
+- "bt": BT (comentarista zoeiro — provoca e lembra rivalidades)`
+    : `- "baiano": Baiano (streamer da Ilha das Lendas — carismático, zoeiro, adora drama, Lei do Ex e polêmica)
+- "mylon": Mylon (ex-pro / comentarista ácido — sincero, não passa pano pra time caro que pipoca)
+- "schaeppi": Schaeppi (narrador clássico — empolgado, valoriza história e Hall da Fama)
+- "djoko": Djoko (coach/analista — tático, racional, pé no chão)`;
+
+  const prompt = `Você roteiriza uma Mesa Redonda / Live de ${gameName} em português do Brasil com apresentadores e streamers famosos do cenário:
+${castDesc}
 
 CENÁRIO DE ${params.championshipName} ${params.season ?? ""}:
-- Tabela: ${params.standingsSummary}
+- Tabela desta liga: ${params.standingsSummary}
 - Jogos recentes: ${params.recentMatchesSummary}
+${params.allLeaguesSummary ? `- PANORAMA DE TODAS AS LIGAS DO SIMULADOR: ${params.allLeaguesSummary}` : ""}
 ${params.universeContext ?? ""}
 REGRAS:
-1. Crie um bate-bola de 5 falas curtas e dinâmicas (máx 22 palavras por fala — SEM textão!), um interrompendo ou discordando do outro sobre quem está voando, quem está pipocando e quem leva o título.
+1. Crie um bate-bola de 5 falas curtas e dinâmicas (máx 24 palavras por fala — SEM textão!), misturando os apresentadores acima, discordando entre si sobre quem está voando, quem está pipocando e o que esperar dos playoffs/internacionais.
 2. PROIBIDO citar OVR, rating ou força numérica!
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {
-  "episodeTitle": "Título chamativo do episódio (máx 8 palavras)",
-  "hotTake": "A opinião mais polêmica do episódio em 1 linha curta",
+  "episodeTitle": "Título chamativo da live (máx 8 palavras)",
+  "hotTake": "A opinião mais polêmica da bancada em 1 linha curta",
   "dialogue": [
-    { "speaker": "hype", "name": "Léo Hype", "text": "Fala curta..." },
-    { "speaker": "data", "name": "Bruno Data", "text": "Fala curta..." }
+    { "speaker": "${isCs2 ? "gaules" : "baiano"}", "name": "${isCs2 ? "Gaules" : "Baiano"}", "role": "${isCs2 ? "Streamer · Tribo" : "Streamer · Ilha das Lendas"}", "text": "Fala curta..." },
+    { "speaker": "${isCs2 ? "apoka" : "mylon"}", "name": "${isCs2 ? "Apoka" : "Mylon"}", "role": "${isCs2 ? "Analista" : "Comentarista"}", "text": "Fala curta..." }
   ]
 }`;
 
-  return callGeminiJson<{ episodeTitle: string; hotTake: string; dialogue: AIRoundtableLine[] }>(prompt, 560);
+  return callGeminiJson<{ episodeTitle: string; hotTake: string; dialogue: AIRoundtableLine[] }>(prompt, 620);
+}
+
+export async function debateWithBroadcastersAI(params: {
+  championshipName: string;
+  game: GameId;
+  userMessage: string;
+  recentDialogue: AIRoundtableLine[];
+  allLeaguesSummary: string;
+  standingsSummary: string;
+  universeContext?: string;
+}): Promise<{ replies: AIRoundtableLine[] }> {
+  const isCs2 = params.game === "cs2";
+  const gameName = isCs2 ? "CS2" : "League of Legends";
+  const castDesc = isCs2
+    ? `- "gaules" (Gaules — Streamer da Tribo: apaixonado, zoeiro, valoriza coração e torcida)
+- "apoka" (Apoka — Analista/Ex-Coach: técnico, objetivo, analisa elenco e tática)
+- "bt" (BT — Comentarista: bem-humorado, provocador, cobra resultados)`
+    : `- "baiano" (Baiano — Streamer / Ilha das Lendas: resenha, zoeira inteligente, adora polêmica de mercado/imports)
+- "mylon" (Mylon — Ex-Pro / Comentarista: ácido, direto, sem filtro, cobra desempenho)
+- "schaeppi" (Schaeppi — Narrador: épico, valoriza títulos, Hall da Fama e clássicos)
+- "djoko" (Djoko — Coach / Analista: racional, tático, olha consistência e fase)`;
+
+  const historyText = params.recentDialogue
+    .slice(-6)
+    .map((l) => `${l.name}: "${l.text}"`)
+    .join("\n");
+
+  const prompt = `Você controla uma bancada AO VIVO de apresentadores e streamers de ${gameName} em português do Brasil debatendo com o usuário (convidado especial na mesa!).
+
+BANCADA DISPONÍVEL:
+${castDesc}
+
+PANORAMA COMPLETO DE TODO O SIMULADOR AGORA (use para responder sobre QUALQUER liga, time, jogador, transferência, Hall da Fama ou torneio internacional!):
+- Liga aberta agora (${params.championshipName}): ${params.standingsSummary}
+- TODAS AS LIGAS DO SIMULADOR: ${params.allLeaguesSummary}
+${params.universeContext ?? ""}
+ÚLTIMAS FALAS DA MESA:
+${historyText || "(Início do debate)"}
+
+O CONVIDADO (USUÁRIO) ACABOU DE DIZER AO VIVO:
+"${params.userMessage.replace(/"/g, '\\"')}"
+
+REGRAS:
+1. Escolha 2 apresentadores/streamers diferentes da bancada acima para responder DIRETAMENTE ao usuário (o segundo pode concordar ou discordar do primeiro e do usuário!).
+2. Analise os DADOS REAIS de todo o simulador acima (qualquer campeonato que o usuário citou, Hall da Fama, GOATs, guerras de mercado, elencos, tabela) para dar respostas super inteligentes, engraçadas e precisas!
+3. Falas CURTAS e naturais (máx 28 palavras cada — sem textão!). PROIBIDO citar OVR, rating ou força numérica!
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "replies": [
+    { "speaker": "${isCs2 ? "gaules" : "baiano"}", "name": "${isCs2 ? "Gaules" : "Baiano"}", "role": "${isCs2 ? "Streamer" : "Ilha das Lendas"}", "text": "Resposta curta e direta..." },
+    { "speaker": "${isCs2 ? "apoka" : "mylon"}", "name": "${isCs2 ? "Apoka" : "Mylon"}", "role": "${isCs2 ? "Analista" : "Comentarista"}", "text": "Contraponto curto..." }
+  ]
+}`;
+
+  return callGeminiJson<{ replies: AIRoundtableLine[] }>(prompt, 460);
 }
 
 // ---------------------------------------------------------------------------
