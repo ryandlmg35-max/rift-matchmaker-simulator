@@ -146,7 +146,12 @@ export function SwissStageView({
     [...teams, ...(championship.formerTeams ?? [])].map((t) => [t.id, t] as const),
   );
   const { rec, pre, rounds, finishedAt } = buildSwiss(phase);
-  const totalTeams = Math.max(rec.size, teams.length);
+  const totalTeams =
+    rec.size > 0
+      ? rec.size
+      : phase.seededTeamIds && phase.seededTeamIds.length > 0
+        ? phase.seededTeamIds.length
+        : teams.length;
   const maxRounds = W + L - 1;
   const colCount = Math.max(rounds.length + 1, maxRounds + 1);
 
