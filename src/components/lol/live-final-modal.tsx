@@ -825,9 +825,7 @@ export function LiveFinalModal({
           championships,
           career: storeCareer,
           game: (championship.game ?? "lol") as "lol" | "cs2",
-          currentChampionship: championship,
-          teamA,
-          teamB,
+          focusTeamNames: [teamA.name, teamB.name],
         });
         const res = await generateTrashTalkWithAI({
           championshipName: championship.name,

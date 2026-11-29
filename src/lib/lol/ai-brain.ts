@@ -238,11 +238,11 @@ export function buildSimulatorUniverseContext(params: {
       const entry = Object.values(career.intlPlayers).find(
         (p) => p.ign.trim().toLowerCase() === key,
       );
-      if (entry && (entry.worldsTitles > 0 || entry.msiTitles > 0 || entry.finalsMvps > 0)) {
+      if (entry && (entry.worldsTitles > 0 || entry.msiTitles > 0 || entry.intlMvps > 0)) {
         const badges: string[] = [];
         if (entry.worldsTitles > 0) badges.push(`${entry.worldsTitles}x Campeão Mundial`);
         if (entry.msiTitles > 0) badges.push(`${entry.msiTitles}x Campeão MSI`);
-        if (entry.finalsMvps > 0) badges.push(`${entry.finalsMvps}x Finals MVP`);
+        if (entry.intlMvps > 0) badges.push(`${entry.intlMvps}x MVP Internacional`);
         goatHighlights.push(`${entry.ign} (${badges.join(", ")})`);
       }
     }

@@ -267,7 +267,7 @@ export function TeamProfileDrawer({
         offeredSalaryK: offeredSalary,
         offeredSplits: contractSplits,
         offeredSignOnBonusK: signOnBonus,
-        reluctanceReason: negotiatingItem.status === "refused" ? negotiatingItem.reason : undefined,
+        reluctanceReason: negotiatingItem.status === "uninterested" ? negotiatingItem.reason : undefined,
         universeContext,
       });
       setAiDecision(res);
@@ -792,19 +792,19 @@ export function TeamProfileDrawer({
           type="button"
           onClick={() => openNegotiation(item)}
           title={
-            item.status === "refused"
+            item.status === "uninterested"
               ? "Negociação difícil — tente convencer com uma proposta forte"
               : "Abrir negociação de contrato"
           }
           className={`rounded border px-2.5 py-1 text-[10px] font-bold uppercase transition-all ${
-            item.status === "refused"
+            item.status === "uninterested"
               ? "border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/25"
               : item.status === "expensive"
                 ? "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
                 : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
           }`}
         >
-          {item.status === "refused" ? "Tentar Negociar" : "Negociar"}
+          {item.status === "uninterested" ? "Tentar Negociar" : "Negociar"}
         </button>
       </div>
     </div>
@@ -1985,7 +1985,7 @@ export function TeamProfileDrawer({
               </button>
             </div>
 
-            {negotiatingItem.status === "refused" && negotiatingItem.reason && (
+            {negotiatingItem.status === "uninterested" && negotiatingItem.reason && (
               <div className="rounded-xl border border-rose-500/40 bg-rose-950/25 p-2.5 text-[11px] font-mono text-rose-300">
                 ⚠️ <strong>Resistência inicial:</strong> {negotiatingItem.reason}. Vai exigir uma proposta forte (salário alto ou luvas) para convencê-lo!
               </div>

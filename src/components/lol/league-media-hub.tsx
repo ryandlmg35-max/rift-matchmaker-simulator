@@ -29,7 +29,7 @@ import {
 } from "@/lib/lol/ai-brain";
 import { ensureRoster, pickStarters, playerOverall, rosterStrength } from "@/lib/lol/players";
 import { getMomentumState, seasonRecords } from "@/lib/lol/momentum";
-import { countImportStarters, getLocalIdentityStatus } from "@/lib/lol/transfers";
+import { getLocalIdentityStatus } from "@/lib/lol/transfers";
 import { useStore } from "@/lib/lol/store";
 import { PlayerAvatar } from "./player-avatar";
 import { TeamLogo } from "./team-logo";
@@ -227,16 +227,14 @@ export function LeagueMediaHub({
   }, [phases, teams, records]);
 
   const universeContext = useMemo(() => {
-    const topTwo = leagueSnapshot.ranked.slice(0, 2).map((r) => r.team);
+    const topTwo = leagueSnapshot.ranked.slice(0, 2).map((r) => r.team.name);
     return buildSimulatorUniverseContext({
       championships,
       career,
       game,
-      currentChampionship: championship,
-      teamA: topTwo[0],
-      teamB: topTwo[1],
+      focusTeamNames: topTwo,
     });
-  }, [championships, career, game, championship, leagueSnapshot.ranked]);
+  }, [championships, career, game, leagueSnapshot.ranked]);
 
   // --- Handlers ---
   const handleGenerateSocial = async () => {
@@ -307,7 +305,7 @@ export function LeagueMediaHub({
       const roster = ensureRoster(targetTeam) ?? [];
       const starters = pickStarters(roster);
       const rec = records.get(targetTeam.id);
-      const importsCount = countImportStarters(starters, targetTeam.region || championship.region);
+      const importsCount = getLocalIdentityStatus(starters, targetTeam.region || championship.region).importsCount;
       if (isGeminiEnabled()) {
         const res = await generateManagerDilemmaWithAI({
           championshipName: championship.name,

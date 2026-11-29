@@ -4065,12 +4065,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const nextAlerts = [
           {
             id: uid(),
+            kind: "rival_raid" as const,
+            playerIgn,
             title:
               computedLevel >= 2
                 ? `🔥 Guerra aberta com ${victimTeamName}!`
                 : `😠 ${victimTeamName} irritada no mercado`,
-            detail: statement || defaultMsg,
-            kind: "warning" as const,
+            message: statement || defaultMsg,
             createdAt: now,
           },
           ...(club.alerts ?? []),
@@ -4080,19 +4081,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (computedLevel >= 2 && counterTarget) {
           const alreadyHas = nextOffers.some(
             (o) =>
-              normKey(o.buyerTeamName) === victimKey &&
+              normKey(o.fromTeamName) === victimKey &&
               normKey(o.playerIgn) === normKey(counterTarget.playerIgn),
           );
           if (!alreadyHas) {
             nextOffers = [
               {
                 id: uid(),
-                buyerTeamName: victimTeamName,
-                buyerRegion: "RIVAL",
+                fromTeamName: victimTeamName,
+                fromRegion: "RIVAL",
                 playerIgn: counterTarget.playerIgn,
                 playerRole: counterTarget.role,
-                offerAmount: counterTarget.offerK,
-                reason: `🔥 REVIDE! ${victimTeamName} quer dar o troco e roubar ${counterTarget.playerIgn} da ${club.teamName}!`,
+                amount: counterTarget.offerK,
+                isBiggerClub: true,
                 createdAt: now,
               },
               ...nextOffers,

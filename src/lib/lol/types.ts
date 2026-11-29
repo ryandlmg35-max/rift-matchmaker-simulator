@@ -372,7 +372,7 @@ export interface ClubOffer {
 
 export interface ClubAlert {
   id: string;
-  kind: "unhappy_bench" | "unhappy_results" | "rejected_offer" | "sponsor" | "prize";
+  kind: "unhappy_bench" | "unhappy_results" | "rejected_offer" | "sponsor" | "prize" | "rival_raid";
   playerIgn?: string;
   title: string;
   message: string;
