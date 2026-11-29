@@ -145,11 +145,46 @@ export function LeagueMediaHub({
       controlledTeamSummary = `${myTeam.name} (${rec?.w ?? 0}V-${rec?.l ?? 0}D, ${idStatus.importsCount} imports titulares — ${idStatus.label})`;
     }
 
+    // Mapeamento EXATO de quais times estão em CADA fase/stage (ex: Stage 1 vs Stage 2 vs Stage 3 vs Playoffs)
+    const phasesDetailedSummary = phases
+      .map((ph) => {
+        const phRec = seasonRecords([ph]);
+        const activeIds = Array.from(
+          new Set([
+            ...(ph.seededTeamIds ?? []),
+            ...ph.matches.flatMap((m) => [m.teamAId, m.teamBId]).filter((x): x is string => Boolean(x)),
+            ...(ph.groups ?? []).flatMap((g) => g.teamIds),
+          ]),
+        );
+        const directIds = ph.directTeamIds ?? [];
+        const fmtTeam = (id: string) => {
+          const tm = teamById.get(id);
+          if (!tm) return null;
+          const r = phRec.get(id);
+          return r && r.played > 0 ? `${tm.name} (${r.w}V-${r.l}D)` : tm.name;
+        };
+        const activeList = activeIds.map(fmtTeam).filter(Boolean).join(", ");
+        const directList = directIds.map((id) => teamById.get(id)?.name).filter(Boolean).join(", ");
+        const openPairs = ph.matches
+          .filter((m) => !m.winnerId && !m.bye && m.teamAId && m.teamBId)
+          .slice(0, 8)
+          .map((m) => `${teamById.get(m.teamAId!)?.name ?? "?"} vs ${teamById.get(m.teamBId!)?.name ?? "?"}`)
+          .join(" | ");
+        const parts: string[] = [];
+        if (activeList) parts.push(`Times jogando NESTA fase: [${activeList}]`);
+        if (directList) parts.push(`Times PRÉ-CLASSIFICADOS esperando nesta fase: [${directList}]`);
+        if (openPairs) parts.push(`Próximos confrontos abertos: ${openPairs}`);
+        if (parts.length === 0) parts.push("Aguardando definição da fase anterior");
+        return `- ${ph.name}: ${parts.join(" · ")}`;
+      })
+      .join("\n");
+
     return {
       ranked,
       standingsSummary: standingsSummary || "Liga recém-iniciada (sem jogos concluídos ainda)",
       recentMatchesSummary: recentMatchesSummary || "Aguardando primeiras rodadas",
       controlledTeamSummary,
+      phasesDetailedSummary,
     };
   }, [teams, phases, records, controlledName, championship.region]);
 
@@ -427,6 +462,7 @@ export function LeagueMediaHub({
           game,
           standingsSummary: leagueSnapshot.standingsSummary,
           recentMatchesSummary: leagueSnapshot.recentMatchesSummary,
+          phasesDetailedSummary: leagueSnapshot.phasesDetailedSummary,
           allLeaguesSummary,
           universeContext,
         });
@@ -494,6 +530,7 @@ export function LeagueMediaHub({
           recentDialogue: updatedDialogue,
           allLeaguesSummary,
           standingsSummary: leagueSnapshot.standingsSummary,
+          phasesDetailedSummary: leagueSnapshot.phasesDetailedSummary,
           universeContext,
         });
         const replies = Array.isArray(res?.replies) ? res.replies : [];

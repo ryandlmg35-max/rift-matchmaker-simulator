@@ -828,6 +828,7 @@ export async function generateRoundtablePodcastWithAI(params: {
   game: GameId;
   standingsSummary: string;
   recentMatchesSummary: string;
+  phasesDetailedSummary?: string;
   allLeaguesSummary?: string;
   universeContext?: string;
 }): Promise<{ episodeTitle: string; hotTake: string; dialogue: AIRoundtableLine[] }> {
@@ -846,8 +847,9 @@ export async function generateRoundtablePodcastWithAI(params: {
 ${castDesc}
 
 CENÁRIO DE ${params.championshipName} ${params.season ?? ""}:
-- Tabela desta liga: ${params.standingsSummary}
+- Tabela geral desta liga: ${params.standingsSummary}
 - Jogos recentes: ${params.recentMatchesSummary}
+${params.phasesDetailedSummary ? `- FASES E TIMES EXATOS DE ${params.championshipName} (RESPEITE QUAL TIME ESTÁ EM QUAL STAGE/FASE!):\n${params.phasesDetailedSummary}` : ""}
 ${params.allLeaguesSummary ? `- PANORAMA DE TODAS AS LIGAS DO SIMULADOR: ${params.allLeaguesSummary}` : ""}
 ${params.universeContext ?? ""}
 REGRAS:
@@ -874,6 +876,7 @@ export async function debateWithBroadcastersAI(params: {
   recentDialogue: AIRoundtableLine[];
   allLeaguesSummary: string;
   standingsSummary: string;
+  phasesDetailedSummary?: string;
   universeContext?: string;
 }): Promise<{ replies: AIRoundtableLine[] }> {
   const isCs2 = params.game === "cs2";
@@ -899,6 +902,7 @@ ${castDesc}
 
 PANORAMA COMPLETO DE TODO O SIMULADOR AGORA (use para responder sobre QUALQUER liga, time, jogador, transferência, Hall da Fama ou torneio internacional!):
 - Liga aberta agora (${params.championshipName}): ${params.standingsSummary}
+${params.phasesDetailedSummary ? `- FASES E TIMES EXATOS EM CADA STAGE DE ${params.championshipName} (ATENÇÃO CRÍTICA — NUNCA MISTURE TIMES DE STAGES DIFERENTES!):\n${params.phasesDetailedSummary}` : ""}
 - TODAS AS LIGAS DO SIMULADOR: ${params.allLeaguesSummary}
 ${params.universeContext ?? ""}
 ÚLTIMAS FALAS DA MESA:
@@ -909,7 +913,7 @@ O CONVIDADO (USUÁRIO) ACABOU DE DIZER AO VIVO:
 
 REGRAS:
 1. Escolha 2 apresentadores/streamers diferentes da bancada acima para responder DIRETAMENTE ao usuário (o segundo pode concordar ou discordar do primeiro e do usuário!).
-2. Analise os DADOS REAIS de todo o simulador acima (qualquer campeonato que o usuário citou, Hall da Fama, GOATs, guerras de mercado, elencos, tabela) para dar respostas super inteligentes, engraçadas e precisas!
+2. REGRA DE OURO: Confira EXATAMENTE quais times estão listados em cada fase/stage acima! Se o usuário perguntar sobre o Stage 1, cite APENAS times que estão listados no Stage 1 — JAMAIS cite um time que está pré-classificado esperando no Stage 2 ou Stage 3 como se estivesse jogando o Stage 1!
 3. Falas CURTAS e naturais (máx 28 palavras cada — sem textão!). PROIBIDO citar OVR, rating ou força numérica!
 
 Retorne EXCLUSIVAMENTE JSON válido:
