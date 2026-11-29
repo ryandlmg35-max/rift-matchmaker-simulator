@@ -63,6 +63,12 @@ export const StandingsTable = memo(function StandingsTable({
   const rows = useMemo(() => computeStandings(phase, group), [phase, group]);
   const teamById = useMemo(() => Object.fromEntries(teams.map((t) => [t.id, t])), [teams]);
   const relegateSet = useMemo(() => new Set(relegateTeamIds ?? []), [relegateTeamIds]);
+  // Quantas vagas de rebaixamento pertencem a este grupo — sempre FIXAS nas últimas posições da tabela!
+  const relegateSlots = useMemo(() => {
+    if (relegateSet.size === 0) return 0;
+    const countInGroup = rows.filter((r) => relegateSet.has(r.teamId)).length;
+    return Math.min(countInGroup, Math.max(0, rows.length - qualifySlots));
+  }, [rows, relegateSet, qualifySlots]);
   const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null);
 
   return (
@@ -95,7 +101,7 @@ export const StandingsTable = memo(function StandingsTable({
             const t = teamById[r.teamId];
             const teamStrength = rosterStrength(t?.roster);
             const inQualify = qualifySlots > 0 && i < qualifySlots;
-            const inRelegate = !inQualify && relegateSet.has(r.teamId);
+            const inRelegate = !inQualify && relegateSlots > 0 && i >= rows.length - relegateSlots;
             const isExpanded = expandedTeamId === r.teamId;
             return (
               <Fragment key={r.teamId}>
