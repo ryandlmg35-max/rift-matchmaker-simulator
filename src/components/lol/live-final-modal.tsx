@@ -1220,6 +1220,12 @@ export function LiveFinalModal({
                 : "Grande Final Oficial"
           }
           accentColor={championship.accentColor}
+          isInternational={
+            Boolean(simContext.ctx.isIntl) ||
+            championship.isInternational === true ||
+            championship.internationalLevel === "major" ||
+            championship.internationalLevel === "minor"
+          }
           bestOf={match.bestOf}
           teamA={teamA}
           teamB={teamB}

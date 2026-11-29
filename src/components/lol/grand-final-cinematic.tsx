@@ -173,6 +173,7 @@ export function GrandFinalCinematic({
   arenaUrl,
   arenaLabel,
   accentColor,
+  isInternational = false,
   bestOf,
   teamA,
   teamB,
@@ -187,6 +188,7 @@ export function GrandFinalCinematic({
   arenaUrl?: string;
   arenaLabel?: string;
   accentColor?: string;
+  isInternational?: boolean;
   bestOf: number;
   teamA: Team;
   teamB: Team;
@@ -201,18 +203,27 @@ export function GrandFinalCinematic({
   const [muted, setMuted] = useState(false);
   const [needsSound, setNeedsSound] = useState(false);
   const [runId, setRunId] = useState(0);
-  const hasAudioTrack = kind === "worlds";
+  const hasAudioTrack = true;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const mutedRef = useRef(false);
   mutedRef.current = muted;
+
+  const audioSrc =
+    kind === "worlds"
+      ? "/audio/worlds-theme.mp3"
+      : kind === "msi" || isInternational
+        ? "/audio/intl-theme.mp3"
+        : "/audio/regional-theme.mp3";
+  const targetVolume =
+    kind === "worlds" ? 0.85 : kind === "msi" || isInternational ? 0.78 : 0.62;
 
   useEffect(() => {
     setStage(0);
     let audio: HTMLAudioElement | null = null;
 
-    if (kind === "worlds" && typeof window !== "undefined") {
-      audio = new Audio("/audio/worlds-theme.mp3");
-      audio.volume = 0.85;
+    if (typeof window !== "undefined") {
+      audio = new Audio(audioSrc);
+      audio.volume = targetVolume;
       audio.muted = mutedRef.current;
       audioRef.current = audio;
       audio.play().catch(() => {
@@ -255,7 +266,7 @@ export function GrandFinalCinematic({
         }, 60);
       }
     };
-  }, [runId, isCompact, kind]);
+  }, [runId, isCompact, audioSrc, targetVolume]);
 
   const accentA = teamA.color || "#38bdf8";
   const accentB = teamB.color || "#f43f5e";
