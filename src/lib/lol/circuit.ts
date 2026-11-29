@@ -886,9 +886,12 @@ export function isCopaGlobalChampName(name?: string | null): boolean {
  * - Playoffs: Mata-Mata 8 times (Quartas → Semis → Grande Final MD5)
  */
 export function buildCopaGlobalClubCupPhases(teams: Team[]): Phase[] {
-  const top8Ids = teams.slice(0, 8).map((t) => t.id);
-  const mid8Ids = teams.slice(8, 16).map((t) => t.id);
-  const stage1Ids = teams.slice(16, 32).map((t) => t.id);
+  const total = teams.length;
+  const topCount = total >= 24 ? 8 : Math.floor(total / 4);
+  const midCount = total >= 24 ? 8 : Math.floor(total / 4);
+  const top8Ids = teams.slice(0, topCount).map((t) => t.id);
+  const mid8Ids = teams.slice(topCount, topCount + midCount).map((t) => t.id);
+  const stage1Ids = teams.slice(topCount + midCount, 32).map((t) => t.id);
 
   const stage1Config: PhaseConfig = {
     kind: "swiss",

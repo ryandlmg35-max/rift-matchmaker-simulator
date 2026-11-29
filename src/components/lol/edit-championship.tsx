@@ -16,6 +16,7 @@ import type {
 } from "@/lib/lol/types";
 import { useStore, type Division } from "@/lib/lol/store";
 import { buildPhaseMatches, emptyCustomSpec, shuffle, uid } from "@/lib/lol/generate";
+import { buildCopaGlobalClubCupPhases, isCopaGlobalChampName } from "@/lib/lol/circuit";
 import { isPlayInPhase, planInternationalField } from "@/lib/lol/international";
 import { fileToLogo } from "@/lib/lol/image";
 import { LOCAL_REGIONS } from "@/lib/lol/local-teams";
@@ -466,6 +467,28 @@ export function EditChampionshipDialog({
 
       // A primeira fase da série é semeada com os times da PRÓPRIA série.
       const isFirst = idx === 0;
+
+      // Rift Masters / Copa Global: preserva o escalonamento em 3 Stages (#17-#32, #9-#16, #1-#8)
+      if (division === 1 && isFirst && isCopaGlobalChampName(c.name) && poolTeams.length >= 8) {
+        const gameKey = (c.game ?? "lol") as "lol" | "cs2";
+        const ledger = career[gameKey] ?? {};
+        const sortedByRank = [...poolTeams].sort((a, b) => {
+          const la = ledger[a.name.trim().toLowerCase()];
+          const lb = ledger[b.name.trim().toLowerCase()];
+          return (
+            (lb?.points ?? 0) - (la?.points ?? 0) ||
+            (lb?.rating ?? 50) - (la?.rating ?? 50) ||
+            (lb?.titles ?? 0) - (la?.titles ?? 0) ||
+            a.name.localeCompare(b.name)
+          );
+        });
+        return {
+          ...c,
+          teams: sortedByRank,
+          phases: buildCopaGlobalClubCupPhases(sortedByRank),
+        };
+      }
+
       const teamIds = isFirst ? poolTeams.map((t) => t.id) : [];
 
       let groups: Group[] = [];

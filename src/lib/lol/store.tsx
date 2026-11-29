@@ -2065,6 +2065,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       } else {
         next = ensureDefaultLoLInternationalChampionships(next, careerRef.current);
       }
+
+      // Auto-correção para Rift Masters se todos os 32 times caíram no Stage 1 sem jogos disputados
+      next = next.map((c) => {
+        if (!isCopaGlobalChampName(c.name) || c.teams.length < 24 || c.phases.length < 3) return c;
+        const p0 = c.phases[0];
+        const hasPlayed = c.phases.some((p) => p.matches.some((m) => !!m.winnerId));
+        const stage1Teams = new Set(
+          p0.matches.flatMap((m) => [m.teamAId, m.teamBId]).filter((x): x is string => !!x),
+        );
+        if (!hasPlayed && stage1Teams.size > 16) {
+          const gameKey = (c.game ?? "lol") as "lol" | "cs2";
+          const ledger = careerRef.current[gameKey] ?? {};
+          const sortedByRank = [...c.teams].sort((a, b) => {
+            const la = ledger[a.name.trim().toLowerCase()];
+            const lb = ledger[b.name.trim().toLowerCase()];
+            return (
+              (lb?.points ?? 0) - (la?.points ?? 0) ||
+              (lb?.rating ?? 50) - (la?.rating ?? 50) ||
+              (lb?.titles ?? 0) - (la?.titles ?? 0) ||
+              a.name.localeCompare(b.name)
+            );
+          });
+          return {
+            ...c,
+            teams: sortedByRank,
+            phases: buildCopaGlobalClubCupPhases(sortedByRank),
+          };
+        }
+        return c;
+      });
     } catch {
       /* ignore */
     }
@@ -3079,6 +3109,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             );
           }
 
+          // Rift Masters / Copa Global de Clubes: 3 Stages Suíços escalonados pelo Ranking Global!
+          // #17–#32 começam no Stage 1, #9–#16 aguardam no Stage 2 e #1–#8 aguardam no Stage 3.
+          if (division === 1 && isCopaGlobalChampName(c.name) && divisionPool.length >= 8) {
+            const gameKey = (c.game ?? "lol") as "lol" | "cs2";
+            const ledger = career[gameKey] ?? {};
+            const sortedByRank = [...divisionPool].sort((a, b) => {
+              const la = ledger[a.name.trim().toLowerCase()];
+              const lb = ledger[b.name.trim().toLowerCase()];
+              return (
+                (lb?.points ?? 0) - (la?.points ?? 0) ||
+                (lb?.rating ?? 50) - (la?.rating ?? 50) ||
+                (lb?.titles ?? 0) - (la?.titles ?? 0) ||
+                a.name.localeCompare(b.name)
+              );
+            });
+            return {
+              ...c,
+              teams: sortedByRank,
+              phases: buildCopaGlobalClubCupPhases(sortedByRank),
+              updatedAt: Date.now(),
+            };
+          }
+
           const teamIds = divisionPool.map((t) => t.id);
           return mapDivisionPhases(c, division, (phases) =>
             phases.map((p, phaseIndex) => {
@@ -3154,9 +3207,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               .filter((x): x is string => !!x && !eliminatedInPrev.has(x)),
           ),
         );
-        const fallbackIds = (phase.directTeamIds ?? divisionTeams(c, division).map((t) => t.id)).filter(
-          (id) => !eliminatedInPrev.has(id),
-        );
+        const fallbackIds = (
+          (phase.seededTeamIds && phase.seededTeamIds.length >= 2
+            ? phase.seededTeamIds
+            : phase.directTeamIds) ?? divisionTeams(c, division).map((t) => t.id)
+        ).filter((id) => !eliminatedInPrev.has(id));
         const teamIds = field.length >= 2 ? field : fallbackIds;
         if (teamIds.length < 2) return c;
         return mapDivisionPhases(c, division, (phases) =>
