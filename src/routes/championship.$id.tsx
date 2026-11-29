@@ -48,6 +48,7 @@ import msiArena from "@/assets/msi-arena.jpg.asset.json";
 import { OffseasonMarketDialog } from "@/components/lol/offseason-market";
 import { TitleFavoritesPanel } from "@/components/lol/title-favorites-panel";
 import { LeagueMediaHub } from "@/components/lol/league-media-hub";
+import { isCopaGlobalChampName } from "@/lib/lol/circuit";
 import { TeamProfileDrawer } from "@/components/lol/team-profile-drawer";
 import { CountryFlag } from "@/components/lol/country-flag";
 import { PlayerAvatar } from "@/components/lol/player-avatar";
@@ -112,6 +113,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     advanceToNextSplit,
     createNextSplit,
     advanceInternationalEdition,
+    seedCopaGlobalFromRanking,
   } = useStore();
   const isIntl = championship ? isInternationalChamp(championship) : false;
   const [activePhaseId, setActivePhaseId] = useState<string | null>(null);
@@ -1201,6 +1203,74 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                 }
               }}
             />
+
+            {/* Copa Global de Clubes: botão direto para classificar Top 32 pelo Ranking Global de Clubes */}
+            {isCopaGlobalChampName(championship.name) &&
+            !championship.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId))) ? (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-cyan-400/50 bg-cyan-950/30 p-4">
+                <div className="space-y-1">
+                  <div className="font-display text-lg font-bold uppercase tracking-wider text-cyan-300">
+                    🌍 Copa Global de Clubes · Classificação pelo Ranking Global
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Classifica os <strong>32 melhores clubes do Ranking Global</strong> (não depende de ganhar liga local):
+                    <strong> #17–#32</strong> abrem no Stage 1, <strong>#9–#16</strong> esperam no Stage 2 e o <strong>Top 8</strong> espera no Stage 3!
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const count = seedCopaGlobalFromRanking(championship.id);
+                    if (count > 0) {
+                      toast.success(
+                        `🌍 Top ${count} do Ranking Global classificados! Stage 1 (#17–#32) pronto para jogar!`,
+                      );
+                    }
+                  }}
+                  className="rounded-lg border border-cyan-400 bg-cyan-500/20 px-4 py-2 font-display text-sm font-bold uppercase tracking-wider text-cyan-200 transition-colors hover:bg-cyan-500/35"
+                >
+                  🌍 Classificar Top 32 pelo Ranking
+                </button>
+              </div>
+            ) : null}
+
+            {/* Times pré-classificados esperando no Stage 2 / Stage 3 antes da fase começar */}
+            {currentPhase.kind === "swiss" &&
+            currentPhase.matches.length === 0 &&
+            (currentPhase.directTeamIds?.length ?? 0) > 0 ? (
+              <div className="mb-4 rounded-xl border border-gold/40 bg-black/45 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-display text-base font-bold uppercase tracking-wider text-gold">
+                      ⏳ {currentPhase.directTeamIds!.length} Clubes Pré-Classificados Esperando Nesta Fase
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Assim que a fase anterior terminar, clique em <strong>Puxar classificados</strong> acima para juntar esses {currentPhase.directTeamIds!.length} clubes com os classificados e iniciar a Fase Suíça!
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {currentPhase.directTeamIds!.map((tid, idx) => {
+                    const tm = poolTeams.find((x) => x.id === tid);
+                    if (!tm) return null;
+                    return (
+                      <div
+                        key={tid}
+                        className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/60 px-2.5 py-2"
+                      >
+                        <TeamLogo team={tm} size={26} />
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-bold text-bone">{tm.name}</div>
+                          <div className="font-mono text-[10px] text-gold">
+                            Seed #{idx + 1} · {tm.region || "INTL"}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
 
             {currentPhase.internationalPlayIn && !currentPhase.skipped ? (
               <div className="mb-4">

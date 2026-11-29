@@ -70,8 +70,12 @@ export { propagateBracketWinner };
 import { buildCs2InitialCareer, buildCs2SeedChampionships, getCs2TeamRoster } from "./cs2-seed";
 import { detectLeaguePreset, getOfficialLogo } from "./official-logos";
 import {
+  ANNUAL_CIRCUIT,
   advanceInternationalEdition,
+  buildCopaGlobalClubCupPhases,
   ensureDefaultLoLInternationalChampionships,
+  isCopaGlobalChampName,
+  pickInternationalTeams,
 } from "./circuit";
 import { compressExistingLogo, deepCompressLogos, getStorageUsage } from "./image";
 import {
@@ -1271,6 +1275,8 @@ interface StoreCtx {
    * Retorna true se bem-sucedido.
    */
   advanceInternationalEdition: (championshipId: string) => boolean;
+  /** Puxa o Top 32 do Ranking Global de Clubes para a Copa Global de Clubes (3 Stages Suíços + Playoffs). */
+  seedCopaGlobalFromRanking: (championshipId: string) => number;
   exportChampionship: (id: string) => string;
   importChampionship: (json: string) => { ok: boolean; error?: string };
   saveChampionToHistory: (
@@ -1944,8 +1950,15 @@ function load(): Championship[] {
         const base = ensureInternationalHost(
           ensureTeamLogos(ensureTeamRosters(migrateChampionship({ ...c, game: c.game ?? "lol" }))),
         );
+        const migratedPhases =
+          isCopaGlobalChampName(base.name) &&
+          base.teams.length === 0 &&
+          base.phases.some((p) => p.kind === "groups")
+            ? buildCopaGlobalClubCupPhases([])
+            : base.phases;
         return {
           ...base,
+          phases: migratedPhases,
           history: deduplicateHistoryList(base.history),
           serieB: base.serieB
             ? { ...base.serieB, history: deduplicateHistoryList(base.serieB.history) }
@@ -4074,6 +4087,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setLiveLocalSim((prev) => ({ ...prev, completed: false }));
   }, []);
 
+  const seedCopaGlobalFromRanking = useCallback<StoreCtx["seedCopaGlobalFromRanking"]>(
+    (championshipId) => {
+      const def = ANNUAL_CIRCUIT.find((e) => e.id === "global-open-64");
+      if (!def) return 0;
+      const top32 = pickInternationalTeams(championshipsRef.current, def, careerRef.current);
+      if (top32.length < 4) return 0;
+      const nextPhases = buildCopaGlobalClubCupPhases(top32);
+      setChampionships((prev) =>
+        prev.map((c) => {
+          if (c.id !== championshipId) return c;
+          return ensureTeamLogos(
+            ensureTeamRosters({
+              ...c,
+              teams: top32,
+              phases: nextPhases,
+              internationalLevel: "minor",
+              isInternational: true,
+              updatedAt: Date.now(),
+            }),
+          );
+        }),
+      );
+      return top32.length;
+    },
+    [],
+  );
+
   const applyClubDilemmaEffect = useCallback<StoreCtx["applyClubDilemmaEffect"]>(
     ({
       championshipId,
@@ -4531,6 +4571,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       createNextSplit,
       advanceToNextSplit,
       advanceInternationalEdition: advanceInternationalEditionCallback,
+      seedCopaGlobalFromRanking,
       runGlobalTransferWindow: runGlobalTransferWindowCallback,
       exportChampionship: (id) => {
         const c = championships.find((x) => x.id === id);
@@ -4607,6 +4648,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       createNextSplit,
       advanceToNextSplit,
       advanceInternationalEditionCallback,
+      seedCopaGlobalFromRanking,
       runGlobalTransferWindowCallback,
       saveChampionToHistory,
       resetCareer,

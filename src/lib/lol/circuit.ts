@@ -26,6 +26,7 @@ import {
   playInStructure,
 } from "./international";
 import { detectLeaguePreset, getOfficialLogo, OFFICIAL_REGION_LOGOS } from "./official-logos";
+import { ensureRoster, rosterStrength } from "./players";
 import { REAL_ROSTERS } from "./real-rosters";
 import {
   archiveCompletedChampions,
@@ -269,40 +270,58 @@ export const ANNUAL_CIRCUIT: CircuitEventDef[] = [
   {
     id: "global-open-64",
     name: "Copa Global de Clubes",
-    shortName: "Copa Global 64",
+    shortName: "Copa Global 32",
     month: 8, // Agosto (entre o Rift Rivals e o Worlds)
     level: "minor",
     accentColor: "#06b6d4",
     logo: OFFICIAL_REGION_LOGOS.GlobalMasters ?? OFFICIAL_REGION_LOGOS.SuperCup,
     category: "minor",
     cycle: 3,
-    qualifiesFrom: "Todas as Ligas, Séries A/B e Convidados Globais (64 Clubes)",
+    qualifiesFrom: "Top 32 do Ranking Global de Clubes (#17–#32 Stage 1 · #9–#16 Stage 2 · #1–#8 Stage 3)",
     description:
-      "O maior torneio da história em número de participantes: 64 clubes de todo o mundo! Vale a maior premiação em dinheiro do circuito (+$900k pro campeão), experiência internacional para clubes menores e bônus de vaga na corrida pelo Worlds.",
-    formatSummary: "16 Grupos GSL (64 Times) → Mata-Mata 32 Times (Bo3 / Final Bo5)",
+      "Torneio global estilo Mundial com 32 clubes classificados pelo Ranking Global de Clubes (não pelas ligas locais) e peso um pouco menor que o Worlds. Três Stages Suíços progressivos até o Mata-Mata de 8 times.",
+    formatSummary: "Stage 1 Suíço (16) → Stage 2 Suíço (+8) → Stage 3 Suíço (+Top 8) → Playoffs (8)",
     matchPatterns: ["copa global", "global open", "64 times", "grand slam"],
-    suggestedTeamCount: 64,
+    suggestedTeamCount: 32,
     buildPhases: () => [
       {
-        name: "Fase de Grupos Global (16 Grupos)",
-        kind: "groups",
+        name: "Stage 1 · Fase Suíça (#17–#32)",
+        kind: "swiss",
         config: {
-          kind: "groups",
-          groupCount: 16,
-          format: "gsl",
-          qualifiersPerGroup: 2,
-          bestOf: 1,
-          doubleRoundRobin: false,
+          kind: "swiss",
+          winsToAdvance: 3,
+          lossesToEliminate: 3,
+          defaultBestOf: 1,
         },
       },
       {
-        name: "Mata-Mata Global (32 Times)",
+        name: "Stage 2 · Fase Suíça (#9–#16 + 8)",
+        kind: "swiss",
+        config: {
+          kind: "swiss",
+          winsToAdvance: 3,
+          lossesToEliminate: 3,
+          defaultBestOf: 1,
+        },
+      },
+      {
+        name: "Stage 3 · Fase Suíça (Top 8 + 8)",
+        kind: "swiss",
+        config: {
+          kind: "swiss",
+          winsToAdvance: 3,
+          lossesToEliminate: 3,
+          defaultBestOf: 1,
+        },
+      },
+      {
+        name: "Playoffs · Mata-Mata (8 Times)",
         kind: "bracket",
         config: {
           kind: "bracket",
-          slots: 32,
+          slots: 8,
           type: "single",
-          defaultBestOf: 3,
+          defaultBestOf: 5,
           finalBestOf: 5,
           bracketReset: false,
           mode: "auto",
@@ -756,63 +775,72 @@ export function pickInternationalTeams(
       }
     }
   } else if (def.id === "global-open-64") {
-    // 🌍 COPA GLOBAL DE CLUBES (64 TIMES): junta clubes da Série A, Série B e banco real até 64!
-    const pushIfNew = (team: Team, reg: string) => {
-      if (picked.length >= 64) return;
+    // 🌍 COPA GLOBAL DE CLUBES (32 TIMES PELO RANKING GLOBAL DE CLUBES):
+    // Classificação independente de títulos locais — entram os 32 melhores do Ranking de Clubes!
+    // #1–#8 vão direto pro Stage 3 · #9–#16 vão direto pro Stage 2 · #17–#32 abrem no Stage 1.
+    const poolByName = new Map<string, Team>();
+
+    const registerCandidate = (team: Team, fallbackReg: string) => {
       const k = team.name.toLowerCase().trim();
-      if (!k || seenNames.has(k)) return;
-      seenNames.add(k);
-      picked.push({
+      if (!k || poolByName.has(k)) return;
+      poolByName.set(k, {
         ...team,
         id: uid(),
-        region: team.region || reg,
+        region: team.region || fallbackReg,
         logo: team.logo || getOfficialLogo(team.name, "lol"),
       });
     };
 
-    // 1. Primeiro puxa os times das ligas ativas (Série A) em rodízio entre regiões
-    const queues = officialRegions.map((reg) => ({
-      reg,
-      list: [...(regionalRankings.get(reg) ?? [])],
-    }));
-    let added = true;
-    while (picked.length < 64 && added) {
-      added = false;
-      for (const q of queues) {
-        const next = q.list.shift();
-        if (next) {
-          pushIfNew(next, q.reg);
-          added = true;
+    // 1. Coleta todos os clubes das ligas ativas (Série A e Série B)
+    for (const c of allChampionships) {
+      if ((c.game ?? "lol") !== "lol") continue;
+      if (/copa do mundo|world cup|seleções|selecoes/i.test(c.name ?? "")) continue;
+      const reg = normalizeRegion(c.region ?? "");
+      for (const t of [...c.teams, ...(c.serieB?.teams ?? [])]) {
+        registerCandidate(t, reg);
+      }
+    }
+
+    // 2. Complementa com clubes reais do banco global (REAL_ROSTERS) caso haja menos de 32
+    if (poolByName.size < 32) {
+      for (const [reg, list] of Object.entries(REAL_ROSTERS)) {
+        for (const st of list) {
+          registerCandidate(
+            {
+              id: uid(),
+              name: st.name,
+              tag: st.name.replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase() || "CLB",
+              region: reg,
+              players: st.players.filter((p) => !p.sub).map((p) => p.ign),
+            },
+            reg,
+          );
         }
       }
     }
 
-    // 2. Depois puxa clubes da Série B das ligas ativas
-    for (const c of allChampionships) {
-      if ((c.game ?? "lol") !== "lol" || !c.serieB) continue;
-      const reg = normalizeRegion(c.region ?? "");
-      for (const t of c.serieB.teams) {
-        if (picked.length >= 64) break;
-        pushIfNew(t, reg);
-      }
-    }
-
-    // 3. Completa até 64 times com clubes reais do banco global (REAL_ROSTERS)
-    for (const [reg, list] of Object.entries(REAL_ROSTERS)) {
-      if (picked.length >= 64) break;
-      for (const st of list) {
-        if (picked.length >= 64) break;
-        pushIfNew(
-          {
-            id: uid(),
-            name: st.name,
-            tag: st.name.replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase() || "CLB",
-            region: reg,
-            players: st.players.filter((p) => !p.sub).map((p) => p.ign),
-          },
-          reg,
+    const careerTable = career?.lol ?? {};
+    const rankScore = (t: Team): number => {
+      const entry = careerTable[t.name.toLowerCase().trim()];
+      if (entry) {
+        return (
+          (entry.points ?? 0) * 10 +
+          (entry.rating ?? 50) * 4 +
+          (entry.titles ?? 0) * 120 +
+          (entry.wins ?? 0) * 2
         );
       }
+      // Fallback caso o clube ainda não tenha histórico no ranking: usa força do elenco
+      return (rosterStrength(ensureRoster(t)) ?? 55) * 3;
+    };
+
+    const sortedTop32 = Array.from(poolByName.values())
+      .sort((a, b) => rankScore(b) - rankScore(a) || a.name.localeCompare(b.name))
+      .slice(0, 32);
+
+    for (const t of sortedTop32) {
+      seenNames.add(t.name.toLowerCase().trim());
+      picked.push(t);
     }
   } else if (def.id === "worlds") {
     // 🏆 WORLDS: Vagas dinâmicas por região do Hall da Fama + bônus de +1 vaga ao campeão do MSI!
@@ -846,6 +874,91 @@ export function pickInternationalTeams(
  * Cria um objeto completo de campeonato baseado na definição oficial do circuito,
  * nos classificados do split correspondente e gera TODAS as fases, chaves, grupos e confrontos prontos.
  */
+export function isCopaGlobalChampName(name?: string | null): boolean {
+  return /copa global|global open|64 times|grand slam/i.test(name ?? "");
+}
+
+/**
+ * Monta as 4 fases oficiais da Copa Global de Clubes (3 Stages Suíços + Playoffs 8):
+ * - Stage 1: #17–#32 do Ranking (16 times, avançam 8)
+ * - Stage 2: #9–#16 esperando (`directTeamIds`) + 8 do Stage 1 = 16 times (avançam 8)
+ * - Stage 3: #1–#8 esperando (`directTeamIds`) + 8 do Stage 2 = 16 times (avançam 8)
+ * - Playoffs: Mata-Mata 8 times (Quartas → Semis → Grande Final MD5)
+ */
+export function buildCopaGlobalClubCupPhases(teams: Team[]): Phase[] {
+  const top8Ids = teams.slice(0, 8).map((t) => t.id);
+  const mid8Ids = teams.slice(8, 16).map((t) => t.id);
+  const stage1Ids = teams.slice(16, 32).map((t) => t.id);
+
+  const stage1Config: PhaseConfig = {
+    kind: "swiss",
+    winsToAdvance: 3,
+    lossesToEliminate: 3,
+    defaultBestOf: 1,
+  };
+  const stage2Config: PhaseConfig = {
+    kind: "swiss",
+    winsToAdvance: 3,
+    lossesToEliminate: 3,
+    defaultBestOf: 1,
+  };
+  const stage3Config: PhaseConfig = {
+    kind: "swiss",
+    winsToAdvance: 3,
+    lossesToEliminate: 3,
+    defaultBestOf: 1,
+  };
+  const playoffConfig: PhaseConfig = {
+    kind: "bracket",
+    slots: 8,
+    type: "single",
+    defaultBestOf: 5,
+    finalBestOf: 5,
+    bracketReset: false,
+    mode: "auto",
+  };
+
+  return [
+    {
+      id: uid(),
+      name: "Stage 1 · Fase Suíça (#17–#32)",
+      kind: "swiss",
+      config: stage1Config,
+      matches: stage1Ids.length >= 2 ? buildPhaseMatches(stage1Config, stage1Ids, []) : [],
+      seededTeamIds: stage1Ids,
+      advanceCount: 8,
+    },
+    {
+      id: uid(),
+      name: "Stage 2 · Fase Suíça (#9–#16 + 8)",
+      kind: "swiss",
+      config: stage2Config,
+      matches: [],
+      seededTeamIds: [],
+      directTeamIds: mid8Ids,
+      advanceCount: 8,
+    },
+    {
+      id: uid(),
+      name: "Stage 3 · Fase Suíça (Top 8 + 8)",
+      kind: "swiss",
+      config: stage3Config,
+      matches: [],
+      seededTeamIds: [],
+      directTeamIds: top8Ids,
+      advanceCount: 8,
+    },
+    {
+      id: uid(),
+      name: "Playoffs · Mata-Mata (8 Times)",
+      kind: "bracket",
+      config: playoffConfig,
+      matches: [],
+      seededTeamIds: [],
+    },
+  ];
+}
+
 export function buildChampionshipFromCircuitDef(
   def: CircuitEventDef,
   year: number,
@@ -854,6 +967,28 @@ export function buildChampionshipFromCircuitDef(
 ): Championship {
   const teams = pickInternationalTeams(existingChampionships, def, career);
   const fullName = `${def.name} ${year}`;
+
+  if (def.id === "global-open-64") {
+    const venue = pickInternationalHost(fullName, "lol", `${year}`, career);
+    return {
+      id: uid(),
+      name: fullName,
+      game: "lol",
+      region: "Internacional",
+      season: `${year}`,
+      logo: def.logo,
+      accentColor: def.accentColor,
+      teams,
+      phases: buildCopaGlobalClubCupPhases(teams),
+      countsTowardsRanking: true,
+      internationalLevel: def.level,
+      isInternational: true,
+      scheduledMonth: def.month,
+      ...venue,
+      updatedAt: Date.now(),
+    };
+  }
+
   const draftPhases = def.buildPhases().map((p) => ({
     id: uid(),
     name: p.name,
