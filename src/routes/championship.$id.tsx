@@ -1381,7 +1381,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                 : currentPhase.groups.map((g) => (
                     <div key={g.id} className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_auto]">
                       <StandingsTable
-                        teams={poolTeams}
+                        teams={matchLookupTeams}
                         phase={currentPhase}
                         group={g}
                         qualifySlots={
