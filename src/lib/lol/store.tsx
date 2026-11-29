@@ -3260,35 +3260,65 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const pKey = normClubKey(offer.playerIgn);
 
       if (accept) {
-        let soldPlayer: Player | undefined;
-        setChampionships((prev) =>
-          prev.map((c) => {
+        const buyerKey = normClubKey(offer.fromTeamName);
+        setChampionships((prev) => {
+          // 1) Localiza o objeto completo do jogador vendido ANTES de iterar os times/ligas
+          // (evita falhar quando o time comprador aparece antes do vendedor no array ou em outra liga)
+          let soldPlayer: Player | undefined;
+          for (const c of prev) {
+            if ((c.game ?? "lol") !== game) continue;
+            for (const t of [...c.teams, ...(c.serieB?.teams ?? [])]) {
+              if (normClubKey(t.name) === myKey) {
+                const found = (t.roster ?? ensureRoster(t) ?? []).find(
+                  (p) => normClubKey(p.ign) === pKey,
+                );
+                if (found) {
+                  soldPlayer = { ...found };
+                  break;
+                }
+              }
+            }
+            if (soldPlayer) break;
+          }
+
+          return prev.map((c) => {
             if ((c.game ?? "lol") !== game) return c;
             const patchList = (teams: Team[]) =>
               teams.map((t) => {
                 if (normClubKey(t.name) === myKey) {
-                  const found = t.roster?.find((p) => normClubKey(p.ign) === pKey);
-                  if (found) soldPlayer = found;
-                  const nextRoster = (t.roster ?? []).filter((p) => normClubKey(p.ign) !== pKey);
+                  const baseRoster = t.roster ?? ensureRoster(t) ?? [];
+                  const nextRoster = baseRoster.filter((p) => normClubKey(p.ign) !== pKey);
                   return {
                     ...t,
                     roster: nextRoster,
+                    manualRoster: true,
                     players: nextRoster.filter((p) => !p.sub).map((p) => p.ign),
                   };
                 }
-                if (normClubKey(t.name) === normClubKey(offer.fromTeamName) && soldPlayer) {
-                  const cur = t.roster ?? [];
+                if (normClubKey(t.name) === buyerKey && soldPlayer) {
+                  const cur = [...(t.roster ?? ensureRoster(t) ?? [])];
                   if (!cur.some((p) => normClubKey(p.ign) === pKey)) {
+                    const existingStarterIdx = cur.findIndex(
+                      (p) => !p.sub && p.role === soldPlayer!.role,
+                    );
+                    const soldOvr = playerOverall(soldPlayer);
+                    const shouldStart =
+                      existingStarterIdx === -1 ||
+                      soldOvr >= playerOverall(cur[existingStarterIdx]);
+                    if (shouldStart && existingStarterIdx >= 0) {
+                      cur[existingStarterIdx] = { ...cur[existingStarterIdx], sub: true };
+                    }
                     const joined: Player = {
                       ...soldPlayer,
                       id: uid(),
-                      sub: cur.some((p) => !p.sub && p.role === soldPlayer!.role),
+                      sub: !shouldStart,
                       contractSplits: 2,
                     };
                     const nextRoster = [...cur, joined];
                     return {
                       ...t,
                       roster: nextRoster,
+                      manualRoster: true,
                       players: nextRoster.filter((p) => !p.sub).map((p) => p.ign),
                     };
                   }
@@ -3301,8 +3331,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               serieB: c.serieB ? { ...c.serieB, teams: patchList(c.serieB.teams) } : undefined,
               updatedAt: Date.now(),
             };
-          }),
-        );
+          });
+        });
 
         setCareer((prev) => {
           if (!prev.controlledClub) return prev;
