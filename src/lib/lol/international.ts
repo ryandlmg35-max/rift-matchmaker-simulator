@@ -707,23 +707,24 @@ export function getOfficialRegionRanking(
     const baseWorlds = rank <= 2 ? 4 : rank <= 4 ? 3 : 2;
     const baseMsi = rank <= 4 ? 2 : 1;
 
-    // Escala dinâmica de vagas por força real da região (sem teto fixo de 4/2):
-    // Quanto mais forte e dominante a região fica no cenário internacional, mais vagas conquista.
+    // Escala dinâmica de vagas por força real — benefício EXCLUSIVO das regiões Major (Top 2 do ranking):
+    // Quanto mais forte e dominante uma região do Top 2 fica, mais vagas ela ganha em Worlds e MSI.
+    // Regiões fora do Top 2 ficam na cota padrão da sua faixa (#3–#4: 3W/2M · #5–#6: 2W/1M).
     const powerScore =
       data.momentumScore + Math.round(Math.max(0, data.intlPoints) * 0.22) + data.titles * 8;
 
     let worldsBonus = 0;
-    if (powerScore >= 220) worldsBonus = 4;
-    else if (powerScore >= 150) worldsBonus = 3;
-    else if (powerScore >= 90) worldsBonus = 2;
-    else if (powerScore >= 40) worldsBonus = 1;
-    else if (data.momentumScore <= -20 && data.recentEditions >= 2) worldsBonus = -1;
-
     let msiBonus = 0;
-    if (powerScore >= 195) msiBonus = 3;
-    else if (powerScore >= 120) msiBonus = 2;
-    else if (powerScore >= 55) msiBonus = 1;
-    else if (data.momentumScore <= -25 && data.recentEditions >= 2) msiBonus = -1;
+    if (isTop2) {
+      if (powerScore >= 220) worldsBonus = 4;
+      else if (powerScore >= 150) worldsBonus = 3;
+      else if (powerScore >= 90) worldsBonus = 2;
+      else if (powerScore >= 40) worldsBonus = 1;
+
+      if (powerScore >= 195) msiBonus = 3;
+      else if (powerScore >= 120) msiBonus = 2;
+      else if (powerScore >= 55) msiBonus = 1;
+    }
 
     const worldsSlots = clamp(baseWorlds + worldsBonus, 1, 8);
     const msiSlots = clamp(baseMsi + msiBonus, 1, 5);
@@ -731,10 +732,8 @@ export function getOfficialRegionRanking(
     const slotDelta = worldsSlots - baseWorlds;
     const slotReason =
       slotDelta > 0
-        ? `+${slotDelta} vaga(s) por força internacional`
-        : slotDelta < 0
-          ? `${slotDelta} vaga por queda recente`
-          : undefined;
+        ? `+${slotDelta} vaga(s) bônus (Top 2 Major dominante)`
+        : undefined;
 
     let trend: "up" | "down" | "stable" = "stable";
     if (data.latestEdCoef !== null) {
