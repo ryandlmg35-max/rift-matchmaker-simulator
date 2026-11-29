@@ -1209,10 +1209,10 @@ ${params.ecosystemReport}
 ${params.universeContext ?? ""}
 ${params.userPetition ? `\nPETIÇÃO / RECLAMAÇÃO ENVIADA POR UM DIRIGENTE:\n"${params.userPetition.replace(/"/g, '\\"')}"\nVocê NÃO é obrigado a obedecer — analise friamente se faz bem pro ecossistema! Pode aprovar, recusar com firmeza ou fazer o oposto se achar melhor pro jogo.\n` : ""}
 AÇÕES REAIS QUE VOCÊ PODE DECRETAR (escolha EXATAMENTE 1 actionType):
-1. "points_deduction": PUNIÇÃO PESADA — arranca pontos do Ranking Global (pointsDeducted: 100 a 250), reduz ELO, derruba cultura (-15) e aplica multa pesada ($500k) em um clube (targetClubName).
-2. "transfer_ban": EMBARGO DE MERCADO — proíbe um clube (targetClubName) de contratar qualquer jogador nesta temporada e abala cultura/sinergia (-15/-10).
-3. "suspend_star": SUSPENSÃO DE ESTRELA — suspende/pune um jogador titular específico (targetClubName + targetPlayerIgn) por conduta antidesportiva/vazamento/aposta, derrubando severamente sua forma/mentalidade/mecânica e destruindo a sinergia do time (-15).
-4. "fine_club": MULTA PESADA + INTERVENÇÃO — multa pesada (fineK: 600 a 2000), -18 cultura, -12 sinergia e queda brusca de momento (-15) no clube (targetClubName).
+1. "points_deduction": PERDA DE PONTOS NO RANKING — arranca pontos do Ranking Global (pointsDeducted: 100 a 300) e aplica multa pesada ($500k) em um clube (targetClubName).
+2. "transfer_ban": EMBARGO DE MERCADO — proíbe um clube (targetClubName) de contratar qualquer jogador nesta temporada.
+3. "suspend_star": SUSPENSÃO COMPETITIVA DE JOGADOR — afasta um titular específico (targetClubName + targetPlayerIgn) para o banco e força o clube a escalar reserva/base no lugar por conduta antidesportiva, vazamento de scrim ou violação de integridade.
+4. "fine_club": MULTA FINANCEIRA PESADA — aplica multa pesada (fineK: 600 a 2000) no caixa do clube (targetClubName).
 5. "set_import_cap": muda o limite global de estrangeiros (importCap: 2, 3 ou null para liberar tudo).
 6. "meta_patch": lança um patch sísmico alterando metaMode ("normal" | "fearless" | "chaotic") para sacudir a dominância global.
 7. "luxury_tax": ajusta o multiplicador de multas/taxas de mercado (taxMultiplier: entre 0.85 e 2.0).

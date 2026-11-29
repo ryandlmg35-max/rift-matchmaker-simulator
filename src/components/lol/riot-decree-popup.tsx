@@ -14,22 +14,22 @@ function getConsequenceLine(decree: RiotDecree): string {
       return `Consequência: Multas e taxas de contratação no mercado ajustadas para ${(decree.taxMultiplier ?? 1).toFixed(2)}x.`;
     case "points_deduction": {
       const club = decree.targetClubName ?? "Clube punido";
-      const pts = decree.pointsDeducted ?? 150;
-      return `Consequência: ${club} perdeu ${pts} pontos no Ranking Global, -4 ELO, -15 cultura e $500k de multa.`;
+      const pts = decree.pointsDeducted ?? 180;
+      return `Consequência: ${club} perdeu ${pts} pontos no Ranking Global e sofreu multa de $500k.`;
     }
     case "transfer_ban": {
       const club = decree.targetClubName ?? "Clube punido";
-      return `Consequência: ${club} está PROIBIDO de contratar novos jogadores nesta temporada (-15 cultura, -10 sinergia).`;
+      return `Consequência: ${club} está PROIBIDO de contratar novos jogadores nesta temporada.`;
     }
     case "suspend_star": {
       const club = decree.targetClubName ?? "Clube punido";
-      const ign = decree.targetPlayerIgn ? `${decree.targetPlayerIgn} (${club})` : `estrela da ${club}`;
-      return `Consequência: ${ign} sofreu suspensão disciplinar (-6 clutch, -6 mentalidade, -4 mecânica) e o elenco perdeu -15 sinergia.`;
+      const ign = decree.targetPlayerIgn ? `${decree.targetPlayerIgn} (${club})` : `titular da ${club}`;
+      return `Consequência: ${ign} foi afastado para o banco por suspensão — reserva/base assumiu a vaga titular.`;
     }
     case "fine_club": {
       const club = decree.targetClubName ?? "Clube punido";
-      const fine = decree.fineK ? `$${decree.fineK}k de multa, ` : "";
-      return `Consequência: ${club} sofreu ${fine}-18 cultura, -12 sinergia e -15 de momento na liga.`;
+      const fine = decree.fineK ? `$${decree.fineK}k` : "$1000k";
+      return `Consequência: ${club} recebeu multa financeira oficial de ${fine}.`;
     }
     default:
       return "Consequência: Regulamento atual mantido pela entidade.";

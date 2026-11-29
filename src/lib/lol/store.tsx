@@ -4304,11 +4304,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           };
         }
 
-        // Perda de pontos no Ranking Global + queda de ELO!
+        // Perda de pontos no Ranking Global (sem tocar em ELO/atributos!)
         let nextGameTable = prev[game];
         if (fullDecree.actionType === "points_deduction" && fullDecree.targetClubName) {
           const tKey = fullDecree.targetClubName.trim().toLowerCase();
-          const pts = Math.max(80, Math.min(350, Math.round(fullDecree.pointsDeducted ?? 150)));
+          const pts = Math.max(100, Math.min(350, Math.round(fullDecree.pointsDeducted ?? 180)));
           const existing = nextGameTable?.[tKey];
           if (existing) {
             nextGameTable = {
@@ -4316,17 +4316,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               [tKey]: {
                 ...existing,
                 points: Math.max(0, existing.points - pts),
-                rating: Math.max(25, Math.round((existing.rating ?? 50) - 4)),
               },
             };
           }
         }
 
-        // Se a Riot multou ou deduziu pontos do clube controlado pelo usuário, desconta pesado do caixa!
+        // Se a Riot multou ou deduziu pontos do clube controlado pelo usuário, desconta direto do caixa!
         let nextControlled = prev.controlledClub;
         const fineAmount =
           fullDecree.actionType === "fine_club"
-            ? Math.max(500, fullDecree.fineK ?? 900)
+            ? Math.max(600, fullDecree.fineK ?? 1000)
             : fullDecree.actionType === "points_deduction"
               ? Math.max(400, fullDecree.fineK ?? 500)
               : 0;
@@ -4352,87 +4351,60 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         };
       });
 
-      // Aplica consequências esportivas PESADAS no clube alvo em todas as ligas do jogo
-      const punitiveActions = new Set([
-        "fine_club",
-        "points_deduction",
-        "transfer_ban",
-        "suspend_star",
-      ]);
-      if (punitiveActions.has(fullDecree.actionType) && fullDecree.targetClubName) {
+      // Suspensão competitiva REAL de jogador: afasta o titular para o banco (sem nerfar OVR/atributos)
+      // e promove o reserva da função (ou novato da base) para jogar no lugar!
+      if (fullDecree.actionType === "suspend_star" && fullDecree.targetClubName) {
         const targetKey = normKey(fullDecree.targetClubName);
         const targetIgnKey = fullDecree.targetPlayerIgn?.trim().toLowerCase() || "";
         setChampionships((prev) =>
           prev.map((c) => {
             if ((c.game ?? "lol") !== game) return c;
-            const affectedTeamIds: string[] = [];
+            const usedIgns = new Set<string>();
+            for (const tm of [...c.teams, ...(c.serieB?.teams ?? [])]) {
+              for (const pl of tm.roster ?? []) usedIgns.add(normKey(pl.ign));
+            }
             const patch = (teams: Team[]) =>
               teams.map((t) => {
                 if (normKey(t.name) !== targetKey) return t;
-                affectedTeamIds.push(t.id);
-                const cultureHit =
-                  fullDecree.actionType === "fine_club"
-                    ? 18
-                    : fullDecree.actionType === "points_deduction" ||
-                        fullDecree.actionType === "transfer_ban"
-                      ? 15
-                      : 12;
-                const synergyHit =
-                  fullDecree.actionType === "suspend_star"
-                    ? 15
-                    : fullDecree.actionType === "fine_club"
-                      ? 12
-                      : 10;
+                const baseRoster = ensureRoster(t) ?? [];
+                const starters = pickStarters(baseRoster);
+                const chosen =
+                  (targetIgnKey
+                    ? baseRoster.find((p) => !p.sub && p.ign.trim().toLowerCase() === targetIgnKey)
+                    : undefined) ??
+                  [...starters].sort((a, b) => playerOverall(b) - playerOverall(a))[0];
+                if (!chosen) return t;
 
-                let nextRoster = t.roster;
-                if (fullDecree.actionType === "suspend_star") {
-                  const baseRoster = ensureRoster(t) ?? [];
-                  const starters = pickStarters(baseRoster);
-                  const chosen =
-                    (targetIgnKey
-                      ? baseRoster.find((p) => p.ign.trim().toLowerCase() === targetIgnKey)
-                      : undefined) ??
-                    [...starters].sort((a, b) => playerOverall(b) - playerOverall(a))[0];
-                  if (chosen) {
-                    nextRoster = applyPlayerDeltas(baseRoster, {
-                      [chosen.id]: {
-                        clutch: -6,
-                        mentality: -6,
-                        mechanics: -4,
-                        consistency: -4,
-                      },
-                    });
-                  }
+                let nextRoster = baseRoster.map((p) =>
+                  p.id === chosen.id ? { ...p, sub: true } : p,
+                );
+                const existingSubIdx = nextRoster.findIndex(
+                  (p) => p.id !== chosen.id && p.sub && p.role === chosen.role,
+                );
+                if (existingSubIdx >= 0) {
+                  nextRoster[existingSubIdx] = { ...nextRoster[existingSubIdx], sub: false };
+                } else {
+                  const emergencyRookie = generateAcademyRookie({
+                    role: chosen.role,
+                    region: t.region || c.region,
+                    fallbackCountry: chosen.country,
+                    seedKey: `riot-ban:${c.id}:${t.id}:${chosen.id}:${Date.now()}`,
+                    usedIgns,
+                  });
+                  nextRoster = [...nextRoster, emergencyRookie];
                 }
-
                 return {
                   ...t,
                   roster: nextRoster,
-                  culture: Math.max(10, Math.round((t.culture ?? 50) - cultureHit)),
-                  synergy: Math.max(0, Math.round((t.synergy ?? 15) - synergyHit)),
+                  manualRoster: true,
+                  players: nextRoster.filter((p) => !p.sub).map((p) => p.ign),
                 };
               });
 
-            const nextTeams = patch(c.teams);
-            const nextSerieB = c.serieB ? { ...c.serieB, teams: patch(c.serieB.teams) } : c.serieB;
-            let nextMomentum = c.momentum;
-            if (affectedTeamIds.length > 0) {
-              nextMomentum = { ...(c.momentum ?? {}) };
-              for (const tid of affectedTeamIds) {
-                const curM = nextMomentum[tid] ?? { form: 50, streak: 0 };
-                const baseForm = Number.isFinite(curM.form) ? curM.form : 50;
-                nextMomentum[tid] = {
-                  ...curM,
-                  form: Math.max(10, Math.round(baseForm - 15)),
-                  lastDelta: -15,
-                };
-              }
-            }
             return {
               ...c,
-              teams: nextTeams,
-              serieB: nextSerieB,
-              momentum: nextMomentum,
+              teams: patch(c.teams),
+              serieB: c.serieB ? { ...c.serieB, teams: patch(c.serieB.teams) } : c.serieB,
             };
           }),
         );
