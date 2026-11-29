@@ -770,7 +770,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
           background: `linear-gradient(180deg, ${championship.accentColor ?? "oklch(0.28 0.06 240)"}22 0%, transparent 100%)`,
         }}
       >
-        <div className="mx-auto max-w-6xl px-6 py-8">
+        <div className="mx-auto w-full max-w-[1920px] px-4 sm:px-6 lg:px-8 py-8">
           <div className="flex items-center gap-4">
             {championship.logo ? (
               <img
@@ -942,7 +942,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
         </div>
       </section>
 
-      <main className="mx-auto max-w-6xl px-6 py-8">
+      <main className="mx-auto w-full max-w-[1920px] px-4 sm:px-6 lg:px-8 py-6">
         {showMediaTab ? (
           <LeagueMediaHub
             championship={championship}

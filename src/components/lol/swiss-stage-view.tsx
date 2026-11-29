@@ -212,7 +212,7 @@ export function SwissStageView({
     const loses = finishBoxes(col).filter((b) => (b as { key: string }).key.startsWith("l"));
     if (!ordered.length && !wins.length && !loses.length) return null;
     return (
-      <div key={col} className="flex w-64 shrink-0 flex-col gap-4">
+      <div key={col} className="flex min-w-0 flex-1 flex-col gap-4">
         {wins}
         {ordered.map(([key, list]) => {
           const [gw, gl] = key.split("-").map(Number);
@@ -260,9 +260,9 @@ export function SwissStageView({
   const openMatch = openId ? phase.matches.find((m) => m.id === openId) : null;
 
   return (
-    <div className="space-y-4">
-      <div className="overflow-x-auto rounded-lg border border-border bg-muted/30 p-4">
-        <div className="flex min-w-max items-start gap-6">{columns}</div>
+    <div className="w-full space-y-4">
+      <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        {columns}
       </div>
       <p className="text-xs text-muted-foreground">
         Toque num confronto para ver detalhes ou jogar a partida. {W} vitórias classificam, {L}{" "}
