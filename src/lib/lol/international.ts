@@ -700,13 +700,41 @@ export function getOfficialRegionRanking(
     const rank = index + 1;
     const isTop2 = rank <= 2;
 
-    // Sequência 100% organizada pela posição no ranking:
-    // #1 e #2 (Top 2): 4 Worlds · 2 MSI · 2 Global Masters
-    // #3 e #4:         3 Worlds · 2 MSI · 1 Global Masters
-    // #5 e #6:         2 Worlds · 1 MSI · 1 Global Masters
-    const worldsSlots = rank <= 2 ? 4 : rank <= 4 ? 3 : 2;
-    const msiSlots = rank <= 4 ? 2 : 1;
+    // Vagas base pela posição no ranking:
+    // #1 e #2 (Top 2): 4 Worlds · 2 MSI
+    // #3 e #4:         3 Worlds · 2 MSI
+    // #5 e #6:         2 Worlds · 1 MSI
+    const baseWorlds = rank <= 2 ? 4 : rank <= 4 ? 3 : 2;
+    const baseMsi = rank <= 4 ? 2 : 1;
+
+    // Escala dinâmica de vagas por força real da região (sem teto fixo de 4/2):
+    // Quanto mais forte e dominante a região fica no cenário internacional, mais vagas conquista.
+    const powerScore =
+      data.momentumScore + Math.round(Math.max(0, data.intlPoints) * 0.22) + data.titles * 8;
+
+    let worldsBonus = 0;
+    if (powerScore >= 220) worldsBonus = 4;
+    else if (powerScore >= 150) worldsBonus = 3;
+    else if (powerScore >= 90) worldsBonus = 2;
+    else if (powerScore >= 40) worldsBonus = 1;
+    else if (data.momentumScore <= -20 && data.recentEditions >= 2) worldsBonus = -1;
+
+    let msiBonus = 0;
+    if (powerScore >= 195) msiBonus = 3;
+    else if (powerScore >= 120) msiBonus = 2;
+    else if (powerScore >= 55) msiBonus = 1;
+    else if (data.momentumScore <= -25 && data.recentEditions >= 2) msiBonus = -1;
+
+    const worldsSlots = clamp(baseWorlds + worldsBonus, 1, 8);
+    const msiSlots = clamp(baseMsi + msiBonus, 1, 5);
     const globalMastersSlots = isTop2 ? 2 : 1;
+    const slotDelta = worldsSlots - baseWorlds;
+    const slotReason =
+      slotDelta > 0
+        ? `+${slotDelta} vaga(s) por força internacional`
+        : slotDelta < 0
+          ? `${slotDelta} vaga por queda recente`
+          : undefined;
 
     let trend: "up" | "down" | "stable" = "stable";
     if (data.latestEdCoef !== null) {
@@ -727,7 +755,8 @@ export function getOfficialRegionRanking(
       intlPoints: data.intlPoints,
       momentumScore: data.momentumScore,
       recentEditions: data.recentEditions,
-      slotDelta: 0,
+      slotDelta,
+      slotReason,
       trend,
       rank,
       isTop2,
@@ -1205,18 +1234,14 @@ export const PLAY_IN_CLASSIFICATION_LABEL = "Classificação";
 
 /**
  * Quantidade ideal de classificados do play-in com base no número de inscritos.
- * O play-in é fase de eliminação (nunca classifica 100% dos participantes):
- * - 2 ou 3 times: 1 classificado
- * - 4 ou 5 times: 2 classificados (50% de avanço)
- * - 6 ou 7 times: 3 classificados
- * - 8+ times: 4 classificados (teto oficial de Worlds/MSI)
+ * Escala automaticamente conforme o número de times cresce (sempre ~50% de avanço).
  */
 export function computePlayInQualifiers(playInCount: number): number {
   if (playInCount <= 1) return 0;
   if (playInCount === 2 || playInCount === 3) return 1;
   if (playInCount === 4 || playInCount === 5) return 2;
   if (playInCount === 6 || playInCount === 7) return 3;
-  return 4;
+  return Math.max(4, Math.floor(playInCount / 2));
 }
 
 export interface PlayInStructure {

@@ -380,23 +380,38 @@ function RankingPage() {
                         <>
                           <td className="px-4 py-3 text-center">
                             <span
-                              className={`inline-block border px-2.5 py-1 font-display text-lg ${
-                                stats.worldsSlots >= 4
-                                  ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-400"
-                                  : stats.worldsSlots >= 3
-                                    ? "border-gold/60 bg-gold/15 text-gold"
-                                    : "border-border bg-black/40 text-muted-foreground"
+                              title={stats.slotReason ?? "Vagas dinâmicas pela força da região"}
+                              className={`inline-flex items-center gap-1 border px-2.5 py-1 font-display text-lg ${
+                                stats.worldsSlots >= 5
+                                  ? "border-gold/70 bg-gold/20 text-gold"
+                                  : stats.worldsSlots >= 4
+                                    ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-400"
+                                    : stats.worldsSlots >= 3
+                                      ? "border-gold/60 bg-gold/15 text-gold"
+                                      : "border-border bg-black/40 text-muted-foreground"
                               }`}
                             >
                               {stats.worldsSlots}
+                              {stats.slotDelta !== 0 ? (
+                                <span
+                                  className={`font-mono text-[10px] font-bold ${
+                                    stats.slotDelta > 0 ? "text-emerald-300" : "text-red-400"
+                                  }`}
+                                >
+                                  {stats.slotDelta > 0 ? `+${stats.slotDelta}` : stats.slotDelta}
+                                </span>
+                              ) : null}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-center">
                             <span
+                              title={stats.slotReason ?? "Vagas dinâmicas pela força da região"}
                               className={`inline-block border px-2.5 py-1 font-display text-lg ${
-                                stats.msiSlots >= 2
-                                  ? "border-blood/50 bg-blood/15 text-blood"
-                                  : "border-border bg-black/40 text-muted-foreground"
+                                stats.msiSlots >= 3
+                                  ? "border-gold/70 bg-gold/20 text-gold"
+                                  : stats.msiSlots >= 2
+                                    ? "border-blood/50 bg-blood/15 text-blood"
+                                    : "border-border bg-black/40 text-muted-foreground"
                               }`}
                             >
                               {stats.msiSlots}
