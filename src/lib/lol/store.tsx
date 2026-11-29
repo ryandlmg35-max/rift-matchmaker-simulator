@@ -24,6 +24,8 @@ import type {
   Phase,
   Player,
   PlayoffsConfig,
+  RiotDecree,
+  RiotGlobalState,
   SerieB,
   SwissConfig,
   Team,
@@ -1277,6 +1279,8 @@ interface StoreCtx {
   advanceInternationalEdition: (championshipId: string) => boolean;
   /** Puxa o Top 32 do Ranking Global de Clubes para a Copa Global de Clubes (3 Stages Suíços + Playoffs). */
   seedCopaGlobalFromRanking: (championshipId: string) => number;
+  /** Aplica um decreto oficial da Riot Global (regras de import, patch de meta, taxa de luxo ou multa em clube). */
+  applyRiotDecree: (decree: Omit<RiotDecree, "id" | "createdAt">, game: GameId) => void;
   exportChampionship: (id: string) => string;
   importChampionship: (json: string) => { ok: boolean; error?: string };
   saveChampionToHistory: (
@@ -4120,6 +4124,87 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const applyRiotDecree = useCallback<StoreCtx["applyRiotDecree"]>(
+    (decreeInput, game) => {
+      const fullDecree: RiotDecree = {
+        ...decreeInput,
+        id: uid(),
+        createdAt: new Date().toISOString(),
+      };
+
+      // Atualiza as regras globais da Riot no CareerLedger
+      setCareer((prev) => {
+        const cur: RiotGlobalState = prev.riotGlobal ?? {
+          importCap: null,
+          metaMode: "normal",
+          taxMultiplier: 1,
+          decrees: [],
+        };
+        let nextState: RiotGlobalState = {
+          ...cur,
+          decrees: [fullDecree, ...cur.decrees].slice(0, 20),
+        };
+        if (fullDecree.actionType === "set_import_cap") {
+          nextState.importCap = fullDecree.importCap ?? null;
+        } else if (fullDecree.actionType === "meta_patch" && fullDecree.metaMode) {
+          nextState.metaMode = fullDecree.metaMode;
+        } else if (fullDecree.actionType === "luxury_tax" && typeof fullDecree.taxMultiplier === "number") {
+          nextState.taxMultiplier = Math.max(0.7, Math.min(2.5, fullDecree.taxMultiplier));
+        }
+
+        // Se a Riot multou o clube controlado pelo usuário, desconta direto do caixa!
+        let nextControlled = prev.controlledClub;
+        if (
+          fullDecree.actionType === "fine_club" &&
+          fullDecree.targetClubName &&
+          (fullDecree.fineK ?? 0) > 0 &&
+          nextControlled &&
+          nextControlled.game === game &&
+          normKey(nextControlled.teamName) === normKey(fullDecree.targetClubName)
+        ) {
+          nextControlled = addClubCashDelta(
+            nextControlled,
+            -(fullDecree.fineK ?? 0),
+            `⚖️ Multa Riot Global: ${fullDecree.title}`,
+          );
+        }
+
+        return {
+          ...prev,
+          controlledClub: nextControlled,
+          riotGlobal: nextState,
+        };
+      });
+
+      // Se a Riot puniu um clube, aplica queda de cultura em todas as ligas do jogo
+      if (fullDecree.actionType === "fine_club" && fullDecree.targetClubName) {
+        const targetKey = normKey(fullDecree.targetClubName);
+        setChampionships((prev) =>
+          prev.map((c) => {
+            if ((c.game ?? "lol") !== game) return c;
+            const patch = (teams: Team[]) =>
+              teams.map((t) =>
+                normKey(t.name) === targetKey
+                  ? { ...t, culture: Math.max(10, Math.round((t.culture ?? 50) - 8)) }
+                  : t,
+              );
+            return {
+              ...c,
+              teams: patch(c.teams),
+              serieB: c.serieB ? { ...c.serieB, teams: patch(c.serieB.teams) } : c.serieB,
+            };
+          }),
+        );
+      }
+
+      toast.message(`⚖️ Decreto Oficial da Riot: ${fullDecree.title}`, {
+        description: fullDecree.summaryEffect,
+        duration: 7000,
+      });
+    },
+    [],
+  );
+
   const applyClubDilemmaEffect = useCallback<StoreCtx["applyClubDilemmaEffect"]>(
     ({
       championshipId,
@@ -4578,6 +4663,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       advanceToNextSplit,
       advanceInternationalEdition: advanceInternationalEditionCallback,
       seedCopaGlobalFromRanking,
+      applyRiotDecree,
       runGlobalTransferWindow: runGlobalTransferWindowCallback,
       exportChampionship: (id) => {
         const c = championships.find((x) => x.id === id);
@@ -4655,6 +4741,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       advanceToNextSplit,
       advanceInternationalEditionCallback,
       seedCopaGlobalFromRanking,
+      applyRiotDecree,
       runGlobalTransferWindowCallback,
       saveChampionToHistory,
       resetCareer,

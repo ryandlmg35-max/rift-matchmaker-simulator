@@ -408,6 +408,31 @@ export interface ControlledClubState {
  * por jogo. Uma vez creditado, NUNCA é recalculado — resetar campeonatos,
  * remover times ou criar novas edições não mexe no que já foi ganho.
  */
+export interface RiotDecree {
+  id: string;
+  title: string;
+  statement: string;
+  actionType: "set_import_cap" | "fine_club" | "meta_patch" | "luxury_tax" | "status_quo";
+  summaryEffect: string;
+  targetClubName?: string;
+  importCap?: number | null;
+  fineK?: number;
+  metaMode?: "normal" | "fearless" | "chaotic";
+  taxMultiplier?: number;
+  createdAt: string;
+}
+
+export interface RiotGlobalState {
+  /** null = imports liberados; número (ex: 2 ou 3) = limite oficial decretado pela Riot */
+  importCap: number | null;
+  /** Modo de meta/patch vigente decretado pela Riot */
+  metaMode: "normal" | "fearless" | "chaotic";
+  /** Multiplicador de taxa/multas de mercado (1 = normal, >1 = taxa de luxo) */
+  taxMultiplier: number;
+  /** Histórico de comunicados e decretos oficiais da Riot Global */
+  decrees: RiotDecree[];
+}
+
 export interface CareerLedger {
   /** game → nome do time (minúsculo) → registro de carreira */
   lol?: Record<string, CareerTeam>;
@@ -431,6 +456,8 @@ export interface CareerLedger {
   seen?: Record<string, true>;
   /** Controle do teto máximo de pontos (+7) ganho por time em cada edição de liga doméstica. */
   domesticCap?: Record<string, number>;
+  /** Governança Global da Riot Games (regras dinâmicas decretadas pela IA) */
+  riotGlobal?: RiotGlobalState;
 }
 
 export interface RetiredPlayerRecord {

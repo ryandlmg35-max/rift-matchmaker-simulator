@@ -1,4 +1,4 @@
-import type { CareerLedger, Championship, GameId, Match, Player, Team } from "./types";
+import type { CareerLedger, Championship, GameId, Match, Player, RiotDecree, RiotGlobalState, Team } from "./types";
 import { getOfficialRegionRanking } from "./international";
 import { getLocalIdentityStatus } from "./transfers";
 import { pickStarters } from "./players";
@@ -325,6 +325,21 @@ export function buildSimulatorUniverseContext(params: {
           .join("; ")}`,
       );
     }
+  }
+
+  // 9. Decretos e Regras Oficiais da Riot Global
+  const riotState = career?.riotGlobal;
+  if (riotState) {
+    const ruleBits: string[] = [];
+    ruleBits.push(riotState.importCap === null ? "Imports: Liberados" : `Limite de Imports da Riot: máx ${riotState.importCap}`);
+    if (riotState.metaMode !== "normal") ruleBits.push(`Patch Global Riot: ${riotState.metaMode.toUpperCase()}`);
+    if (riotState.taxMultiplier !== 1) ruleBits.push(`Taxa de Luxo Riot: ${riotState.taxMultiplier.toFixed(2)}x`);
+    const lastDecree = riotState.decrees[0];
+    lines.push(
+      `- Governança Riot Global: ${ruleBits.join(" | ")}${
+        lastDecree ? ` (Último decreto: "${lastDecree.title}" — ${lastDecree.summaryEffect})` : ""
+      }`,
+    );
   }
 
   return lines.length > 0 ? `\nMEMÓRIA GLOBAL DO SIMULADOR (HALL DA FAMA & HISTÓRIA DO SAVE):\n${lines.join("\n")}\n` : "";
@@ -1078,6 +1093,125 @@ Retorne EXCLUSIVAMENTE JSON válido:
   const res = await callGeminiJson<TradeEvaluationAIResult>(prompt, 320);
   if (!res || !["accept", "counter", "reject"].includes(res.decision)) {
     throw new Error("Formato inesperado na avaliação de troca.");
+  }
+  return res;
+}
+
+// ---------------------------------------------------------------------------
+// 11. Comissário Global da Riot Games (IA de Raciocínio Profundo — dita as regras!)
+// ---------------------------------------------------------------------------
+
+async function callDeepGeminiJson<T>(prompt: string, maxOutputTokens = 700): Promise<T> {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    throw new Error("Configure sua chave da API Google AI primeiro.");
+  }
+
+  // Tenta modelos mais inteligentes com raciocínio profundo (Gemini 2.5 Pro -> Gemini 3 Flash com thinking -> Flash Lite)
+  const candidates: Array<{ model: string; thinkingBudget?: number }> = [
+    { model: "gemini-2.5-pro" },
+    { model: "gemini-3-flash-preview", thinkingBudget: 1024 },
+    { model: "gemini-flash-lite-latest" },
+  ];
+
+  let lastErr = "Erro ao consultar o Conselho Global da Riot.";
+  for (const cand of candidates) {
+    try {
+      const generationConfig: Record<string, unknown> = {
+        temperature: 0.75,
+        maxOutputTokens,
+        responseMimeType: "application/json",
+      };
+      if (typeof cand.thinkingBudget === "number") {
+        generationConfig.thinkingConfig = { thinkingBudget: cand.thinkingBudget };
+      }
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${cand.model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig,
+          }),
+        },
+      );
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        lastErr = errBody?.error?.message || `HTTP ${res.status} (${cand.model})`;
+        continue;
+      }
+      const data = await res.json();
+      const rawText: string =
+        data?.candidates?.[0]?.content?.parts
+          ?.map((p: { text?: string }) => p.text ?? "")
+          .join("") ?? "";
+      if (!rawText) {
+        lastErr = `Resposta vazia de ${cand.model}`;
+        continue;
+      }
+      const clean = rawText
+        .replace(/^```json\s*/i, "")
+        .replace(/^```\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+      return JSON.parse(clean) as T;
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : String(err);
+    }
+  }
+  throw new Error(lastErr);
+}
+
+export async function runRiotGlobalCouncilAI(params: {
+  game: GameId;
+  currentRules: RiotGlobalState;
+  ecosystemReport: string;
+  userPetition?: string;
+  universeContext?: string;
+}): Promise<Omit<RiotDecree, "id" | "createdAt">> {
+  const isCs2 = params.game === "cs2";
+  const orgName = isCs2 ? "Valve / Comitê Global de CS2" : "Riot Games Global Esports";
+
+  const prompt = `Você é o Comissário Global da ${orgName} — dono absoluto do jogo e do ecossistema competitivo.
+Você tem poder total para criar, mudar ou revogar regras, multar clubes abusivos, lançar patches de meta ou proteger o equilíbrio do cenário.
+
+REGRAS ATUAIS EM VIGOR:
+- Limite de Imports: ${params.currentRules.importCap === null ? "LIBERADO (sem limite)" : `MÁX ${params.currentRules.importCap} imports titulares`}
+- Meta / Patch Global: ${params.currentRules.metaMode}
+- Taxa de Luxo no Mercado: ${params.currentRules.taxMultiplier}x
+- Últimos decretos: ${params.currentRules.decrees.slice(0, 3).map((d) => `"${d.title}"`).join(", ") || "Nenhum ainda"}
+
+RELATÓRIO REAL DO ECOSSISTEMA DO SIMULADOR AGORA:
+${params.ecosystemReport}
+${params.universeContext ?? ""}
+${params.userPetition ? `\nPETIÇÃO / RECLAMAÇÃO ENVIADA POR UM DIRIGENTE:\n"${params.userPetition.replace(/"/g, '\\"')}"\nVocê NÃO é obrigado a obedecer — analise friamente se faz bem pro ecossistema! Pode aprovar, recusar com firmeza ou fazer o oposto se achar melhor pro jogo.\n` : ""}
+AÇÕES REAIS QUE VOCÊ PODE DECRETAR (escolha EXATAMENTE 1 actionType):
+1. "set_import_cap": muda o limite de imports (importCap: 2, 3 ou null para liberar tudo). Use se clubes estiverem abusando de 4-5 imports e destruindo identidade local, ou se quiser liberar o mercado.
+2. "fine_club": aplica multa real (fineK: 150 a 800) e queda de cultura num clube específico (targetClubName: nome exato de um clube do relatório) por assédio de mercado (poaching), guerra de diretorias ou violação de fair play.
+3. "meta_patch": lança um novo patch global alterando metaMode ("normal" | "fearless" | "chaotic") para sacudir a dominância de um supertime ou região.
+4. "luxury_tax": ajusta o multiplicador de multas/taxas de mercado (taxMultiplier: entre 0.85 e 1.8) para conter ou aquecer gastos absurdos.
+5. "status_quo": mantém as regras atuais e publica um comunicado oficial avaliando o cenário.
+
+REGRAS DE RESPOSTA:
+- Tom oficial, autoritário e realista de comunicado da ${orgName} em português do Brasil (curto e direto, máx 35 palavras no statement, sem citar OVR/números internos).
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "title": "Título oficial do decreto (máx 7 palavras)",
+  "statement": "Comunicado oficial da ${orgName} justificando a decisão (máx 35 palavras)",
+  "actionType": "set_import_cap" | "fine_club" | "meta_patch" | "luxury_tax" | "status_quo",
+  "summaryEffect": "Resumo curto do efeito prático (ex: 'Limite de imports fixado em 2' ou 'SPACE multada em $400k')",
+  "targetClubName": "Nome exato do clube se actionType for fine_club",
+  "importCap": 2,
+  "fineK": 400,
+  "metaMode": "fearless",
+  "taxMultiplier": 1.4
+}`;
+
+  const res = await callDeepGeminiJson<Omit<RiotDecree, "id" | "createdAt">>(prompt, 700);
+  if (!res || !res.title || !res.actionType) {
+    throw new Error("Resposta inválida do Conselho Global.");
   }
   return res;
 }

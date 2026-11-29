@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Plus, RotateCcw, Trophy, Trash2, CalendarDays, Briefcase, Database, Download, Upload, X, Crown, ArrowLeftRight, Play, Radio } from "lucide-react";
+import { Plus, RotateCcw, Trophy, Trash2, CalendarDays, Briefcase, Database, Download, Upload, X, Crown, ArrowLeftRight, Play, Radio, Scale } from "lucide-react";
+import { RiotGlobalModal } from "@/components/lol/riot-global-modal";
 import { useStore } from "@/lib/lol/store";
 import { loadManagerCareer } from "@/lib/lol/manager-career";
 import { TeamLogo } from "@/components/lol/team-logo";
@@ -45,6 +46,7 @@ function Index() {
   const [selected, setSelected] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState<"clubs" | "worldcup">("clubs");
   const [superBackupOpen, setSuperBackupOpen] = useState(false);
+  const [riotModalOpen, setRiotModalOpen] = useState(false);
   const backupInputRef = useRef<HTMLInputElement>(null);
   const { confirm, confirmDialog } = useConfirm();
 
@@ -203,6 +205,7 @@ function Index() {
   return (
     <div className="min-h-screen">
       <ConfirmDialog {...confirmDialog} />
+      {riotModalOpen ? <RiotGlobalModal game={game} onClose={() => setRiotModalOpen(false)} /> : null}
       <header className="sticky top-0 z-40 border-b border-gold/25 bg-ink/85 backdrop-blur-md">
         <div className="mx-auto flex w-full max-w-[1680px] flex-wrap items-center justify-between gap-4 px-6 py-3.5">
           <Link to="/" search={{ game }} className="flex items-center gap-3">
@@ -269,6 +272,14 @@ function Index() {
             >
               <ArrowLeftRight className="h-4 w-4" /> Janela Global
             </Button>
+            <button
+              type="button"
+              onClick={() => setRiotModalOpen(true)}
+              className="flex items-center gap-2 border border-blood/60 bg-blood/15 px-3.5 py-2 font-display text-sm uppercase tracking-[0.18em] text-red-200 transition-all hover:bg-blood/30"
+              title="Conselho Global da Riot Games (IA que dita e muda regras do simulador)"
+            >
+              <Scale className="h-4 w-4" /> {isCs2 ? "Comitê Global" : "Riot Global"}
+            </button>
             <button
               type="button"
               onClick={() => setSuperBackupOpen(true)}

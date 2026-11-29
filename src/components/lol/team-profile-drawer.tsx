@@ -668,18 +668,24 @@ export function TeamProfileDrawer({
       const hostilityLevel = victimHost?.level ?? 0;
       const antiPoachMult =
         hostilityLevel >= 3 ? 3.5 : hostilityLevel === 2 ? 2.5 : hostilityLevel === 1 ? 1.6 : 1;
-      const buyout = Math.round(rawBuyout * antiPoachMult);
+      const riotTaxMult = storeCareer.riotGlobal?.taxMultiplier ?? 1;
+      const buyout = Math.round(rawBuyout * antiPoachMult * riotTaxMult);
       const totalCost = salary + buyout;
       const isImp = isPlayerImport(player, teamRegionEff);
       const replacingStarter = starters.find((s) => s.role === player.role);
       const replacingIsImp = replacingStarter ? isPlayerImport(replacingStarter, teamRegionEff) : false;
       const projectedImports =
         currentStarterImports + (isImp && !replacingIsImp ? 1 : 0);
+      const riotImportCap = storeCareer.riotGlobal?.importCap ?? null;
+      const violatesRiotImportCap =
+        riotImportCap !== null && isImp && projectedImports > riotImportCap;
 
       let uninterestedReason: string | undefined;
       let departureNote: string | undefined;
 
-      {
+      if (violatesRiotImportCap) {
+        uninterestedReason = `⚖️ Bloqueado pela Riot Global (limite atual: máx ${riotImportCap} imports)`;
+      } else {
         const evalRes = evaluatePlayerTransferInterest({
           player,
           targetTeam: liveTeam,
@@ -771,6 +777,8 @@ export function TeamProfileDrawer({
     isSerieB,
     availableBudget,
     storeCareer.controlledClub?.hostility,
+    storeCareer.riotGlobal?.importCap,
+    storeCareer.riotGlobal?.taxMultiplier,
   ]);
 
   const marketCounts = useMemo(
