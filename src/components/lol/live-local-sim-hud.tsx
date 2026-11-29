@@ -20,10 +20,11 @@ export function LiveLocalSimHud() {
             <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
             <div className="min-w-0">
               <div className="font-display text-sm uppercase tracking-[0.14em] text-emerald-300">
-                🏆 Finais Prontas!
+                🏆 Ligas Locais Concluídas!
               </div>
               <div className="truncate font-sans text-xs text-bone/80">
-                CBLOL concluiu os grupos e as demais ligas chegaram na Grande Final!
+                CBLOL fechou os grupos · Demais ligas finalizadas e campeões salvos
+                {liveLocalSim.splitLabel ? ` (${liveLocalSim.splitLabel})` : ""}!
               </div>
             </div>
           </div>

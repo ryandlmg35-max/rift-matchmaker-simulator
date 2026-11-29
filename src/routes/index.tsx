@@ -47,6 +47,8 @@ function Index() {
   const [activeTab, setActiveTab] = useState<"clubs" | "worldcup">("clubs");
   const [superBackupOpen, setSuperBackupOpen] = useState(false);
   const [riotModalOpen, setRiotModalOpen] = useState(false);
+  const [splitPromptOpen, setSplitPromptOpen] = useState(false);
+  const [splitInput, setSplitInput] = useState("");
   const backupInputRef = useRef<HTMLInputElement>(null);
   const { confirm, confirmDialog } = useConfirm();
 
@@ -610,9 +612,14 @@ function Index() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => startLiveLocalGroupsSim(game)}
+                            onClick={() => {
+                              const sampleSeason =
+                                localGroups.find((g) => g.current.season?.trim())?.current.season?.trim() ?? "";
+                              setSplitInput(sampleSeason);
+                              setSplitPromptOpen(true);
+                            }}
                             className="flex items-center gap-2 border border-emerald-400/60 bg-emerald-500/15 px-3.5 py-1.5 font-display text-xs uppercase tracking-[0.18em] text-emerald-200 shadow-[0_0_20px_-8px_rgba(16,185,129,0.7)] transition-all hover:border-emerald-300 hover:bg-emerald-500/25 hover:text-white"
-                            title="Simula Grupos no CBLOL (Playoffs manuais) e Grupos + Playoffs até a Grande Final nas demais ligas locais, rodada por rodada ao vivo!"
+                            title="Simula Grupos no CBLOL e simula até a Final (salvando o campeão) nas demais ligas locais"
                           >
                             <Play className="h-3.5 w-3.5 fill-current" />
                             Simular Ligas Ao Vivo
@@ -760,6 +767,65 @@ function Index() {
               }}
             />
           </div>
+        </div>
+      )}
+
+      {splitPromptOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setSplitPromptOpen(false)}
+        >
+          <form
+            className="w-full max-w-sm border-2 border-emerald-400/60 bg-ink p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const label = splitInput.trim();
+              if (!label) return;
+              setSplitPromptOpen(false);
+              startLiveLocalGroupsSim(game, label);
+            }}
+          >
+            <div className="flex items-center justify-between border-b border-border/60 pb-2.5">
+              <h3 className="font-display text-lg uppercase tracking-wider text-emerald-300">
+                Qual o split?
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSplitPromptOpen(false)}
+                className="text-muted-foreground hover:text-bone"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              As outras ligas serão simuladas até a Final e o campeão será salvo com esse split (CBLOL continua só Grupos).
+            </p>
+            <input
+              type="text"
+              autoFocus
+              value={splitInput}
+              onChange={(e) => setSplitInput(e.target.value)}
+              placeholder="Ex: 2023 - 2"
+              className="w-full border border-border bg-black/60 px-3 py-2 font-mono text-sm text-bone placeholder:text-muted-foreground focus:border-emerald-400 focus:outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSplitPromptOpen(false)}
+                className="border border-border px-3 py-1.5 font-display text-xs uppercase tracking-wider text-muted-foreground hover:text-bone"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={!splitInput.trim()}
+                className="border border-emerald-400 bg-emerald-500/20 px-4 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-emerald-200 hover:bg-emerald-500/35 disabled:opacity-40"
+              >
+                Iniciar Simulação
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
