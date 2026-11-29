@@ -739,6 +739,8 @@ export interface OffseasonContext {
   usedIgns?: Set<string>;
   /** Permite aposentadoria nesta transição (padrão: true). */
   allowRetirement?: boolean;
+  /** Overall médio do time mais forte da liga (ex: supertime tipo Space) — puxa o nível da liga pra cima. */
+  leagueCeilingOvr?: number;
 }
 
 export interface RetiredPlayerSummary {
@@ -899,7 +901,10 @@ export function evolveRoster(
     const seed = hashStr(`${p.id}:${ctx.splitLabel}`);
     const age = (p.age ?? ageForIgn(p.ign)) + 1;
     const cur = getResolvedAttrs(p.attrs, p.ign, p.role, p.country, p.age);
+    const overallBefore = Math.round(playerOverall(p));
     let { mechanics, gameIq, clutch, consistency, aggression, adaptability, intlExperience, mentality } = cur;
+
+    const leagueGap = ctx.leagueCeilingOvr ? Math.max(0, Math.round(ctx.leagueCeilingOvr - overallBefore)) : 0;
 
     if (age >= 26) {
       const decay = age >= 29 ? 4 : age === 28 ? 3 : 2;
@@ -908,12 +913,38 @@ export function evolveRoster(
       consistency = Math.min(98, consistency + 1);
       mentality = Math.min(98, mentality + 1);
     } else if (age <= 21) {
-      mechanics += 1 + (seed % 2); // +1..+2 de desenvolvimento
+      mechanics += 2 + (seed % 2); // +2..+3 de desenvolvimento jovem
+      gameIq += 2;
+      adaptability = Math.min(98, adaptability + 2);
       aggression = Math.min(98, aggression + 1);
-    }
-    if (age <= 27 && age >= 20) {
+    } else if (age <= 24) {
+      if ((ctx.winRate != null && ctx.winRate >= 0.45) || leagueGap >= 4) {
+        mechanics += 1;
+      }
+      gameIq += 1 + ((seed >> 3) % 2);
+      consistency = Math.min(98, consistency + 1);
+      adaptability = Math.min(98, adaptability + 1);
+    } else if (age === 25) {
       gameIq += 1 + ((seed >> 3) % 2);
       adaptability = Math.min(98, adaptability + 1);
+    }
+
+    // Efeito Sparring / Supertime na Liga: enfrentar toda semana um gigante (ex: Space no CBLOL)
+    // força elencos mais fracos a evoluírem mecânica, macro e adaptação entre splits.
+    if (leagueGap >= 6) {
+      const pull = Math.min(4, Math.floor(leagueGap / 4));
+      if (age <= 25) {
+        mechanics += Math.min(3, pull);
+        gameIq += Math.min(3, pull);
+        adaptability += Math.min(3, pull);
+        consistency += Math.min(2, Math.ceil(pull / 2));
+        mentality += 1;
+        intlExperience += Math.min(4, pull);
+      } else {
+        gameIq += Math.min(3, pull);
+        adaptability += Math.min(2, pull);
+        consistency += Math.min(2, pull);
+      }
     }
 
     // Campanha conta: campeão confia (clutch e mentalidade sobem), rebaixado afunda.
@@ -925,9 +956,10 @@ export function evolveRoster(
       clutch -= 3;
       mentality -= 3;
     } else if (ctx.winRate != null) {
-      if (ctx.winRate >= 0.65) {
-        clutch += 1;
-        mentality += 1;
+      if (ctx.winRate >= 0.6) {
+        clutch += 2;
+        mentality += 2;
+        consistency += 1;
       } else if (ctx.winRate <= 0.3) {
         clutch -= 1;
         mentality -= 1;
@@ -949,12 +981,11 @@ export function evolveRoster(
       },
     };
 
-    const overallBefore = Math.round(playerOverall(p));
     const overallAfter = Math.round(playerOverall(evolved));
     const retiring = allowRetirement && shouldPlayerRetire(evolved, age, ctx);
 
     if (!retiring) {
-      if (overallAfter - overallBefore >= 3)
+      if (overallAfter - overallBefore >= 2)
         notes.push(`${p.ign} evoluiu ${overallBefore}→${overallAfter}`);
       if (overallBefore - overallAfter >= 3)
         notes.push(`${p.ign} despencou ${overallBefore}→${overallAfter}`);
@@ -1026,18 +1057,21 @@ export function synergyForNewSplit(synergy: number | undefined, rosterKept: bool
   return Math.min(50, (synergy ?? 0) + 10);
 }
 
-/** Cultura pós-temporada: campeão fortalece, rebaixamento corrói. */
+/** Cultura pós-temporada: campeão fortalece, rebaixamento corrói, liga com supertime eleva o sarrafo. */
 export function updateCulture(culture: number | undefined, ctx: OffseasonContext): number {
   const base = culture ?? 50;
   let delta = 0;
   if (ctx.champion) delta += 6;
   if (ctx.relegated) delta -= 8;
   if (ctx.winRate != null) delta += (ctx.winRate - 0.5) * 10; // ±5
+  if (ctx.leagueCeilingOvr && ctx.leagueCeilingOvr >= 82 && base < 75 && !ctx.relegated) {
+    delta += 3;
+  }
   return Math.round(clampAttr(base + delta, 5, 100));
 }
 
 // ---------------------------------------------------------------------------
-// Evolução DENTRO da temporada (por partida de playoff/internacional)
+// Evolução DENTRO da temporada (fase regular, playoffs, internacional e sparring vs supertime)
 // ---------------------------------------------------------------------------
 
 export function matchPlayerDeltas(params: {
@@ -1062,6 +1096,16 @@ export function matchPlayerDeltas(params: {
     return sum / starters.length;
   };
 
+  const avgOvr = (starters: Player[]): number => {
+    if (starters.length === 0) return 65;
+    return starters.reduce((acc, p) => acc + playerOverall(p), 0) / starters.length;
+  };
+
+  const winnerOvr = avgOvr(winnerStarters);
+  const loserOvr = avgOvr(loserStarters);
+  const favGap = winnerOvr - loserOvr; // > 0 quando o mais forte venceu
+  const upsetGap = loserOvr - winnerOvr; // > 0 quando o azarão venceu
+
   const addDelta = (id: string, patch: Partial<PlayerAttrs>) => {
     const cur = deltas[id] ?? {};
     const next: Partial<PlayerAttrs> = { ...cur };
@@ -1073,11 +1117,12 @@ export function matchPlayerDeltas(params: {
 
   if (isPlayoff || isIntl) {
     for (const p of winnerStarters) {
-      const d: Partial<PlayerAttrs> = { clutch: 1 };
-      if ((p.age ?? 22) <= 21) d.mechanics = 1;
+      const d: Partial<PlayerAttrs> = { clutch: 1, consistency: 1 };
+      if ((p.age ?? 22) <= 23) d.mechanics = 1;
       if (isIntl) {
         d.intlExperience = 2;
         d.mentality = 1;
+        d.gameIq = 1;
       }
       if (isFinal) {
         d.clutch = (d.clutch ?? 0) + 1;
@@ -1086,17 +1131,76 @@ export function matchPlayerDeltas(params: {
       addDelta(p.id, d);
     }
     for (const p of loserStarters) {
-      const d: Partial<PlayerAttrs> = { clutch: -1 };
+      const d: Partial<PlayerAttrs> = {};
+      // Perder para um supertime muito acima não destrói o clutch do azarão
+      if (favGap < 7) d.clutch = -1;
       if (isIntl) {
         d.intlExperience = 1;
+        d.adaptability = 1;
         if (isFinal) d.mentality = -1;
       }
       addDelta(p.id, d);
     }
+  } else if (winnerStarters.length > 0 && loserStarters.length > 0) {
+    // Fase regular: vitórias competitivas também evoluem os titulares (até o teto de ~90)
+    if (loserOvr >= winnerOvr - 4) {
+      for (const p of winnerStarters) {
+        const ovr = playerOverall(p);
+        if (ovr >= 90) continue;
+        const age = p.age ?? 22;
+        if (age <= 21) {
+          addDelta(p.id, { mechanics: 1, gameIq: 1 });
+        } else if (age <= 24) {
+          addDelta(p.id, { gameIq: 1, consistency: 1 });
+        } else {
+          addDelta(p.id, { consistency: 1 });
+        }
+      }
+    }
   }
 
-  // Evolução na liga local ao enfrentar times experientes que voltaram bem do internacional:
-  // quem joga contra (ou vence) um elenco com alta experiência internacional absorve ritmo e macro.
+  // Efeito "Ferro Afia Ferro" (Sparring vs Supertime):
+  // Quando um time mais fraco enfrenta um gigante (ex: CBLOL contra a Space), ele absorve
+  // ritmo, mecânica, macro e adaptação — mesmo perdendo!
+  if (winnerStarters.length > 0 && loserStarters.length > 0) {
+    if (favGap >= 5) {
+      for (const p of loserStarters) {
+        const pOvr = playerOverall(p);
+        if (pOvr >= winnerOvr - 3) continue;
+        const age = p.age ?? 22;
+        if (favGap >= 10) {
+          addDelta(p.id, {
+            mechanics: age <= 23 ? 2 : 1,
+            gameIq: 1,
+            adaptability: 1,
+            intlExperience: 1,
+          });
+        } else {
+          addDelta(p.id, {
+            mechanics: age <= 22 ? 1 : 0,
+            gameIq: 1,
+            adaptability: 1,
+          });
+        }
+      }
+    }
+
+    // Zebra! Azarão derrubando time mais forte dispara evolução dos vencedores
+    if (upsetGap >= 4) {
+      for (const p of winnerStarters) {
+        addDelta(p.id, {
+          mechanics: 1,
+          gameIq: 2,
+          clutch: 2,
+          mentality: 2,
+          consistency: 1,
+          intlExperience: 2,
+        });
+      }
+    }
+  }
+
+  // Experiência internacional extra em liga local contra times rodados lá fora
   if (!isIntl && winnerStarters.length > 0 && loserStarters.length > 0) {
     const winnerIntl = avgIntlExp(winnerStarters);
     const loserIntl = avgIntlExp(loserStarters);
@@ -1132,17 +1236,18 @@ export function applyPlayerDeltas(
   return roster.map((p) => {
     const d = deltas[p.id];
     if (!d) return p;
+    const base = getResolvedAttrs(p.attrs, p.ign, p.role, p.country, p.age);
     return {
       ...p,
       attrs: {
-        mechanics: Math.round(clampAttr(p.attrs.mechanics + (d.mechanics ?? 0))),
-        gameIq: Math.round(clampAttr(p.attrs.gameIq + (d.gameIq ?? 0))),
-        clutch: Math.round(clampAttr(p.attrs.clutch + (d.clutch ?? 0))),
-        consistency: p.attrs.consistency !== undefined || d.consistency ? Math.round(clampAttr((p.attrs.consistency ?? 60) + (d.consistency ?? 0))) : undefined,
-        aggression: p.attrs.aggression !== undefined || d.aggression ? Math.round(clampAttr((p.attrs.aggression ?? 60) + (d.aggression ?? 0))) : undefined,
-        adaptability: p.attrs.adaptability !== undefined || d.adaptability ? Math.round(clampAttr((p.attrs.adaptability ?? 60) + (d.adaptability ?? 0))) : undefined,
-        intlExperience: p.attrs.intlExperience !== undefined || d.intlExperience ? Math.round(clampAttr((p.attrs.intlExperience ?? 20) + (d.intlExperience ?? 0))) : undefined,
-        mentality: p.attrs.mentality !== undefined || d.mentality ? Math.round(clampAttr((p.attrs.mentality ?? 60) + (d.mentality ?? 0))) : undefined,
+        mechanics: Math.round(clampAttr(base.mechanics + (d.mechanics ?? 0))),
+        gameIq: Math.round(clampAttr(base.gameIq + (d.gameIq ?? 0))),
+        clutch: Math.round(clampAttr(base.clutch + (d.clutch ?? 0))),
+        consistency: Math.round(clampAttr(base.consistency + (d.consistency ?? 0))),
+        aggression: Math.round(clampAttr(base.aggression + (d.aggression ?? 0))),
+        adaptability: Math.round(clampAttr(base.adaptability + (d.adaptability ?? 0))),
+        intlExperience: Math.round(clampAttr(base.intlExperience + (d.intlExperience ?? 0))),
+        mentality: Math.round(clampAttr(base.mentality + (d.mentality ?? 0))),
       },
     };
   });

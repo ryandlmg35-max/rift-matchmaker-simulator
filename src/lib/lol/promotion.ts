@@ -13,7 +13,7 @@ import type {
 } from "./types";
 import { buildPhaseMatches, generateGSLGroup, uid } from "./generate";
 import { regressMomentumForSplit, seasonRecords } from "./momentum";
-import { ensureRoster, evolveRoster, synergyForNewSplit, updateCulture } from "./players";
+import { ensureRoster, evolveRoster, pickStarters, playerOverall, synergyForNewSplit, updateCulture } from "./players";
 import { runAutonomousMarket, type ExternalLeagueUpdate } from "./transfers";
 
 /** Prioridade de "decisão final" de um confronto (reset > grande final > última). */
@@ -446,6 +446,15 @@ export function buildNextSplitWithGlobalMarket(
     }
   }
 
+  // Calcula o "teto" da liga (OVR médio do time mais forte da Série A, ex: um supertime como a Space)
+  // para que enfrentar esse nível toda semana puxe a evolução da liga inteira na virada de split.
+  const leagueCeilingOvr = teamA.reduce((maxOvr, t) => {
+    const starters = pickStarters(ensureRoster(t) ?? []);
+    if (starters.length === 0) return maxOvr;
+    const avg = starters.reduce((s, p) => s + playerOverall(p), 0) / starters.length;
+    return Math.max(maxOvr, avg);
+  }, 0);
+
   const evolveTeam = (t: Team, division: 1 | 2): Team => {
     const roster = ensureRoster(t);
     if (!roster || roster.length === 0) return t;
@@ -457,6 +466,7 @@ export function buildNextSplitWithGlobalMarket(
       relegated: relegatedIds.has(t.id),
       region: t.region || c.region,
       usedIgns,
+      leagueCeilingOvr: leagueCeilingOvr > 0 ? leagueCeilingOvr : undefined,
     };
     const evolved = evolveRoster(roster, ctx);
     const nowIso = new Date().toISOString();
