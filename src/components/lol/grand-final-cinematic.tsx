@@ -57,241 +57,6 @@ export function TrophyArt({
 }
 
 // ---------------------------------------------------------------------------
-// Trilha sonora épica 100% sintetizada (WebAudio) — sem arquivos externos
-// ---------------------------------------------------------------------------
-interface Score {
-  ctx: AudioContext;
-  setMuted: (m: boolean) => void;
-  stop: () => void;
-}
-
-function createScore(compact = false): Score | null {
-  if (typeof window === "undefined") return null;
-  const AC: typeof AudioContext | undefined =
-    window.AudioContext ??
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AC) return null;
-  const ctx = new AC();
-  void ctx.resume().catch(() => undefined);
-
-  const impactAt = compact ? 4.9 : 9.45;
-  const out = ctx.createGain();
-  out.gain.value = compact ? 0.72 : 1;
-  const master = ctx.createGain();
-  master.gain.value = 0.0001;
-  const comp = ctx.createDynamicsCompressor();
-  master.connect(comp);
-  comp.connect(out);
-  out.connect(ctx.destination);
-
-  // reverb sintético
-  const rev = ctx.createConvolver();
-  const len = Math.floor(ctx.sampleRate * (compact ? 1.8 : 3));
-  const irBuf = ctx.createBuffer(2, len, ctx.sampleRate);
-  for (let ch = 0; ch < 2; ch++) {
-    const d = irBuf.getChannelData(ch);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
-  }
-  rev.buffer = irBuf;
-  const revGain = ctx.createGain();
-  revGain.gain.value = compact ? 0.35 : 0.5;
-  rev.connect(revGain);
-  revGain.connect(master);
-  const dry = ctx.createGain();
-  dry.gain.value = 0.85;
-  dry.connect(master);
-  const bus = ctx.createGain();
-  bus.connect(dry);
-  bus.connect(rev);
-
-  const t0 = ctx.currentTime + 0.05;
-  master.gain.setValueAtTime(0.0001, t0);
-  master.gain.exponentialRampToValueAtTime(compact ? 0.75 : 0.9, t0 + (compact ? 1.4 : 3));
-
-  const sources: AudioScheduledSourceNode[] = [];
-
-  // ruído branco reutilizável
-  const noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-  {
-    const d = noiseBuf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  }
-  const noise = (start: number, dur: number, vol: number, filterType: BiquadFilterType, f0: number, f1?: number) => {
-    const src = ctx.createBufferSource();
-    src.buffer = noiseBuf;
-    src.loop = true;
-    const filt = ctx.createBiquadFilter();
-    filt.type = filterType;
-    filt.frequency.setValueAtTime(f0, start);
-    if (f1) filt.frequency.exponentialRampToValueAtTime(f1, start + dur);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, start);
-    g.gain.exponentialRampToValueAtTime(vol, start + Math.min(0.02, dur / 2));
-    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-    src.connect(filt);
-    filt.connect(g);
-    g.connect(bus);
-    src.start(start);
-    src.stop(start + dur + 0.05);
-    sources.push(src);
-  };
-
-  // 1) Drone grave que "abre" o filtro
-  const droneFilter = ctx.createBiquadFilter();
-  droneFilter.type = "lowpass";
-  droneFilter.frequency.setValueAtTime(compact ? 240 : 180, t0);
-  droneFilter.frequency.exponentialRampToValueAtTime(1500, t0 + impactAt);
-  droneFilter.connect(bus);
-  [55, 55.45, 110].forEach((f, i) => {
-    const o = ctx.createOscillator();
-    o.type = "sawtooth";
-    o.frequency.value = f;
-    const g = ctx.createGain();
-    g.gain.value = (i === 2 ? 0.045 : 0.085) * (compact ? 0.75 : 1);
-    o.connect(g);
-    g.connect(droneFilter);
-    o.start(t0);
-    o.stop(t0 + (compact ? 25 : 45));
-    sources.push(o);
-  });
-
-  // 2) Progressão de acordes (Am – F – C – G) crescendo
-  const chords: number[][] = [
-    [220, 261.63, 329.63],
-    [174.61, 220, 261.63],
-    [261.63, 329.63, 392],
-    [196, 246.94, 293.66],
-  ];
-  const chordStep = compact ? 1.6 : 2.4;
-  for (let k = 0; k < (compact ? 10 : 14); k++) {
-    const start = t0 + (compact ? 0.6 : 1.4) + k * chordStep;
-    const chord = chords[k % 4];
-    const amp = Math.min(0.055, 0.018 + k * 0.006);
-    chord.forEach((freq) => {
-      [-7, 7].forEach((det) => {
-        const o = ctx.createOscillator();
-        o.type = "sawtooth";
-        o.frequency.value = freq;
-        o.detune.value = det;
-        const f = ctx.createBiquadFilter();
-        f.type = "lowpass";
-        f.frequency.value = 1100 + k * 90;
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, start);
-        g.gain.exponentialRampToValueAtTime(amp, start + (compact ? 0.5 : 0.9));
-        g.gain.exponentialRampToValueAtTime(0.0001, start + chordStep + 0.3);
-        o.connect(f);
-        f.connect(g);
-        g.connect(bus);
-        o.start(start);
-        o.stop(start + chordStep + 0.4);
-        sources.push(o);
-      });
-    });
-  }
-
-  // 3) Coração/bumbo crescente
-  const kick = (start: number, vol: number) => {
-    const o = ctx.createOscillator();
-    o.type = "sine";
-    o.frequency.setValueAtTime(130, start);
-    o.frequency.exponentialRampToValueAtTime(38, start + 0.28);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(vol, start);
-    g.gain.exponentialRampToValueAtTime(0.0001, start + 0.42);
-    o.connect(g);
-    g.connect(bus);
-    o.start(start);
-    o.stop(start + 0.45);
-    sources.push(o);
-  };
-  const kickStart = compact ? 1.5 : 3.4;
-  for (let t = kickStart; t < impactAt - 0.2; t += compact ? 0.65 : 0.8) {
-    kick(t0 + t, 0.26 + ((t - kickStart) / (impactAt - kickStart)) * 0.45);
-  }
-  for (let t = impactAt + 0.6; t < (compact ? 22 : 40); t += 0.6) {
-    kick(t0 + t, compact ? 0.55 : 0.7);
-    if (Math.round(t / 0.6) % 2 === 0) noise(t0 + t + 0.3, 0.14, 0.1, "highpass", 5000);
-  }
-
-  // 4) Rufar de caixa acelerando + varredura ascendente
-  let rollT = compact ? 3.5 : 7.2;
-  let step = 0.15;
-  while (rollT < impactAt - 0.05) {
-    const prog = (rollT - (compact ? 3.5 : 7.2)) / (impactAt - (compact ? 3.5 : 7.2));
-    noise(t0 + rollT, 0.09, 0.08 + prog * 0.25, "highpass", 2500);
-    rollT += step;
-    step = Math.max(0.045, step * 0.93);
-  }
-  const sweepStart = compact ? 3.0 : 6.2;
-  noise(t0 + sweepStart, impactAt - sweepStart, compact ? 0.16 : 0.22, "bandpass", 300, 7000);
-
-  // 5) IMPACTO: sub-boom + crash + acorde brilhante
-  {
-    const o = ctx.createOscillator();
-    o.type = "sine";
-    o.frequency.setValueAtTime(75, t0 + impactAt);
-    o.frequency.exponentialRampToValueAtTime(28, t0 + impactAt + (compact ? 1.5 : 2.2));
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(compact ? 0.75 : 1, t0 + impactAt);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + impactAt + (compact ? 1.8 : 2.6));
-    o.connect(g);
-    g.connect(bus);
-    o.start(t0 + impactAt);
-    o.stop(t0 + impactAt + 2.7);
-    sources.push(o);
-    noise(t0 + impactAt, compact ? 2 : 3, compact ? 0.38 : 0.55, "highpass", 1800);
-    [220, 329.63, 440, 523.25, 659.25].forEach((freq) => {
-      const s = ctx.createOscillator();
-      s.type = "sawtooth";
-      s.frequency.value = freq;
-      const f = ctx.createBiquadFilter();
-      f.type = "lowpass";
-      f.frequency.value = 3200;
-      const gg = ctx.createGain();
-      gg.gain.setValueAtTime(0.0001, t0 + impactAt);
-      gg.gain.exponentialRampToValueAtTime(0.065, t0 + impactAt + 0.04);
-      gg.gain.exponentialRampToValueAtTime(0.0001, t0 + impactAt + 2.8);
-      s.connect(f);
-      f.connect(gg);
-      gg.connect(bus);
-      s.start(t0 + impactAt);
-      s.stop(t0 + impactAt + 3.0);
-      sources.push(s);
-    });
-  }
-
-  let stopped = false;
-  return {
-    ctx,
-    setMuted: (m: boolean) => {
-      out.gain.cancelScheduledValues(ctx.currentTime);
-      out.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, 0.08);
-    },
-    stop: () => {
-      if (stopped) return;
-      stopped = true;
-      try {
-        master.gain.cancelScheduledValues(ctx.currentTime);
-        master.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.35);
-      } catch {
-        /* noop */
-      }
-      window.setTimeout(() => {
-        sources.forEach((s) => {
-          try {
-            s.stop();
-          } catch {
-            /* já parado */
-          }
-        });
-        void ctx.close().catch(() => undefined);
-      }, 1800);
-    },
-  };
-}
-
-// ---------------------------------------------------------------------------
 // Retrato de jogador (foto real quando existir)
 // ---------------------------------------------------------------------------
 function PlayerCard({
@@ -436,14 +201,13 @@ export function GrandFinalCinematic({
   const [muted, setMuted] = useState(false);
   const [needsSound, setNeedsSound] = useState(false);
   const [runId, setRunId] = useState(0);
-  const scoreRef = useRef<Score | null>(null);
+  const hasAudioTrack = kind === "worlds";
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const mutedRef = useRef(false);
   mutedRef.current = muted;
 
   useEffect(() => {
     setStage(0);
-    let score: Score | null = null;
     let audio: HTMLAudioElement | null = null;
 
     if (kind === "worlds" && typeof window !== "undefined") {
@@ -454,16 +218,6 @@ export function GrandFinalCinematic({
       audio.play().catch(() => {
         setNeedsSound(true);
       });
-    } else {
-      score = createScore(isCompact);
-      scoreRef.current = score;
-      if (score) {
-        score.setMuted(mutedRef.current);
-        // Navegadores podem bloquear áudio sem gesto prévio.
-        window.setTimeout(() => {
-          if (score && score.ctx.state !== "running") setNeedsSound(true);
-        }, 400);
-      }
     }
 
     const marks: Array<[number, number]> = isCompact
@@ -486,8 +240,6 @@ export function GrandFinalCinematic({
     const timers = marks.map(([ms, s]) => window.setTimeout(() => setStage(s), ms));
     return () => {
       timers.forEach((t) => window.clearTimeout(t));
-      score?.stop();
-      scoreRef.current = null;
       if (audio) {
         const a = audio;
         audioRef.current = null;
@@ -617,25 +369,25 @@ export function GrandFinalCinematic({
 
       {/* Controles */}
       <div className="absolute right-4 top-4 z-20 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            const next = !muted;
-            setMuted(next);
-            scoreRef.current?.setMuted(next);
-            void scoreRef.current?.ctx.resume();
-            if (audioRef.current) {
-              audioRef.current.muted = next;
-              if (!next && audioRef.current.paused) {
-                void audioRef.current.play().catch(() => undefined);
+        {hasAudioTrack && (
+          <button
+            type="button"
+            onClick={() => {
+              const next = !muted;
+              setMuted(next);
+              if (audioRef.current) {
+                audioRef.current.muted = next;
+                if (!next && audioRef.current.paused) {
+                  void audioRef.current.play().catch(() => undefined);
+                }
               }
-            }
-          }}
-          className="rounded border border-white/30 bg-black/60 p-2 text-white/80 hover:border-white hover:text-white"
-          title={muted ? "Ligar som" : "Silenciar"}
-        >
-          {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-        </button>
+            }}
+            className="rounded border border-white/30 bg-black/60 p-2 text-white/80 hover:border-white hover:text-white"
+            title={muted ? "Ligar som" : "Silenciar"}
+          >
+            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
+        )}
         <button
           type="button"
           onClick={onEnter}
