@@ -1210,7 +1210,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-cyan-400/50 bg-cyan-950/30 p-4">
                 <div className="space-y-1">
                   <div className="font-display text-lg font-bold uppercase tracking-wider text-cyan-300">
-                    🌍 Copa Global de Clubes · Classificação pelo Ranking Global
+                    🌍 Rift Masters · Classificação pelo Ranking Global
                   </div>
                   <p className="text-xs text-muted-foreground">
                     Classifica os <strong>32 melhores clubes do Ranking Global</strong> (não depende de ganhar liga local):

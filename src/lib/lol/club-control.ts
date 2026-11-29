@@ -251,7 +251,7 @@ export function applyControlledPlacementReward(
   if (club.claimedRewards?.[rewardKey]) return ledger;
 
   const isElite = !!detectEliteEventType(champ.name);
-  const isGlobalOpen64 = /copa global|global open|64 times|grand slam/i.test(champ.name ?? "");
+  const isGlobalOpen64 = /rift masters|copa global|global open|64 times|grand slam/i.test(champ.name ?? "");
   const intlLevel = champIntlLevel(champ);
 
   let amount = 0;

@@ -1950,14 +1950,20 @@ function load(): Championship[] {
         const base = ensureInternationalHost(
           ensureTeamLogos(ensureTeamRosters(migrateChampionship({ ...c, game: c.game ?? "lol" }))),
         );
+        const isCopaGlobal = isCopaGlobalChampName(base.name);
+        const migratedName =
+          isCopaGlobal && /copa global de clubes/i.test(base.name)
+            ? base.name.replace(/copa global de clubes/i, "Rift Masters")
+            : base.name;
         const migratedPhases =
-          isCopaGlobalChampName(base.name) &&
+          isCopaGlobal &&
           base.teams.length === 0 &&
           base.phases.some((p) => p.kind === "groups")
             ? buildCopaGlobalClubCupPhases([])
             : base.phases;
         return {
           ...base,
+          name: migratedName,
           phases: migratedPhases,
           history: deduplicateHistoryList(base.history),
           serieB: base.serieB

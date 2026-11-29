@@ -269,8 +269,8 @@ export const ANNUAL_CIRCUIT: CircuitEventDef[] = [
   },
   {
     id: "global-open-64",
-    name: "Copa Global de Clubes",
-    shortName: "Copa Global 32",
+    name: "Rift Masters",
+    shortName: "Rift Masters",
     month: 8, // Agosto (entre o Rift Rivals e o Worlds)
     level: "minor",
     accentColor: "#06b6d4",
@@ -281,7 +281,7 @@ export const ANNUAL_CIRCUIT: CircuitEventDef[] = [
     description:
       "Torneio global estilo Mundial com 32 clubes classificados pelo Ranking Global de Clubes (não pelas ligas locais) e peso um pouco menor que o Worlds. Três Stages Suíços progressivos até o Mata-Mata de 8 times.",
     formatSummary: "Stage 1 Suíço (16) → Stage 2 Suíço (+8) → Stage 3 Suíço (+Top 8) → Playoffs (8)",
-    matchPatterns: ["copa global", "global open", "64 times", "grand slam"],
+    matchPatterns: ["rift masters", "copa global", "global open", "64 times", "grand slam"],
     suggestedTeamCount: 32,
     buildPhases: () => [
       {
@@ -875,7 +875,7 @@ export function pickInternationalTeams(
  * nos classificados do split correspondente e gera TODAS as fases, chaves, grupos e confrontos prontos.
  */
 export function isCopaGlobalChampName(name?: string | null): boolean {
-  return /copa global|global open|64 times|grand slam/i.test(name ?? "");
+  return /rift masters|copa global|global open|64 times|grand slam/i.test(name ?? "");
 }
 
 /**
