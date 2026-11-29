@@ -46,6 +46,11 @@ import {
   uid,
 } from "./generate";
 import { toast } from "sonner";
+import {
+  buildSimulatorUniverseContext,
+  isGeminiEnabled,
+  runRiotGlobalCouncilAI,
+} from "./ai-brain";
 import { electMatchMvp } from "./mvp";
 import {
   addClubCashDelta,
@@ -1280,7 +1285,14 @@ interface StoreCtx {
   /** Puxa o Top 32 do Ranking Global de Clubes para a Copa Global de Clubes (3 Stages Suíços + Playoffs). */
   seedCopaGlobalFromRanking: (championshipId: string) => number;
   /** Aplica um decreto oficial da Riot Global (regras de import, patch de meta, taxa de luxo ou multa em clube). */
-  applyRiotDecree: (decree: Omit<RiotDecree, "id" | "createdAt">, game: GameId) => void;
+  applyRiotDecree: (
+    decree: Omit<RiotDecree, "id" | "createdAt">,
+    game: GameId,
+    opts?: { showPopup?: boolean },
+  ) => void;
+  /** Comunicado oficial pendente na tela quando a Riot Global age sozinha. */
+  pendingRiotAnnouncement: RiotDecree | null;
+  dismissRiotAnnouncement: () => void;
   exportChampionship: (id: string) => string;
   importChampionship: (json: string) => { ok: boolean; error?: string };
   saveChampionToHistory: (
@@ -2000,6 +2012,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [career, setCareer] = useState<CareerLedger>(() => emptyLedger());
   const championshipsRef = useRef<Championship[]>([]);
   const careerRef = useRef<CareerLedger>(career);
+  const triggerRiotRef = useRef<
+    (triggerReason: string, game: GameId, opts?: { force?: boolean }) => void
+  >(() => {});
   /** Recuperação automática de cota: só tenta comprimir 1x por episódio. */
   const storageRecoveryRef = useRef(false);
   const careerRecoveryRef = useRef(false);
@@ -2490,6 +2505,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         return synced;
       });
+
+      if (winnerId) {
+        matchTickCounterRef.current += 1;
+        if (matchTickCounterRef.current >= 28) {
+          matchTickCounterRef.current = 0;
+          triggerRiotRef.current(
+            "Revisão periódica de meio de temporada após dezenas de partidas simuladas",
+            (champ?.game ?? "lol") as GameId,
+          );
+        }
+      }
     },
     [],
   );
@@ -2775,6 +2801,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         return synced;
       });
+
+      matchTickCounterRef.current += results.length;
+      if (matchTickCounterRef.current >= 28) {
+        matchTickCounterRef.current = 0;
+        triggerRiotRef.current(
+          "Revisão periódica de meio de temporada após dezenas de partidas simuladas",
+          (champ?.game ?? "lol") as GameId,
+        );
+      }
     },
     [],
   );
@@ -3220,6 +3255,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           };
         }),
       );
+
+      // Se um clube escalou 4+ estrangeiros (imports) titulares, a Riot pode intervir sozinha
+      const matchChamp = championshipsRef.current.find(
+        (c) =>
+          (c.game ?? "lol") === game &&
+          [...c.teams, ...(c.serieB?.teams ?? [])].some((t) => normKey(t.name) === targetKey),
+      );
+      const matchTeam = matchChamp
+        ? [...matchChamp.teams, ...(matchChamp.serieB?.teams ?? [])].find(
+            (t) => normKey(t.name) === targetKey,
+          )
+        : undefined;
+      const teamRegion = matchTeam?.region || matchChamp?.region;
+      const idStatus = getLocalIdentityStatus(
+        nextRoster.filter((p) => !p.sub),
+        teamRegion,
+      );
+      if (idStatus.importsCount >= 4) {
+        triggerRiotRef.current(
+          `Clube ${teamName} montou escalação com ${idStatus.importsCount}/5 estrangeiros (imports) titulares`,
+          game,
+          { force: true },
+        );
+      }
     },
     [],
   );
@@ -3698,6 +3757,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       return syncTeamRostersAcrossChampionships(nextList, next);
     });
+    if (ok) {
+      const targetChamp = championshipsRef.current.find((x) => x.id === championshipId);
+      triggerRiotRef.current(
+        "Virada de split — revisão oficial das regras e meta da nova temporada",
+        (targetChamp?.game ?? "lol") as GameId,
+      );
+    }
     return ok;
   }, []);
 
@@ -4124,8 +4190,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const [pendingRiotAnnouncement, setPendingRiotAnnouncement] = useState<RiotDecree | null>(null);
+  const riotLastRunRef = useRef<number>(0);
+  const riotBusyRef = useRef<boolean>(false);
+  const matchTickCounterRef = useRef<number>(0);
+
+  const dismissRiotAnnouncement = useCallback(() => {
+    setPendingRiotAnnouncement(null);
+  }, []);
+
   const applyRiotDecree = useCallback<StoreCtx["applyRiotDecree"]>(
-    (decreeInput, game) => {
+    (decreeInput, game, opts) => {
       const fullDecree: RiotDecree = {
         ...decreeInput,
         id: uid(),
@@ -4197,13 +4272,119 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         );
       }
 
-      toast.message(`⚖️ Decreto Oficial da Riot: ${fullDecree.title}`, {
-        description: fullDecree.summaryEffect,
-        duration: 7000,
-      });
+      if (opts?.showPopup && fullDecree.actionType !== "status_quo") {
+        setPendingRiotAnnouncement(fullDecree);
+      } else {
+        toast.message(`⚖️ Decreto Oficial da Riot: ${fullDecree.title}`, {
+          description: fullDecree.summaryEffect,
+          duration: 7000,
+        });
+      }
     },
     [],
   );
+
+  const maybeTriggerAutonomousRiotCouncil = useCallback(
+    (triggerReason: string, game: GameId, opts?: { force?: boolean }) => {
+      if (typeof window === "undefined") return;
+      if (!isGeminiEnabled() || riotBusyRef.current) return;
+      const now = Date.now();
+      const cooldownMs = opts?.force ? 20_000 : 45_000;
+      if (now - riotLastRunRef.current < cooldownMs) return;
+
+      riotBusyRef.current = true;
+      riotLastRunRef.current = now;
+
+      window.setTimeout(() => {
+        void (async () => {
+          try {
+            const curChamps = championshipsRef.current;
+            const curCareer = careerRef.current;
+            const currentRules: RiotGlobalState = curCareer.riotGlobal ?? {
+              importCap: null,
+              metaMode: "normal",
+              taxMultiplier: 1,
+              decrees: [],
+            };
+
+            const sameGame = curChamps.filter((c) => (c.game ?? "lol") === game);
+            const heavyImports: string[] = [];
+            const dominantTeams: string[] = [];
+            const seenTeams = new Set<string>();
+
+            for (const c of sameGame) {
+              const rec = seasonRecords(c.phases);
+              for (const t of c.teams) {
+                const key = t.name.trim().toLowerCase();
+                if (!seenTeams.has(key)) {
+                  seenTeams.add(key);
+                  const starters = pickStarters(ensureRoster(t) ?? []);
+                  const idStatus = getLocalIdentityStatus(starters, t.region || c.region);
+                  if (idStatus.importsCount >= 3) {
+                    heavyImports.push(`${t.name} (${c.name}: ${idStatus.importsCount}/5 imports)`);
+                  }
+                }
+                const r = rec.get(t.id);
+                if (r && r.played >= 6 && r.winRate >= 0.82) {
+                  dominantTeams.push(`${t.name} (${c.name}: ${r.w}V-${r.l}D)`);
+                }
+              }
+            }
+
+            const lines: string[] = [];
+            lines.push(`- GATILHO AUTOMÁTICO DO SIMULADOR: ${triggerReason}`);
+            lines.push(`- Ligas ativas no simulador: ${sameGame.length}`);
+            if (heavyImports.length > 0) {
+              lines.push(`- Clubes com excesso de estrangeiros (3+ imports): ${heavyImports.slice(0, 8).join("; ")}`);
+            } else {
+              lines.push("- Nenhum clube abusando de imports no momento.");
+            }
+            if (dominantTeams.length > 0) {
+              lines.push(`- Clubes dominando de forma extrema (>82% vitórias): ${dominantTeams.slice(0, 6).join("; ")}`);
+            }
+            const controlled = curCareer.controlledClub;
+            if (controlled && controlled.game === game) {
+              const wars = Object.values(controlled.hostility ?? {})
+                .filter((h) => h.level >= 1)
+                .map((h) => `${h.teamName} (nível ${h.level}, roubou ${h.raidedPlayers.join("/")})`);
+              lines.push(
+                `- Clube em destaque na mídia: ${controlled.teamName} (Caixa: $${controlled.cash}k${
+                  wars.length > 0 ? ` | Guerras de mercado contra: ${wars.join(", ")}` : ""
+                })`,
+              );
+            }
+
+            const universeContext = buildSimulatorUniverseContext({
+              championships: curChamps,
+              career: curCareer,
+              game,
+            });
+
+            const decree = await runRiotGlobalCouncilAI({
+              game,
+              currentRules,
+              ecosystemReport: lines.join("\n"),
+              universeContext,
+            });
+
+            // Se a Riot concluiu que tudo está normal, não interrompe o usuário
+            if (decree.actionType !== "status_quo") {
+              applyRiotDecree(decree, game, { showPopup: true });
+            }
+          } catch (err) {
+            console.warn("[RiotGlobal] Erro na avaliação autônoma:", err);
+          } finally {
+            riotBusyRef.current = false;
+          }
+        })();
+      }, 700);
+    },
+    [applyRiotDecree],
+  );
+
+  useEffect(() => {
+    triggerRiotRef.current = maybeTriggerAutonomousRiotCouncil;
+  }, [maybeTriggerAutonomousRiotCouncil]);
 
   const applyClubDilemmaEffect = useCallback<StoreCtx["applyClubDilemmaEffect"]>(
     ({
@@ -4343,6 +4524,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           },
         };
       });
+
+      if (nextLevel >= 2) {
+        triggerRiotRef.current(
+          `Guerra de mercado aberta: assédio agressivo de jogadores contra ${victimTeamName} (nível ${nextLevel})`,
+          careerRef.current.controlledClub?.game ?? "lol",
+          { force: true },
+        );
+      }
 
       return nextLevel;
     },
@@ -4596,6 +4785,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             "CBLOL terminou a Fase de Grupos (Playoffs livres pra você) e as demais ligas chegaram na Grande Final!",
           duration: 8500,
         });
+        triggerRiotRef.current(
+          "Fim da simulação das ligas locais — revisão geral do equilíbrio da temporada",
+          liveLocalSim.game,
+        );
       } else {
         setLiveLocalSim((prev) => ({
           ...prev,
@@ -4664,6 +4857,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       advanceInternationalEdition: advanceInternationalEditionCallback,
       seedCopaGlobalFromRanking,
       applyRiotDecree,
+      pendingRiotAnnouncement,
+      dismissRiotAnnouncement,
       runGlobalTransferWindow: runGlobalTransferWindowCallback,
       exportChampionship: (id) => {
         const c = championships.find((x) => x.id === id);
@@ -4742,6 +4937,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       advanceInternationalEditionCallback,
       seedCopaGlobalFromRanking,
       applyRiotDecree,
+      pendingRiotAnnouncement,
+      dismissRiotAnnouncement,
       runGlobalTransferWindowCallback,
       saveChampionToHistory,
       resetCareer,

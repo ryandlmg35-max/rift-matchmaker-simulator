@@ -151,7 +151,7 @@ export function RiotGlobalModal({
                 {orgTitle}
               </h3>
               <div className="font-mono text-[10px] uppercase tracking-widest text-red-300/80">
-                Autoridade Máxima · IA de Raciocínio Profundo
+                Atuação Autônoma · Decretos em Tempo Real
               </div>
             </div>
           </div>

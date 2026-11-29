@@ -16,6 +16,7 @@ import { Toaster } from "../components/ui/sonner";
 import { AccountButton } from "../components/cloud/account-button";
 import { AiSettingsButton } from "../components/lol/ai-settings-button";
 import { LiveLocalSimHud } from "../components/lol/live-local-sim-hud";
+import { RiotDecreePopup } from "../components/lol/riot-decree-popup";
 
 function NotFoundComponent() {
   return (
@@ -163,6 +164,7 @@ function RootComponent() {
         </div>
         <AccountButton />
         <LiveLocalSimHud />
+        <RiotDecreePopup />
         <AiSettingsButton />
       </StoreProvider>
     </QueryClientProvider>
