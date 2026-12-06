@@ -110,6 +110,7 @@ import {
   buildNextSplitWithGlobalMarket,
   archiveCompletedChampions,
   buildPromotionBracket,
+  evaluateFranchiseMerit,
   FRANCHISE_PROMO_SWISS_CONFIG,
   getFranchiseGuestTeams,
   promotionOutcome,
@@ -2964,7 +2965,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (c.id !== championshipId) return c;
 
         // Arquiva o campeão antes de zerar os placares, caso a edição estivesse concluída!
-        let updated = archiveCompletedChampions(c);
+        const meritRes = evaluateFranchiseMerit(c);
+        if (meritRes.triggeredChallenge) {
+          toast.warning("🔥 Pressão por Justiça na Liga!", {
+            description: meritRes.triggeredChallenge.reason,
+            duration: 8000,
+          });
+        }
+        let updated = archiveCompletedChampions(meritRes.championship);
         let momentum = updated.momentum ?? {};
         let log = updated.momentumLog ?? [];
         const revertAll = (phases: Phase[]) => {
@@ -3718,8 +3726,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const setupPromotion: StoreCtx["setupPromotion"] = useCallback((championshipId) => {
     setChampionships((prev) =>
-      prev.map((c) => {
-        if (c.id !== championshipId || c.promotion || !c.serieB) return c;
+      prev.map((rawChamp) => {
+        if (rawChamp.id !== championshipId || rawChamp.promotion || !rawChamp.serieB) return rawChamp;
+        const meritRes = evaluateFranchiseMerit(rawChamp);
+        const c = meritRes.championship;
+        if (!c.serieB) return c;
+        if (meritRes.triggeredChallenge) {
+          toast.warning("🔥 Pressão por Justiça na Liga!", {
+            description: meritRes.triggeredChallenge.reason,
+            duration: 8000,
+          });
+        }
         // Modo Franquias: todos os K Convidados da Série A × Top K da Série B em Fase Suíça (3V Série A / 3D Série B)!
         if (c.franchise?.enabled) {
           const guestA = getFranchiseGuestTeams(c.phases, c.teams, c.franchise);
@@ -3899,7 +3916,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setChampionships((prev) => {
       const c = prev.find((x) => x.id === championshipId);
       if (!c) return prev;
-      const archived = archiveCompletedChampions(c);
+      const meritRes = evaluateFranchiseMerit(c);
+      if (meritRes.triggeredChallenge) {
+        toast.warning("🔥 Pressão por Justiça na Liga!", {
+          description: meritRes.triggeredChallenge.reason,
+          duration: 8000,
+        });
+      }
+      const archived = archiveCompletedChampions(meritRes.championship);
       const { next, externalUpdates } = advanceChampionshipWithGlobalMarket(archived, careerRef.current, prev);
       if (!next) return prev;
       ok = true;

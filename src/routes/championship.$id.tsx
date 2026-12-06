@@ -69,7 +69,7 @@ import {
   phaseTeamIdsInOrder,
   planInternationalField,
 } from "@/lib/lol/international";
-import { getFranchiseGuestTeams, nextSeasonLabel, seriesBottomTwo } from "@/lib/lol/promotion";
+import { evaluateFranchiseMerit, getFranchiseGuestTeams, nextSeasonLabel, seriesBottomTwo } from "@/lib/lol/promotion";
 import { buildLast5, simulateForMatch } from "@/lib/lol/momentum";
 import { computeChampionshipAwards } from "@/lib/lol/mvp";
 
@@ -567,6 +567,21 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     }
   }, [champion, celebrationSeenFor]);
 
+  // Avalia pressão por justiça (Tier 2 pegando Playoffs no lugar de Fixos) assim que a Série A fecha um campeão
+  useEffect(() => {
+    if (!champion || activeDivision !== 1 || !championship.franchise?.enabled) return;
+    const meritRes = evaluateFranchiseMerit(championship);
+    if (meritRes.championship !== championship) {
+      updateChampionship(championship.id, () => meritRes.championship);
+      if (meritRes.triggeredChallenge) {
+        toast.warning("🔥 Pressão por Justiça na Liga!", {
+          description: meritRes.triggeredChallenge.reason,
+          duration: 8500,
+        });
+      }
+    }
+  }, [champion, activeDivision, championship, updateChampionship]);
+
   // Auto-correção do Rift Masters mesmo após sincronização da nuvem:
   // se o Stage 1 estiver com >16 times e nenhum jogo disputado, redivide #17-#32 / #9-#16 / #1-#8.
   useEffect(() => {
@@ -721,6 +736,11 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                 {championship.franchise?.enabled
                   ? ` (${championship.franchise.fixedTeamIds.length})`
                   : ""}
+                {championship.franchise?.pressure?.activeChallenge ? (
+                  <span className="ml-1 rounded bg-amber-500/25 px-1 py-0.5 text-[10px] text-amber-300 animate-pulse">
+                    🔥
+                  </span>
+                ) : null}
               </button>
             ) : null}
             <button

@@ -271,6 +271,35 @@ export interface FranchiseVoteRecord {
   reason: string;
 }
 
+export interface FranchiseMeritRecord {
+  teamName: string;
+  teamTag: string;
+  /** Quantos splits o time FIXO ficou fora dos playoffs */
+  fixedMissedPlayoffs: number;
+  /** Quantos splits o time CONVIDADO (Tier 2) pegou playoffs */
+  guestMadePlayoffs: number;
+  /** Quantos splits o time CONVIDADO chegou à Grande Final */
+  guestFinals: number;
+}
+
+export interface FranchisePressureState {
+  /** Nível de pressão dos times Tier 2 / comunidade por justiça (0 a 100) */
+  level: number;
+  /** Acúmulo de mérito por nome normalizado do clube */
+  records: Record<string, FranchiseMeritRecord>;
+  /** Chaves de splits já contabilizados (evita duplicação) */
+  countedSplits: string[];
+  /** Pedido formal de troca de vaga fixa por mérito quando a pressão sobe */
+  activeChallenge?: {
+    challengerTeamName: string;
+    challengerTeamTag: string;
+    underperformingFixedName: string;
+    underperformingFixedTag: string;
+    reason: string;
+    createdAt: string;
+  };
+}
+
 export interface FranchiseGovernance {
   /** Se o sistema de vagas fixas (Franquias) está ativo na liga */
   enabled: boolean;
@@ -280,6 +309,8 @@ export interface FranchiseGovernance {
   fixedTeamIds: string[];
   /** Nomes normalizados dos clubes com vaga fixa (resiliência entre splits) */
   fixedTeamNames: string[];
+  /** Sistema de pressão por mérito/justiça entre times Tier 2 e Fixos */
+  pressure?: FranchisePressureState;
   /** Registro da última votação do Conselho de Clubes */
   lastVote?: {
     proposalLabel: string;

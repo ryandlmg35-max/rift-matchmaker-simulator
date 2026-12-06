@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, Landmark, Shield, ShieldOff, ThumbsDown, ThumbsUp, Vote, X } from "lucide-react";
+import { ArrowLeftRight, Check, Flame, Landmark, Shield, ShieldOff, ThumbsDown, ThumbsUp, Vote, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Championship, FranchiseGovernance, FranchiseVoteRecord } from "@/lib/lol/types";
 import { useStore } from "@/lib/lol/store";
@@ -149,6 +149,127 @@ export function RiotCblolModal({
 
   const autoPickTop = () => {
     setSelectedIds(rankedTeams.slice(0, fixedCount).map((t) => t.id));
+  };
+
+  const applyMeritSwap = (
+    challengerName: string,
+    underperformingFixedName: string,
+    voteRecord?: FranchiseGovernance["lastVote"],
+  ) => {
+    const chalNorm = challengerName.trim().toLowerCase();
+    const fixedNorm = underperformingFixedName.trim().toLowerCase();
+    const chalTeam = championship.teams.find((t) => t.name.trim().toLowerCase() === chalNorm);
+    const fixedTeam = championship.teams.find((t) => t.name.trim().toLowerCase() === fixedNorm);
+
+    const prevFixedIds = existing?.fixedTeamIds ?? [];
+    const prevFixedNames = existing?.fixedTeamNames ?? [];
+    const nextFixedIds = prevFixedIds.filter((id) => id !== fixedTeam?.id);
+    if (chalTeam && !nextFixedIds.includes(chalTeam.id)) nextFixedIds.push(chalTeam.id);
+
+    const nextFixedNames = prevFixedNames.filter((n) => n !== fixedNorm);
+    if (!nextFixedNames.includes(chalNorm)) nextFixedNames.push(chalNorm);
+
+    const nextRecords = { ...(existing?.pressure?.records ?? {}) };
+    if (nextRecords[chalNorm]) {
+      nextRecords[chalNorm] = { ...nextRecords[chalNorm], guestMadePlayoffs: 0, guestFinals: 0 };
+    }
+    if (nextRecords[fixedNorm]) {
+      nextRecords[fixedNorm] = { ...nextRecords[fixedNorm], fixedMissedPlayoffs: 0 };
+    }
+
+    const nextFranchise: FranchiseGovernance = {
+      enabled: true,
+      fixedSlotCount: existing?.fixedSlotCount ?? nextFixedIds.length,
+      fixedTeamIds: nextFixedIds,
+      fixedTeamNames: nextFixedNames,
+      pressure: {
+        level: 15,
+        records: nextRecords,
+        countedSplits: existing?.pressure?.countedSplits ?? [],
+        activeChallenge: undefined,
+      },
+      lastVote: voteRecord ?? existing?.lastVote,
+    };
+
+    setSelectedIds(nextFixedIds);
+    updateChampionship(championship.id, (c) => ({ ...c, franchise: nextFranchise }));
+    toast.success(
+      `⚖️ Justiça aplicada! ${challengerName} ganhou Vaga Fixa 🛡️ e ${underperformingFixedName} desceu para Tier 2!`,
+      { duration: 7500 },
+    );
+  };
+
+  const runMeritSwapVote = () => {
+    const ch = existing?.pressure?.activeChallenge;
+    if (!ch || voting) return;
+    const pressureLevel = existing?.pressure?.level ?? 50;
+    const chalNorm = ch.challengerTeamName.trim().toLowerCase();
+    const fixedNorm = ch.underperformingFixedName.trim().toLowerCase();
+    const seedBase = Date.now() % 89;
+
+    const votes: FranchiseVoteRecord[] = rankedTeams.map((t, idx) => {
+      const norm = t.name.trim().toLowerCase();
+      if (norm === chalNorm) {
+        return {
+          teamId: t.id,
+          teamName: t.name,
+          teamTag: t.tag,
+          vote: "approve",
+          reason: "Conquistamos essa vaga no Rift — mérito esportivo acima de tudo!",
+        };
+      }
+      if (norm === fixedNorm) {
+        return {
+          teamId: t.id,
+          teamName: t.name,
+          teamTag: t.tag,
+          vote: "reject",
+          reason: "Rejeitamos perder nossa vaga fixa; foi apenas uma fase ruim.",
+        };
+      }
+      const isFixed = isFranchiseTeam(t, existing);
+      const roll = (seedBase + idx * 19 + t.name.length * 11) % 100;
+      // Quanto maior a pressão da comunidade/Tier 2, mais clubes votam pela justiça!
+      const approveChance = isFixed
+        ? Math.min(80, Math.max(25, pressureLevel - 10))
+        : Math.min(95, Math.max(70, pressureLevel + 25));
+      const approve = roll < approveChance;
+      return {
+        teamId: t.id,
+        teamName: t.name,
+        teamTag: t.tag,
+        vote: approve ? "approve" : "reject",
+        reason: approve
+          ? `A pressão é justa: ${ch.challengerTeamTag} merece a vaga fixa pelo desempenho.`
+          : `Preferimos proteger o contrato atual da ${ch.underperformingFixedTag}.`,
+      };
+    });
+
+    const approveCount = votes.filter((v) => v.vote === "approve").length;
+    const rejectCount = votes.length - approveCount;
+    const approved = approveCount > rejectCount;
+    const voteRecord: NonNullable<FranchiseGovernance["lastVote"]> = {
+      proposalLabel: `Troca por Mérito: ${ch.challengerTeamName} (Fixo) ⇄ ${ch.underperformingFixedName} (Tier 2)`,
+      approved,
+      approveCount,
+      rejectCount,
+      votes,
+      votedAt: new Date().toISOString(),
+    };
+    setLastVoteResult(voteRecord);
+
+    if (approved) {
+      applyMeritSwap(ch.challengerTeamName, ch.underperformingFixedName, voteRecord);
+    } else {
+      updateChampionship(championship.id, (c) => ({
+        ...c,
+        franchise: c.franchise ? { ...c.franchise, lastVote: voteRecord } : c.franchise,
+      }));
+      toast.error(
+        `❌ Troca barrada no Conselho (${approveCount}×${rejectCount}). A pressão continua subindo!`,
+        { duration: 6000 },
+      );
+    }
   };
 
   const runCouncilVote = async (mode: "enable" | "disable") => {
@@ -303,6 +424,73 @@ export function RiotCblolModal({
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {/* Pressão por Justiça / Revisão de Mérito (quando Franquias estão ativas) */}
+        {existing?.enabled && (
+          <div className="space-y-3 rounded-xl border border-amber-500/40 bg-amber-950/20 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wider text-amber-300">
+                <Flame className="h-4 w-4 text-amber-400" />
+                Pressão por Justiça (Tier 2 vs Fixos)
+              </div>
+              <span className="font-mono text-xs font-bold text-amber-200">
+                {existing.pressure?.level ?? 0}%
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-black/60">
+              <div
+                className={`h-full transition-all ${
+                  (existing.pressure?.level ?? 0) >= 65
+                    ? "bg-red-500"
+                    : (existing.pressure?.level ?? 0) >= 35
+                      ? "bg-amber-400"
+                      : "bg-emerald-500"
+                }`}
+                style={{ width: `${Math.min(100, existing.pressure?.level ?? 0)}%` }}
+              />
+            </div>
+
+            {existing.pressure?.activeChallenge ? (
+              <div className="space-y-2.5 rounded-lg border border-blood/60 bg-blood/15 p-3">
+                <div className="flex flex-wrap items-center gap-2 font-display text-sm font-bold uppercase text-bone">
+                  <span className="text-emerald-300">
+                    ⚔️ {existing.pressure.activeChallenge.challengerTeamName}
+                  </span>
+                  <ArrowLeftRight className="h-3.5 w-3.5 text-gold" />
+                  <span className="text-red-300">
+                    🛡️ {existing.pressure.activeChallenge.underperformingFixedName}
+                  </span>
+                </div>
+                <p className="text-xs text-bone/85">{existing.pressure.activeChallenge.reason}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={runMeritSwapVote}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-gold bg-gold/20 px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-gold hover:bg-gold/30"
+                  >
+                    <Vote className="h-3.5 w-3.5" /> Votar Troca no Conselho
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applyMeritSwap(
+                        existing.pressure!.activeChallenge!.challengerTeamName,
+                        existing.pressure!.activeChallenge!.underperformingFixedName,
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/60 bg-emerald-500/15 px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25"
+                  >
+                    <Check className="h-3.5 w-3.5" /> Decretar Troca (Riot)
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="text-[11px] text-muted-foreground">
+                Quando times Tier 2 pegarem Playoffs no lugar de times Fixos ao longo dos splits, a pressão sobe e gera pedido de troca de vaga.
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Quantidade de vagas fixas */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-black/35 p-3">

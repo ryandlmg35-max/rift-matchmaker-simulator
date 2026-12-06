@@ -3,6 +3,8 @@ import type {
   Championship,
   ChampionHistoryEntry,
   FranchiseGovernance,
+  FranchiseMeritRecord,
+  FranchisePressureState,
   Group,
   GroupsConfig,
   Match,
@@ -54,6 +56,137 @@ export function isFranchiseTeam(
   if (franchise.fixedTeamIds.includes(team.id)) return true;
   const norm = team.name.trim().toLowerCase();
   return franchise.fixedTeamNames.includes(norm);
+}
+
+/**
+ * Avalia mérito esportivo ao fim de um split na liga com Franquias:
+ * - Time Tier 2 (convidado) pegando Playoffs no lugar de time Fixo aumenta a pressão por justiça.
+ * - Quando acumula pressão suficiente, gera uma demanda formal (`activeChallenge`) para trocar
+ *   a vaga fixa do pior Fixo pelo melhor Convidado (Tier 2).
+ */
+export function evaluateFranchiseMerit(c: Championship): {
+  championship: Championship;
+  triggeredChallenge?: NonNullable<FranchisePressureState["activeChallenge"]>;
+} {
+  const franchise = c.franchise;
+  if (!franchise?.enabled || c.teams.length < 4) return { championship: c };
+
+  const finalists = seriesFinalists(c.phases);
+  if (!finalists) return { championship: c };
+
+  const splitKey = `${(c.season ?? "atual").trim().toLowerCase()}|${finalists.championId}|${finalists.runnerUpId}`;
+  const prevPressure: FranchisePressureState = franchise.pressure ?? {
+    level: 0,
+    records: {},
+    countedSplits: [],
+  };
+  if (prevPressure.countedSplits.includes(splitKey)) {
+    return { championship: c };
+  }
+
+  // Descobre quem pegou Playoffs na Série A
+  const bracketPhase = [...c.phases].reverse().find((p) => p.kind === "bracket" && p.matches.length > 0);
+  const playoffIds = new Set<string>();
+  if (bracketPhase) {
+    for (const m of bracketPhase.matches) {
+      if (m.teamAId) playoffIds.add(m.teamAId);
+      if (m.teamBId) playoffIds.add(m.teamBId);
+    }
+  }
+  if (playoffIds.size === 0) return { championship: c };
+
+  const nextRecords: Record<string, FranchiseMeritRecord> = { ...prevPressure.records };
+  let pressureDelta = 0;
+
+  for (const t of c.teams) {
+    const key = t.name.trim().toLowerCase();
+    const cur: FranchiseMeritRecord = nextRecords[key] ?? {
+      teamName: t.name,
+      teamTag: t.tag,
+      fixedMissedPlayoffs: 0,
+      guestMadePlayoffs: 0,
+      guestFinals: 0,
+    };
+    const isFixed = isFranchiseTeam(t, franchise);
+    const inPlayoffs = playoffIds.has(t.id);
+    const inFinals = t.id === finalists.championId || t.id === finalists.runnerUpId;
+
+    if (isFixed) {
+      if (!inPlayoffs) {
+        cur.fixedMissedPlayoffs += 1;
+        pressureDelta += 14;
+      } else {
+        cur.fixedMissedPlayoffs = Math.max(0, cur.fixedMissedPlayoffs - 1);
+      }
+    } else {
+      if (inPlayoffs) {
+        cur.guestMadePlayoffs += 1;
+        pressureDelta += 22;
+        if (inFinals) {
+          cur.guestFinals += 1;
+          pressureDelta += 24;
+        }
+      }
+    }
+    nextRecords[key] = { ...cur, teamName: t.name, teamTag: t.tag };
+  }
+
+  const nextLevel = Math.max(0, Math.min(100, prevPressure.level + pressureDelta));
+
+  // Identifica o melhor Convidado (Tier 2) merecedor e o pior Fixo em crise na Série A atual
+  const currentFixed = c.teams.filter((t) => isFranchiseTeam(t, franchise));
+  const currentGuests = c.teams.filter((t) => !isFranchiseTeam(t, franchise));
+
+  const worstFixed = currentFixed
+    .map((t) => ({ team: t, rec: nextRecords[t.name.trim().toLowerCase()] }))
+    .filter((x) => (x.rec?.fixedMissedPlayoffs ?? 0) >= 1)
+    .sort((a, b) => (b.rec?.fixedMissedPlayoffs ?? 0) - (a.rec?.fixedMissedPlayoffs ?? 0))[0];
+
+  const bestGuest = currentGuests
+    .map((t) => ({ team: t, rec: nextRecords[t.name.trim().toLowerCase()] }))
+    .filter((x) => (x.rec?.guestMadePlayoffs ?? 0) >= 1)
+    .sort(
+      (a, b) =>
+        (b.rec?.guestMadePlayoffs ?? 0) * 2 +
+        (b.rec?.guestFinals ?? 0) * 3 -
+        ((a.rec?.guestMadePlayoffs ?? 0) * 2 + (a.rec?.guestFinals ?? 0) * 3),
+    )[0];
+
+  let activeChallenge = prevPressure.activeChallenge;
+  let triggeredChallenge: NonNullable<FranchisePressureState["activeChallenge"]> | undefined;
+
+  if (nextLevel >= 35 && worstFixed && bestGuest) {
+    const gP = bestGuest.rec?.guestMadePlayoffs ?? 1;
+    const gF = bestGuest.rec?.guestFinals ?? 0;
+    const fM = worstFixed.rec?.fixedMissedPlayoffs ?? 1;
+    const finalsTxt = gF > 0 ? ` (${gF}x Final)` : "";
+    const challenge: NonNullable<FranchisePressureState["activeChallenge"]> = {
+      challengerTeamName: bestGuest.team.name,
+      challengerTeamTag: bestGuest.team.tag,
+      underperformingFixedName: worstFixed.team.name,
+      underperformingFixedTag: worstFixed.team.tag,
+      reason: `${bestGuest.team.name} pegou Playoffs ${gP}x como Tier 2${finalsTxt} enquanto ${worstFixed.team.name} ficou fora dos Playoffs ${fM}x como Fixo.`,
+      createdAt: new Date().toISOString(),
+    };
+    activeChallenge = challenge;
+    triggeredChallenge = challenge;
+  }
+
+  return {
+    championship: {
+      ...c,
+      franchise: {
+        ...franchise,
+        pressure: {
+          level: nextLevel,
+          records: nextRecords,
+          countedSplits: [...prevPressure.countedSplits, splitKey].slice(-20),
+          activeChallenge,
+        },
+      },
+    },
+    triggeredChallenge,
+  };
 }
 
 export function seriesBottomTwo(
