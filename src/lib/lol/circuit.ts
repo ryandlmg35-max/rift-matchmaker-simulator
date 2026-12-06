@@ -658,7 +658,10 @@ export function pickInternationalTeams(
   const regionalRankings = new Map<string, Team[]>();
   for (const [reg, champ] of regionMap.entries()) {
     try {
-      const ranked = seriesRanking(champ.phases, champ.teams);
+      const ranked = seriesRanking(champ.phases, champ.teams, [
+        ...(champ.serieB?.teams ?? []),
+        ...(champ.formerTeams ?? []),
+      ]);
       regionalRankings.set(reg, ranked.length > 0 ? ranked : champ.teams);
     } catch {
       regionalRankings.set(reg, champ.teams);

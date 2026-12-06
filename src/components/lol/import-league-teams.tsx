@@ -164,13 +164,21 @@ export function ImportLeagueTeams({
   const sourceTeams = useMemo(
     () =>
       source && sourceDivision === 2
-        ? [...(source.serieB?.teams ?? []), ...(source.formerTeams ?? [])]
-        : [...(source?.teams ?? []), ...(source?.formerTeams ?? [])],
+        ? [...(source.serieB?.teams ?? [])]
+        : [...(source?.teams ?? [])],
     [source, sourceDivision],
+  );
+  const sourceLookupTeams = useMemo(
+    () => [
+      ...(source?.teams ?? []),
+      ...(source?.serieB?.teams ?? []),
+      ...(source?.formerTeams ?? []),
+    ],
+    [source],
   );
 
   const ranking = useMemo(
-    () => seriesRanking(sourcePhases, sourceTeams),
+    () => seriesRanking(sourcePhases, sourceTeams, sourceLookupTeams),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sourceId, sourceDivision],
   );
@@ -251,7 +259,10 @@ export function ImportLeagueTeams({
       );
       setFrom(1);
       setTo(info.to);
-      const r = seriesRanking(s.phases, s.teams);
+      const r = seriesRanking(s.phases, s.teams, [
+        ...(s.serieB?.teams ?? []),
+        ...(s.formerTeams ?? []),
+      ]);
       setPicked(Object.fromEntries(r.map((team, i) => [team.id, i < info.to && !isPresent(team)])));
     } else {
       setFrom(1);
@@ -267,7 +278,11 @@ export function ImportLeagueTeams({
     if (source) {
       const phases = d === 2 ? (source.serieB?.phases ?? []) : source.phases;
       const teams = d === 2 ? (source.serieB?.teams ?? []) : source.teams;
-      const r = seriesRanking(phases, teams);
+      const r = seriesRanking(phases, teams, [
+        ...source.teams,
+        ...(source.serieB?.teams ?? []),
+        ...(source.formerTeams ?? []),
+      ]);
       setPicked(Object.fromEntries(r.map((team, i) => [team.id, i < targetInfo.to && !isPresent(team)])));
     }
   };

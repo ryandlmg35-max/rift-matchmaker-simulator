@@ -601,8 +601,12 @@ export function promotionOutcome(
  * não entraram no mata-mata entram depois, pela classificação da fase de
  * grupos (ou pelo retrospecto geral, se não houver grupos).
  */
-export function seriesRanking(phases: Phase[], teams: Team[]): Team[] {
-  const byId = new Map(teams.map((t) => [t.id, t]));
+export function seriesRanking(
+  phases: Phase[],
+  teams: Team[],
+  extraLookupTeams: Team[] = [],
+): Team[] {
+  const byId = new Map([...extraLookupTeams, ...teams].map((t) => [t.id, t]));
   const ranked: string[] = [];
   const seen = new Set<string>();
   const push = (id?: string | null) => {
