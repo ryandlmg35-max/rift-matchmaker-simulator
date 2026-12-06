@@ -260,6 +260,34 @@ export interface PromotionSeries {
   matches: Match[];
 }
 
+export interface FranchiseVoteRecord {
+  teamId: string;
+  teamName: string;
+  teamTag: string;
+  vote: "approve" | "reject";
+  reason: string;
+}
+
+export interface FranchiseGovernance {
+  /** Se o sistema de vagas fixas (Franquias) está ativo na liga */
+  enabled: boolean;
+  /** Quantidade de vagas fixas protegidas contra rebaixamento (8 a 10) */
+  fixedSlotCount: number;
+  /** IDs dos clubes com vaga fixa (não caem) */
+  fixedTeamIds: string[];
+  /** Nomes normalizados dos clubes com vaga fixa (resiliência entre splits) */
+  fixedTeamNames: string[];
+  /** Registro da última votação do Conselho de Clubes */
+  lastVote?: {
+    proposalLabel: string;
+    approved: boolean;
+    approveCount: number;
+    rejectCount: number;
+    votes: FranchiseVoteRecord[];
+    votedAt: string;
+  };
+}
+
 /** Estado de momentum/forma de um time na temporada. */
 export interface MomentumState {
   /** Forma atual (0–100; neutra = 50). */
@@ -515,6 +543,8 @@ export interface Championship {
   serieB?: SerieB;
   /** Play-in de promoção/rebaixamento (disparado quando as duas séries terminam) */
   promotion?: PromotionSeries;
+  /** Sistema de Franquias / Vagas Fixas votado pelo Conselho de Clubes (ex: Riot CBLOL) */
+  franchise?: FranchiseGovernance;
   /** Sistema de momentum: forma por time (id do time → estado). */
   momentum?: Record<string, MomentumState>;
   /** Log de eventos narrativos de momentum (mais recentes primeiro). */

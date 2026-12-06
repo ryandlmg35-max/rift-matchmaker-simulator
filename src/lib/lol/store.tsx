@@ -3717,7 +3717,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       prev.map((c) => {
         if (c.id !== championshipId || c.promotion || !c.serieB) return c;
         const finalistsB = seriesFinalists(c.serieB.phases);
-        const bottomA = seriesBottomTwo(c.phases, c.teams);
+        const bottomA = seriesBottomTwo(c.phases, c.teams, c.franchise);
         if (!finalistsB || bottomA.length < 2) return c;
         return {
           ...c,

@@ -2,6 +2,7 @@ import type {
   CareerLedger,
   Championship,
   ChampionHistoryEntry,
+  FranchiseGovernance,
   Group,
   GroupsConfig,
   Match,
@@ -43,8 +44,28 @@ export function seriesFinalists(
  * Usa a classificação da última fase de grupos (todos contra todos);
  * sem grupos, usa o retrospecto geral (vitórias) de todas as fases.
  */
-export function seriesBottomTwo(phases: Phase[], teams: Team[]): Team[] {
-  const byId = new Map(teams.map((t) => [t.id, t]));
+/** Verifica se um clube possui vaga fixa (franquia protegida contra rebaixamento). */
+export function isFranchiseTeam(
+  team: Pick<Team, "id" | "name">,
+  franchise?: FranchiseGovernance,
+): boolean {
+  if (!franchise?.enabled) return false;
+  if (franchise.fixedTeamIds.includes(team.id)) return true;
+  const norm = team.name.trim().toLowerCase();
+  return franchise.fixedTeamNames.includes(norm);
+}
+
+export function seriesBottomTwo(
+  phases: Phase[],
+  teams: Team[],
+  franchise?: FranchiseGovernance,
+): Team[] {
+  const eligibleTeams = franchise?.enabled
+    ? teams.filter((t) => !isFranchiseTeam(t, franchise))
+    : teams;
+  const pool = eligibleTeams.length >= 2 ? eligibleTeams : teams;
+  const byId = new Map(pool.map((t) => [t.id, t]));
+  const allowedIds = new Set(pool.map((t) => t.id));
 
   // 1) Classificação da última fase de grupos round-robin.
   const groupsPhase = [...phases]
@@ -57,7 +78,11 @@ export function seriesBottomTwo(phases: Phase[], teams: Team[]): Team[] {
     );
   if (groupsPhase?.groups) {
     const rows = new Map<string, { w: number; l: number }>();
-    for (const g of groupsPhase.groups) g.teamIds.forEach((id) => rows.set(id, { w: 0, l: 0 }));
+    for (const g of groupsPhase.groups) {
+      g.teamIds.forEach((id) => {
+        if (allowedIds.has(id)) rows.set(id, { w: 0, l: 0 });
+      });
+    }
     for (const m of groupsPhase.matches) {
       if (!m.winnerId || !m.teamAId || !m.teamBId) continue;
       const loserId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
@@ -78,7 +103,7 @@ export function seriesBottomTwo(phases: Phase[], teams: Team[]): Team[] {
 
   // 2) Retrospecto geral de todas as fases (vitórias/derrotas).
   const rec = new Map<string, { w: number; l: number }>();
-  for (const t of teams) rec.set(t.id, { w: 0, l: 0 });
+  for (const t of pool) rec.set(t.id, { w: 0, l: 0 });
   for (const p of phases) {
     for (const m of p.matches) {
       if (!m.winnerId || !m.teamAId || !m.teamBId || m.bye) continue;

@@ -1242,3 +1242,65 @@ Retorne EXCLUSIVAMENTE JSON válido:
   }
   return res;
 }
+
+export async function runLeagueFranchiseVoteAI(params: {
+  leagueName: string;
+  mode: "enable" | "disable";
+  fixedSlotCount: number;
+  clubs: Array<{
+    teamId: string;
+    teamName: string;
+    teamTag: string;
+    getsFixedSlot: boolean;
+    rankPos: number;
+  }>;
+}): Promise<Array<{ teamId: string; vote: "approve" | "reject"; reason: string }>> {
+  const clubLines = params.clubs
+    .map(
+      (c) =>
+        `- id="${c.teamId}" | ${c.teamName} (${c.teamTag}) | Rank #${c.rankPos} | ${
+          params.mode === "enable"
+            ? c.getsFixedSlot
+              ? "RECEBERÁ VAGA FIXA (NÃO CAI)"
+              : "FICARÁ COMO CONVIDADO (DISPUTA VAGA COM TIER 2)"
+            : c.getsFixedSlot
+              ? "ATUALMENTE TEM VAGA FIXA (PERDERÁ PROTEÇÃO)"
+              : "ATUALMENTE É CONVIDADO"
+        }`,
+    )
+    .join("\n");
+
+  const proposalText =
+    params.mode === "enable"
+      ? `Criar sistema de ${params.fixedSlotCount} VAGAS FIXAS (franquias que nunca caem) na ${params.leagueName}; os demais clubes ficam como convidados disputando vaga contra o Tier 2 (Série B).`
+      : `Revogar as vagas fixas e voltar a ${params.leagueName} para Liga Aberta (os 2 últimos sempre disputam rebaixamento).`;
+
+  const prompt = `Você simula o Conselho de Clubes da ${params.leagueName} votando uma proposta oficial da Riot.
+
+PROPOSTA EM VOTAÇÃO:
+${proposalText}
+
+CLUBES VOTANTES:
+${clubLines}
+
+REGRAS REALISTAS DE VOTO:
+- Cada diretoria vota pensando no PRÓPRIO interesse político e financeiro (mas 1 ou 2 clubes podem surpreender por visão de mercado ou espírito competitivo).
+- Se o clube RECEBE vaga fixa: forte tendência a votar "approve" (estabilidade, patrocinadores, zero risco de queda).
+- Se o clube FICA DE FORA (convidado): forte tendência a votar "reject" (injusto, risco constante contra o Tier 2).
+- Justificativa curta e afiada de CEO em português do Brasil (máx 14 palavras por clube).
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "votes": [
+    { "teamId": "id_exato", "vote": "approve" | "reject", "reason": "Fala curta do CEO (máx 14 palavras)" }
+  ]
+}`;
+
+  const res = await callGeminiJson<{
+    votes?: Array<{ teamId: string; vote: "approve" | "reject"; reason: string }>;
+  }>(prompt, 900);
+  if (!res?.votes || !Array.isArray(res.votes)) {
+    throw new Error("Votação inválida da IA.");
+  }
+  return res.votes;
+}

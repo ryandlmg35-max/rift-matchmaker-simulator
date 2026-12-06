@@ -96,7 +96,7 @@ export function PromotionSection({ championship }: { championship: Championship 
     ? (serieB?.teams.find((t) => t.id === finalistsB.runnerUpId) ?? null)
     : null;
   const bottomA = useMemo(
-    () => seriesBottomTwo(championship.phases, championship.teams),
+    () => seriesBottomTwo(championship.phases, championship.teams, championship.franchise),
     [championship],
   );
 
@@ -161,7 +161,9 @@ export function PromotionSection({ championship }: { championship: Championship 
           Promoção & Rebaixamento
         </h2>
         <span className="font-display text-xs uppercase tracking-widest text-muted-foreground">
-          2 últimos da Série A × 2 finalistas da Série B · chave dupla até sobrarem 2
+          {championship.franchise?.enabled
+            ? `2 piores Convidados (Vagas Fixas 🛡️ imunes) × 2 finalistas da Série B · chave dupla`
+            : "2 últimos da Série A × 2 finalistas da Série B · chave dupla até sobrarem 2"}
         </span>
       </div>
 

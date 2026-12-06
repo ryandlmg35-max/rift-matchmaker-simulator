@@ -1,7 +1,8 @@
 import { Fragment, useMemo, useState, memo } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import type { Phase, Group, Team } from "@/lib/lol/types";
+import type { FranchiseGovernance, Phase, Group, Team } from "@/lib/lol/types";
 import { rosterStrength } from "@/lib/lol/players";
+import { isFranchiseTeam } from "@/lib/lol/promotion";
 import { TeamLogo } from "./team-logo";
 import { TeamRosterInline } from "./team-roster-inline";
 
@@ -42,6 +43,7 @@ export const StandingsTable = memo(function StandingsTable({
   group,
   qualifySlots = 0,
   relegateTeamIds,
+  franchise,
   last5,
   classification,
 }: {
@@ -52,6 +54,8 @@ export const StandingsTable = memo(function StandingsTable({
   qualifySlots?: number;
   /** Ids dos times na zona de rebaixamento (linha vermelha na tabela). */
   relegateTeamIds?: string[];
+  /** Sistema de Franquias / Vagas Fixas (times fixos são imunes ao rebaixamento). */
+  franchise?: FranchiseGovernance;
   /** Últimos 5 resultados por time ("W"/"L") — coluna Forma. */
   last5?: Record<string, ("W" | "L")[]>;
   /**
@@ -63,12 +67,24 @@ export const StandingsTable = memo(function StandingsTable({
   const rows = useMemo(() => computeStandings(phase, group), [phase, group]);
   const teamById = useMemo(() => Object.fromEntries(teams.map((t) => [t.id, t])), [teams]);
   const relegateSet = useMemo(() => new Set(relegateTeamIds ?? []), [relegateTeamIds]);
-  // Quantas vagas de rebaixamento pertencem a este grupo — sempre FIXAS nas últimas posições da tabela!
-  const relegateSlots = useMemo(() => {
-    if (relegateSet.size === 0) return 0;
+  // Quantas vagas de rebaixamento pertencem a este grupo:
+  // - Liga aberta: sempre FIXAS nas últimas posições da tabela.
+  // - Liga com Franquias: os piores times CONVIDADOS (não fixos) disputam o Play-In com o Tier 2.
+  const franchiseActive = !!franchise?.enabled;
+  const relegateRowIds = useMemo(() => {
+    if (relegateSet.size === 0) return new Set<string>();
     const countInGroup = rows.filter((r) => relegateSet.has(r.teamId)).length;
-    return Math.min(countInGroup, Math.max(0, rows.length - qualifySlots));
-  }, [rows, relegateSet, qualifySlots]);
+    const slots = Math.min(countInGroup, Math.max(0, rows.length - qualifySlots));
+    if (slots <= 0) return new Set<string>();
+    if (franchiseActive) {
+      const guestRows = rows.filter((r) => {
+        const t = teamById[r.teamId];
+        return t ? !isFranchiseTeam(t, franchise) : true;
+      });
+      return new Set(guestRows.slice(-slots).map((r) => r.teamId));
+    }
+    return new Set(rows.slice(-slots).map((r) => r.teamId));
+  }, [rows, relegateSet, qualifySlots, franchiseActive, teamById, franchise]);
   const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null);
 
   return (
@@ -101,7 +117,8 @@ export const StandingsTable = memo(function StandingsTable({
             const t = teamById[r.teamId];
             const teamStrength = rosterStrength(t?.roster);
             const inQualify = qualifySlots > 0 && i < qualifySlots;
-            const inRelegate = !inQualify && relegateSlots > 0 && i >= rows.length - relegateSlots;
+            const inRelegate = !inQualify && relegateRowIds.has(r.teamId);
+            const isFixedFranchise = franchiseActive && !!t && isFranchiseTeam(t, franchise);
             const isExpanded = expandedTeamId === r.teamId;
             return (
               <Fragment key={r.teamId}>
@@ -144,6 +161,21 @@ export const StandingsTable = memo(function StandingsTable({
                             {t?.tag}
                           </span>
                         </div>
+                        {isFixedFranchise ? (
+                          <span
+                            className="ml-1 rounded border border-emerald-500/45 bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-emerald-300"
+                            title="Vaga fixa (franquia protegida contra rebaixamento)"
+                          >
+                            🛡️ Fixo
+                          </span>
+                        ) : franchiseActive ? (
+                          <span
+                            className="ml-1 rounded border border-border/60 bg-black/40 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-muted-foreground"
+                            title="Vaga convidada (disputa permanência com o Tier 2)"
+                          >
+                            Tier 2
+                          </span>
+                        ) : null}
                         {classification?.[r.teamId] === "qualified" ? (
                           <span className="ml-1 border border-emerald-500/70 bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-widest text-emerald-300">
                             Classificado
@@ -215,9 +247,11 @@ export const StandingsTable = memo(function StandingsTable({
           ▸ Top {qualifySlots} classifica
         </div>
       ) : null}
-      {relegateSet.size > 0 ? (
+      {relegateRowIds.size > 0 ? (
         <div className="border-t border-ink/60 bg-blood/20 px-4 py-1.5 text-[10px] font-bold uppercase tracking-widest text-blood">
-          ▼ Zona de rebaixamento — joga o play-in contra a Série B
+          {franchiseActive
+            ? "▼ Zona de Play-In (Tier 2) — Vagas Fixas (🛡️) são imunes ao rebaixamento"
+            : "▼ Zona de rebaixamento — joga o play-in contra a Série B"}
         </div>
       ) : null}
     </div>

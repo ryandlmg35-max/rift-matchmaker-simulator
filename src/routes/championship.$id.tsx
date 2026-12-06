@@ -10,6 +10,7 @@ import {
   Download,
   Globe,
   Info,
+  Landmark,
   Medal,
   Mic,
   Pencil,
@@ -37,6 +38,7 @@ import { EditChampionshipDialog } from "@/components/lol/edit-championship";
 import { ConfirmDialog } from "@/components/lol/confirm-dialog";
 import { useConfirm } from "@/components/lol/use-confirm";
 import { PromotionSection } from "@/components/lol/promotion-section";
+import { RiotCblolModal } from "@/components/lol/riot-cblol-modal";
 import { MomentumPanel } from "@/components/lol/momentum-panel";
 import { SwissStageView } from "@/components/lol/swiss-stage-view";
 import { ChampionCelebrationModal } from "@/components/lol/champion-celebration-modal";
@@ -129,6 +131,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
   const [offseasonOpen, setOffseasonOpen] = useState(false);
   const [liveFinalOpen, setLiveFinalOpen] = useState(false);
   const [pressConferenceOpen, setPressConferenceOpen] = useState(false);
+  const [riotCblolOpen, setRiotCblolOpen] = useState(false);
   const [selectedTeamProfile, setSelectedTeamProfile] = useState<Team | null>(null);
   const [showAllLeagueHistory, setShowAllLeagueHistory] = useState(false);
 
@@ -697,6 +700,29 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                 </button>
               </>
             ) : null}
+            {!isIntl &&
+            (/cblol/i.test(championship.name) ||
+              (championship.region ?? "").toUpperCase() === "CBLOL" ||
+              hasSecondDivision) ? (
+              <button
+                type="button"
+                onClick={() => setRiotCblolOpen(true)}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
+                  championship.franchise?.enabled
+                    ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                    : "border-gold/60 bg-gold/10 text-gold hover:bg-gold/20"
+                }`}
+              >
+                <Landmark className="h-3.5 w-3.5" />
+                {/cblol/i.test(championship.name) ||
+                (championship.region ?? "").toUpperCase() === "CBLOL"
+                  ? "Riot CBLOL"
+                  : "Franquias"}
+                {championship.franchise?.enabled
+                  ? ` (${championship.franchise.fixedTeamIds.length})`
+                  : ""}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => setEditing(true)}
@@ -798,6 +824,10 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
 
       {editing ? (
         <EditChampionshipDialog championship={championship} onClose={() => setEditing(false)} />
+      ) : null}
+
+      {riotCblolOpen ? (
+        <RiotCblolModal championship={championship} onClose={() => setRiotCblolOpen(false)} />
       ) : null}
 
       <section
@@ -1392,11 +1422,14 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                         classification={playInClassification}
                         relegateTeamIds={
                           hasSecondDivision && activeDivision === 1
-                            ? seriesBottomTwo(championship.phases, championship.teams).map(
-                                (t) => t.id,
-                              )
+                            ? seriesBottomTwo(
+                                championship.phases,
+                                championship.teams,
+                                championship.franchise,
+                              ).map((t) => t.id)
                             : undefined
                         }
+                        franchise={activeDivision === 1 ? championship.franchise : undefined}
                         last5={last5}
                       />
                       <div className="w-full lg:w-80">
