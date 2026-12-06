@@ -9,6 +9,7 @@ import type {
   MomentumEvent,
   Phase,
   RetiredPlayerRecord,
+  SwissConfig,
   Team,
   TransferNews,
 } from "./types";
@@ -326,10 +327,16 @@ export function getFranchiseGuestTeams(
     .filter((t): t is Team => !!t);
 }
 
+export const FRANCHISE_PROMO_SWISS_CONFIG: SwissConfig = {
+  kind: "swiss",
+  winsToAdvance: 3,
+  lossesToEliminate: 3,
+  defaultBestOf: 3,
+};
+
 /**
- * Monta o Play-In Tier 2 de Franquias (K Convidados da Série A × Top K da Série B):
- * K séries Bo5 cruzadas (#1 B × pior convidado A, #2 B × 2º pior convidado A, ...).
- * Os K vencedores ficam/sobem para a Série A; os K perdedores ficam/caem para a Série B.
+ * Monta a Rodada 1 da Fase Suíça do Play-In Tier 2 de Franquias (K Convidados A × Top K Série B):
+ * 3 vitórias garante vaga na Série A · 3 derrotas manda para a Série B (Bo3).
  */
 export function buildFranchisePromotionMatches(
   guestTeamsA: Team[],
@@ -344,12 +351,11 @@ export function buildFranchisePromotionMatches(
       id: uid(),
       round: 0,
       slot: i,
-      bracketSide: "upper",
-      bestOf: 5,
+      bestOf: FRANCHISE_PROMO_SWISS_CONFIG.defaultBestOf,
       teamAId: teamB.id,
       teamBId: teamA.id,
       winnerId: null,
-      roundName: `Play-in Tier 2 · Vaga ${i + 1} · #${i + 1} B × Convidado A`,
+      roundName: `Rodada 1 · 0-0`,
     });
   }
   return matches;
@@ -387,10 +393,50 @@ export function buildPromotionBracket(
  */
 export function promotionOutcome(
   matches: Match[],
+  swissConfig?: SwissConfig,
 ): { qualified: string[]; eliminated: string[] } | null {
   if (matches.length === 0) return null;
 
-  // Formato Franquias (K séries Bo5 diretas: todas na rodada 0, sem lower bracket)
+  // Formato Fase Suíça (Franquias K×K: 3V garante Série A, 3D manda pra Série B)
+  if (swissConfig) {
+    const teamIds = Array.from(
+      new Set(
+        matches
+          .filter((m) => (m.round ?? 0) === 0)
+          .flatMap((m) => [m.teamAId, m.teamBId])
+          .filter((x): x is string => !!x),
+      ),
+    );
+    if (teamIds.length < 2) return null;
+    if (matches.some((m) => !m.bye && m.teamAId && m.teamBId && !m.winnerId)) return null;
+
+    const rec = new Map(teamIds.map((id) => [id, { w: 0, l: 0 }]));
+    for (const m of matches) {
+      if (m.bye && m.winnerId) {
+        const w = rec.get(m.winnerId);
+        if (w) w.w += 1;
+        continue;
+      }
+      if (!m.winnerId || !m.teamAId || !m.teamBId) continue;
+      const loserId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
+      const w = rec.get(m.winnerId);
+      const l = rec.get(loserId);
+      if (w) w.w += 1;
+      if (l) l.l += 1;
+    }
+
+    const qualified: string[] = [];
+    const eliminated: string[] = [];
+    for (const id of teamIds) {
+      const r = rec.get(id)!;
+      if (r.w >= swissConfig.winsToAdvance) qualified.push(id);
+      else if (r.l >= swissConfig.lossesToEliminate) eliminated.push(id);
+      else return null; // ainda há times ativos
+    }
+    return { qualified, eliminated };
+  }
+
+  // Fallback legado (séries diretas sem lower bracket)
   const hasLower = matches.some((m) => m.bracketSide === "lower");
   if (!hasLower) {
     if (matches.some((m) => !m.winnerId || !m.teamAId || !m.teamBId)) return null;
@@ -527,7 +573,7 @@ export function buildNextSplitWithGlobalMarket(
 
   if (c.serieB) {
     if (c.promotion) {
-      const outcome = promotionOutcome(c.promotion.matches);
+      const outcome = promotionOutcome(c.promotion.matches, c.promotion.swissConfig);
       if (outcome && outcome.qualified.length > 0) {
         const participantIds = new Set(
           c.promotion.matches.flatMap((m) => [m.teamAId, m.teamBId]).filter((id): id is string => !!id),

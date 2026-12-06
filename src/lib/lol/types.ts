@@ -258,6 +258,9 @@ export interface SerieB {
  */
 export interface PromotionSeries {
   matches: Match[];
+  /** "gsl" = clássico 4 times (2×2); "swiss" = Fase Suíça K×K (3V Série A / 3D Série B) */
+  format?: "gsl" | "swiss";
+  swissConfig?: SwissConfig;
 }
 
 export interface FranchiseVoteRecord {

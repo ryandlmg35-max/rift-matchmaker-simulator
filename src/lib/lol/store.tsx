@@ -110,6 +110,7 @@ import {
   buildNextSplitWithGlobalMarket,
   archiveCompletedChampions,
   buildPromotionBracket,
+  FRANCHISE_PROMO_SWISS_CONFIG,
   getFranchiseGuestTeams,
   promotionOutcome,
   seriesBottomTwo,
@@ -2075,7 +2076,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       next = next.map((c) => {
         let updated = c;
         if (updated.serieB && updated.promotion) {
-          const outcome = promotionOutcome(updated.promotion.matches);
+          const outcome = promotionOutcome(updated.promotion.matches, updated.promotion.swissConfig);
           if (outcome && outcome.qualified.length > 0) {
             const needsSwap =
               outcome.qualified.some((id) => !updated.teams.some((t) => t.id === id)) ||
@@ -3719,7 +3720,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setChampionships((prev) =>
       prev.map((c) => {
         if (c.id !== championshipId || c.promotion || !c.serieB) return c;
-        // Modo Franquias: todos os K Convidados da Série A × Top K da Série B em K séries Bo5!
+        // Modo Franquias: todos os K Convidados da Série A × Top K da Série B em Fase Suíça (3V Série A / 3D Série B)!
         if (c.franchise?.enabled) {
           const guestA = getFranchiseGuestTeams(c.phases, c.teams, c.franchise);
           const k = guestA.length;
@@ -3728,7 +3729,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (topB.length === 0) return c;
           return {
             ...c,
-            promotion: { matches: buildFranchisePromotionMatches(guestA, topB) },
+            promotion: {
+              format: "swiss",
+              swissConfig: FRANCHISE_PROMO_SWISS_CONFIG,
+              matches: buildFranchisePromotionMatches(guestA, topB),
+            },
           };
         }
 
@@ -3755,9 +3760,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           let matches = c.promotion.matches.map((m) =>
             m.id === matchId ? { ...m, winnerId, scoreA: score?.a, scoreB: score?.b } : m,
           );
-          // A chave é eliminação dupla: resultado avança/reprime como num bracket.
+          // Avança a chave: Fase Suíça (Franquias) ou eliminação dupla GSL (clássico).
           const src = matches.find((m) => m.id === matchId);
-          if (src && (src.nextMatchId || src.loserNextMatchId)) {
+          if (c.promotion.format === "swiss" && c.promotion.swissConfig) {
+            const editedRound = hadResult ? (src?.round ?? 0) : undefined;
+            matches = syncSwiss(matches, c.promotion.swissConfig, editedRound);
+          } else if (src && (src.nextMatchId || src.loserNextMatchId)) {
             matches = propagateBracketWinner(matches, matchId);
           }
 
@@ -3822,7 +3830,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           let nextTeamsA = c.teams;
           let nextSerieB = c.serieB;
           if (c.serieB) {
-            const outcome = promotionOutcome(matches);
+            const outcome = promotionOutcome(matches, c.promotion.swissConfig);
             if (outcome && outcome.qualified.length > 0) {
               const participantIds = new Set(
                 matches

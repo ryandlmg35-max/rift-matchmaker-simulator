@@ -1,15 +1,18 @@
 import { useMemo } from "react";
-import { ArrowLeftRight, Check, X } from "lucide-react";
-import type { Championship, Match, Team } from "@/lib/lol/types";
+import { ArrowLeftRight, Check, FastForward, X } from "lucide-react";
+import type { Championship, Match, Phase, Team } from "@/lib/lol/types";
 import { useStore } from "@/lib/lol/store";
 import {
+  FRANCHISE_PROMO_SWISS_CONFIG,
   getFranchiseGuestTeams,
   promotionOutcome,
   seriesBottomTwo,
   seriesFinalists,
   seriesRanking,
 } from "@/lib/lol/promotion";
+import { simulateForMatch } from "@/lib/lol/momentum";
 import { MatchCard } from "./match-card";
+import { SwissStageView } from "./swiss-stage-view";
 import { TeamLogo } from "./team-logo";
 import { ConfirmDialog } from "./confirm-dialog";
 import { useConfirm } from "./use-confirm";
@@ -82,7 +85,7 @@ function StageColumn({
  * vaga na Série A do próximo split.
  */
 export function PromotionSection({ championship }: { championship: Championship }) {
-  const { setupPromotion, setPromotionResult, updateChampionship } = useStore();
+  const { career, setupPromotion, setPromotionResult, updateChampionship } = useStore();
   const { confirm, confirmDialog } = useConfirm();
 
   const serieB = championship.serieB;
@@ -116,8 +119,47 @@ export function PromotionSection({ championship }: { championship: Championship 
 
   const bothDone = !!finalistsA && !!finalistsB;
   const promotion = championship.promotion;
-  const outcome = promotion ? promotionOutcome(promotion.matches) : null;
+  const isSwissPromotion = promotion?.format === "swiss";
+  const swissCfg = promotion?.swissConfig ?? FRANCHISE_PROMO_SWISS_CONFIG;
+  const outcome = promotion
+    ? promotionOutcome(promotion.matches, isSwissPromotion ? swissCfg : undefined)
+    : null;
   const promotionDone = !!outcome;
+
+  const syntheticSwissPhase = useMemo<Phase | null>(() => {
+    if (!promotion || !isSwissPromotion) return null;
+    const seededIds = Array.from(
+      new Set(
+        promotion.matches
+          .filter((m) => (m.round ?? 0) === 0)
+          .flatMap((m) => [m.teamAId, m.teamBId])
+          .filter((x): x is string => !!x),
+      ),
+    );
+    return {
+      id: "promotion-swiss",
+      name: "Play-In Tier 2 · Fase Suíça",
+      kind: "swiss",
+      config: swissCfg,
+      matches: promotion.matches,
+      seededTeamIds: seededIds,
+    };
+  }, [promotion, isSwissPromotion, swissCfg]);
+
+  const simulateCurrentSwissRound = () => {
+    if (!promotion || !isSwissPromotion) return;
+    const open = promotion.matches.filter((m) => !m.winnerId && !m.bye && m.teamAId && m.teamBId);
+    if (open.length === 0) return;
+    const minRound = Math.min(...open.map((m) => m.round ?? 0));
+    const roundMatches = open.filter((m) => (m.round ?? 0) === minRound);
+    const careerTable = career[championship.game ?? "lol"];
+    for (const m of roundMatches) {
+      if (!m.teamAId || !m.teamBId) continue;
+      const score = simulateForMatch(championship, m, careerTable);
+      const winnerId = score.a > score.b ? m.teamAId : m.teamBId;
+      setPromotionResult(championship.id, m.id, winnerId, score);
+    }
+  };
 
   const allTeams = [
     ...championship.teams,
@@ -179,7 +221,7 @@ export function PromotionSection({ championship }: { championship: Championship 
         </h2>
         <span className="font-display text-xs uppercase tracking-widest text-muted-foreground">
           {franchiseActive
-            ? `${guestTeamsA.length} Convidados da Série A × Top ${guestTeamsA.length} da Série B · ${guestTeamsA.length} séries Bo5 (Vagas Fixas 🛡️ imunes)`
+            ? `${guestTeamsA.length} Convidados A × Top ${guestTeamsA.length} Série B · Fase Suíça (3V Série A / 3D Série B · Bo3)`
             : "2 últimos da Série A × 2 finalistas da Série B · chave dupla até sobrarem 2"}
         </span>
       </div>
@@ -249,7 +291,7 @@ export function PromotionSection({ championship }: { championship: Championship 
                 className="mt-4 flex items-center gap-2 border-2 border-gold bg-gold px-4 py-2 font-display text-base uppercase tracking-widest text-ink hover:bg-gold/90"
               >
                 {franchiseActive
-                  ? `⚡ Gerar Play-In Tier 2 (${franchiseSlotCount}×${franchiseSlotCount} · ${franchiseSlotCount} séries Bo5)`
+                  ? `⚡ Gerar Play-In Suíço (${franchiseSlotCount * 2} times · 3V Série A / 3D Série B)`
                   : "⚡ Gerar chave do play-in (4 times, eliminação dupla)"}
               </button>
             </>
@@ -265,7 +307,33 @@ export function PromotionSection({ championship }: { championship: Championship 
       {/* Chave gerada */}
       {promotion ? (
         <div className="space-y-5">
-          {!promotion.matches.some((m) => m.bracketSide === "lower") ? (
+          {isSwissPromotion && syntheticSwissPhase ? (
+            <div className="space-y-4">
+              {!promotionDone && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-xs uppercase tracking-wider text-gold">
+                    Fase Suíça · 3V garante Série A · 3D vai para Série B (Bo3)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={simulateCurrentSwissRound}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-gold/60 bg-gold/15 px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-gold hover:bg-gold/25"
+                  >
+                    <FastForward className="h-3.5 w-3.5" /> Simular Rodada Atual
+                  </button>
+                </div>
+              )}
+              <SwissStageView
+                championship={championship}
+                phase={syntheticSwissPhase}
+                teams={allTeams}
+                renderMatch={(matchId) => {
+                  const m = promotion.matches.find((x) => x.id === matchId);
+                  return m ? renderPromoMatch(m) : null;
+                }}
+              />
+            </div>
+          ) : !promotion.matches.some((m) => m.bracketSide === "lower") ? (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
               {promotion.matches.map((m, idx) => (
                 <div key={m.id} className="space-y-1.5">
