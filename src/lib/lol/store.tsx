@@ -106,12 +106,15 @@ import {
 import { classifyLoLIntlTournament, extractSeasonYear, playerGoatKey } from "./goats";
 import {
   advanceChampionshipWithGlobalMarket,
+  buildFranchisePromotionMatches,
   buildNextSplitWithGlobalMarket,
   archiveCompletedChampions,
   buildPromotionBracket,
+  getFranchiseGuestTeams,
   promotionOutcome,
   seriesBottomTwo,
   seriesFinalists,
+  seriesRanking,
 } from "./promotion";
 import {
   GLOBAL_FREE_AGENT_POOL,
@@ -2073,7 +2076,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         let updated = c;
         if (updated.serieB && updated.promotion) {
           const outcome = promotionOutcome(updated.promotion.matches);
-          if (outcome && outcome.qualified.length === 2) {
+          if (outcome && outcome.qualified.length > 0) {
             const needsSwap =
               outcome.qualified.some((id) => !updated.teams.some((t) => t.id === id)) ||
               outcome.eliminated.some((id) => !updated.serieB!.teams.some((t) => t.id === id));
@@ -3716,6 +3719,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setChampionships((prev) =>
       prev.map((c) => {
         if (c.id !== championshipId || c.promotion || !c.serieB) return c;
+        // Modo Franquias: todos os K Convidados da Série A × Top K da Série B em K séries Bo5!
+        if (c.franchise?.enabled) {
+          const guestA = getFranchiseGuestTeams(c.phases, c.teams, c.franchise);
+          const k = guestA.length;
+          if (k === 0) return c;
+          const topB = seriesRanking(c.serieB.phases, c.serieB.teams).slice(0, k);
+          if (topB.length === 0) return c;
+          return {
+            ...c,
+            promotion: { matches: buildFranchisePromotionMatches(guestA, topB) },
+          };
+        }
+
         const finalistsB = seriesFinalists(c.serieB.phases);
         const bottomA = seriesBottomTwo(c.phases, c.teams, c.franchise);
         if (!finalistsB || bottomA.length < 2) return c;
@@ -3807,7 +3823,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           let nextSerieB = c.serieB;
           if (c.serieB) {
             const outcome = promotionOutcome(matches);
-            if (outcome && outcome.qualified.length === 2) {
+            if (outcome && outcome.qualified.length > 0) {
               const participantIds = new Set(
                 matches
                   .flatMap((m) => [m.teamAId, m.teamBId])

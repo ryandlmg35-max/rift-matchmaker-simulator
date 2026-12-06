@@ -276,6 +276,85 @@ export function buildFreshPhases(sourcePhases: Phase[], teamIds: string[]): Phas
  * vice-campeão B × penúltimo A e campeão B × último A. Quem perde duas está
  * fora; sobrevivem o vencedor da "Final da Vaga 1" e o da "Decisão da Vaga 2".
  */
+/**
+ * Retorna TODOS os times Convidados (não-fixos) da Série A ordenados do PIOR
+ * para o MELHOR na temporada — usado quando o sistema de Franquias está ativo
+ * para que todos os K convidados disputem vaga contra o Top K da Série B.
+ */
+export function getFranchiseGuestTeams(
+  phases: Phase[],
+  teams: Team[],
+  franchise?: FranchiseGovernance,
+): Team[] {
+  if (!franchise?.enabled) return [];
+  const guests = teams.filter((t) => !isFranchiseTeam(t, franchise));
+  if (guests.length === 0) return [];
+  const byId = new Map(guests.map((t) => [t.id, t]));
+  const allowedIds = new Set(guests.map((t) => t.id));
+
+  const groupsPhase = [...phases]
+    .reverse()
+    .find(
+      (p) =>
+        p.kind === "groups" &&
+        (p.config as GroupsConfig).format !== "gsl" &&
+        (p.groups?.length ?? 0) > 0,
+    );
+  const rec = new Map<string, { w: number; l: number }>();
+  for (const t of guests) rec.set(t.id, { w: 0, l: 0 });
+
+  const source = groupsPhase ? [groupsPhase] : phases;
+  for (const p of source) {
+    for (const m of p.matches) {
+      if (!m.winnerId || !m.teamAId || !m.teamBId || m.bye) continue;
+      const loserId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
+      if (allowedIds.has(m.winnerId)) {
+        const w = rec.get(m.winnerId);
+        if (w) w.w += 1;
+      }
+      if (allowedIds.has(loserId)) {
+        const l = rec.get(loserId);
+        if (l) l.l += 1;
+      }
+    }
+  }
+
+  return Array.from(rec.entries())
+    .map(([id, r]) => ({ id, ...r }))
+    .sort((a, b) => a.w - b.w || b.l - a.l)
+    .map((r) => byId.get(r.id))
+    .filter((t): t is Team => !!t);
+}
+
+/**
+ * Monta o Play-In Tier 2 de Franquias (K Convidados da Série A × Top K da Série B):
+ * K séries Bo5 cruzadas (#1 B × pior convidado A, #2 B × 2º pior convidado A, ...).
+ * Os K vencedores ficam/sobem para a Série A; os K perdedores ficam/caem para a Série B.
+ */
+export function buildFranchisePromotionMatches(
+  guestTeamsA: Team[],
+  topTeamsB: Team[],
+): Match[] {
+  const count = Math.min(guestTeamsA.length, topTeamsB.length);
+  const matches: Match[] = [];
+  for (let i = 0; i < count; i++) {
+    const teamB = topTeamsB[i]; // #1 B, #2 B, ..., #K B
+    const teamA = guestTeamsA[i]; // Pior convidado A ... melhor convidado A
+    matches.push({
+      id: uid(),
+      round: 0,
+      slot: i,
+      bracketSide: "upper",
+      bestOf: 5,
+      teamAId: teamB.id,
+      teamBId: teamA.id,
+      winnerId: null,
+      roundName: `Play-in Tier 2 · Vaga ${i + 1} · #${i + 1} B × Convidado A`,
+    });
+  }
+  return matches;
+}
+
 export function buildPromotionBracket(
   bottomA: Team[],
   finalistsB: { championId: string; runnerUpId: string },
@@ -309,6 +388,23 @@ export function buildPromotionBracket(
 export function promotionOutcome(
   matches: Match[],
 ): { qualified: string[]; eliminated: string[] } | null {
+  if (matches.length === 0) return null;
+
+  // Formato Franquias (K séries Bo5 diretas: todas na rodada 0, sem lower bracket)
+  const hasLower = matches.some((m) => m.bracketSide === "lower");
+  if (!hasLower) {
+    if (matches.some((m) => !m.winnerId || !m.teamAId || !m.teamBId)) return null;
+    const qualified: string[] = [];
+    const eliminated: string[] = [];
+    for (const m of matches) {
+      if (!m.winnerId || !m.teamAId || !m.teamBId) return null;
+      qualified.push(m.winnerId);
+      eliminated.push(m.winnerId === m.teamAId ? m.teamBId : m.teamAId);
+    }
+    return { qualified, eliminated };
+  }
+
+  // Formato clássico GSL (4 times, eliminação dupla até sobrarem 2)
   const wm = matches.find((m) => (m.bracketSide ?? "upper") === "upper" && (m.round ?? 0) === 1);
   const dm = matches.find((m) => m.bracketSide === "lower" && (m.round ?? 0) === 2);
   const lm = matches.find((m) => m.bracketSide === "lower" && (m.round ?? 0) === 1);
@@ -432,7 +528,7 @@ export function buildNextSplitWithGlobalMarket(
   if (c.serieB) {
     if (c.promotion) {
       const outcome = promotionOutcome(c.promotion.matches);
-      if (outcome && outcome.qualified.length === 2) {
+      if (outcome && outcome.qualified.length > 0) {
         const participantIds = new Set(
           c.promotion.matches.flatMap((m) => [m.teamAId, m.teamBId]).filter((id): id is string => !!id),
         );

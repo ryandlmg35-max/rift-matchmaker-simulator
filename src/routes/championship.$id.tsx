@@ -69,7 +69,7 @@ import {
   phaseTeamIdsInOrder,
   planInternationalField,
 } from "@/lib/lol/international";
-import { nextSeasonLabel, seriesBottomTwo } from "@/lib/lol/promotion";
+import { getFranchiseGuestTeams, nextSeasonLabel, seriesBottomTwo } from "@/lib/lol/promotion";
 import { buildLast5, simulateForMatch } from "@/lib/lol/momentum";
 import { computeChampionshipAwards } from "@/lib/lol/mvp";
 
@@ -1422,10 +1422,17 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                         classification={playInClassification}
                         relegateTeamIds={
                           hasSecondDivision && activeDivision === 1
-                            ? seriesBottomTwo(
-                                championship.phases,
-                                championship.teams,
-                                championship.franchise,
+                            ? (championship.franchise?.enabled
+                                ? getFranchiseGuestTeams(
+                                    championship.phases,
+                                    championship.teams,
+                                    championship.franchise,
+                                  )
+                                : seriesBottomTwo(
+                                    championship.phases,
+                                    championship.teams,
+                                    championship.franchise,
+                                  )
                               ).map((t) => t.id)
                             : undefined
                         }

@@ -73,16 +73,20 @@ export const StandingsTable = memo(function StandingsTable({
   const franchiseActive = !!franchise?.enabled;
   const relegateRowIds = useMemo(() => {
     if (relegateSet.size === 0) return new Set<string>();
+    if (franchiseActive) {
+      // No modo Franquias, TODOS os times convidados (não-fixos) disputam vaga contra o Tier 2
+      return new Set(
+        rows
+          .filter((r) => {
+            const t = teamById[r.teamId];
+            return t ? !isFranchiseTeam(t, franchise) : false;
+          })
+          .map((r) => r.teamId),
+      );
+    }
     const countInGroup = rows.filter((r) => relegateSet.has(r.teamId)).length;
     const slots = Math.min(countInGroup, Math.max(0, rows.length - qualifySlots));
     if (slots <= 0) return new Set<string>();
-    if (franchiseActive) {
-      const guestRows = rows.filter((r) => {
-        const t = teamById[r.teamId];
-        return t ? !isFranchiseTeam(t, franchise) : true;
-      });
-      return new Set(guestRows.slice(-slots).map((r) => r.teamId));
-    }
     return new Set(rows.slice(-slots).map((r) => r.teamId));
   }, [rows, relegateSet, qualifySlots, franchiseActive, teamById, franchise]);
   const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null);

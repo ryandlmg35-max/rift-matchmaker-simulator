@@ -3,9 +3,11 @@ import { ArrowLeftRight, Check, X } from "lucide-react";
 import type { Championship, Match, Team } from "@/lib/lol/types";
 import { useStore } from "@/lib/lol/store";
 import {
+  getFranchiseGuestTeams,
   promotionOutcome,
   seriesBottomTwo,
   seriesFinalists,
+  seriesRanking,
 } from "@/lib/lol/promotion";
 import { MatchCard } from "./match-card";
 import { TeamLogo } from "./team-logo";
@@ -95,6 +97,18 @@ export function PromotionSection({ championship }: { championship: Championship 
   const runnerUpB = finalistsB
     ? (serieB?.teams.find((t) => t.id === finalistsB.runnerUpId) ?? null)
     : null;
+  const franchiseActive = !!championship.franchise?.enabled;
+  const guestTeamsA = useMemo(
+    () =>
+      franchiseActive
+        ? getFranchiseGuestTeams(championship.phases, championship.teams, championship.franchise)
+        : [],
+    [championship, franchiseActive],
+  );
+  const topTeamsB = useMemo(() => {
+    if (!serieB || !franchiseActive || guestTeamsA.length === 0) return [];
+    return seriesRanking(serieB.phases, serieB.teams).slice(0, guestTeamsA.length);
+  }, [serieB, franchiseActive, guestTeamsA.length]);
   const bottomA = useMemo(
     () => seriesBottomTwo(championship.phases, championship.teams, championship.franchise),
     [championship],
@@ -110,7 +124,10 @@ export function PromotionSection({ championship }: { championship: Championship 
     ...(serieB?.teams ?? []),
     ...(championship.formerTeams ?? []),
   ];
-  const canGenerate = bothDone && bottomA.length === 2 && !!finalistsB;
+  const franchiseSlotCount = Math.min(guestTeamsA.length, topTeamsB.length);
+  const canGenerate = franchiseActive
+    ? bothDone && franchiseSlotCount >= 1
+    : bothDone && bottomA.length === 2 && !!finalistsB;
 
   const discardPromotion = async () => {
     const ok = await confirm({
@@ -161,8 +178,8 @@ export function PromotionSection({ championship }: { championship: Championship 
           Promoção & Rebaixamento
         </h2>
         <span className="font-display text-xs uppercase tracking-widest text-muted-foreground">
-          {championship.franchise?.enabled
-            ? `2 piores Convidados (Vagas Fixas 🛡️ imunes) × 2 finalistas da Série B · chave dupla`
+          {franchiseActive
+            ? `${guestTeamsA.length} Convidados da Série A × Top ${guestTeamsA.length} da Série B · ${guestTeamsA.length} séries Bo5 (Vagas Fixas 🛡️ imunes)`
             : "2 últimos da Série A × 2 finalistas da Série B · chave dupla até sobrarem 2"}
         </span>
       </div>
@@ -193,38 +210,47 @@ export function PromotionSection({ championship }: { championship: Championship 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <div className="mb-2 font-display text-xs uppercase tracking-widest text-blood">
-                    ⬇ Zona de rebaixamento (2 últimos da Série A)
+                    {franchiseActive
+                      ? `⬇ Vagas Tier 2 da Série A (${guestTeamsA.length} convidados)`
+                      : "⬇ Zona de rebaixamento (2 últimos da Série A)"}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <TeamChip team={bottomA[1] ?? null} tone="gold" />
-                    <TeamChip team={bottomA[0] ?? null} tone="gold" />
+                    {franchiseActive ? (
+                      guestTeamsA.map((t) => <TeamChip key={t.id} team={t} tone="blood" />)
+                    ) : (
+                      <>
+                        <TeamChip team={bottomA[1] ?? null} tone="gold" />
+                        <TeamChip team={bottomA[0] ?? null} tone="gold" />
+                      </>
+                    )}
                   </div>
                 </div>
                 <div>
                   <div className="mb-2 font-display text-xs uppercase tracking-widest text-gold">
-                    ⬆ Candidatos da Série B (campeão e vice)
+                    {franchiseActive
+                      ? `⬆ Candidatos da Série B (Top ${topTeamsB.length})`
+                      : "⬆ Candidatos da Série B (campeão e vice)"}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <TeamChip team={championB} tone="gold" />
-                    <TeamChip team={runnerUpB} tone="gold" />
+                    {franchiseActive ? (
+                      topTeamsB.map((t) => <TeamChip key={t.id} team={t} tone="gold" />)
+                    ) : (
+                      <>
+                        <TeamChip team={championB} tone="gold" />
+                        <TeamChip team={runnerUpB} tone="gold" />
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
-              <p className="mt-4 text-xs text-muted-foreground">
-                Os 4 se enfrentam em <span className="text-bone">eliminação dupla (GSL)</span>, tudo
-                em Bo5: <span className="text-bone">vice B × penúltimo A</span> e{" "}
-                <span className="text-bone">campeão B × último A</span> na rodada 1; vencedores
-                decidem a <span className="text-gold">Vaga 1</span>, perdedores fazem a{" "}
-                <span className="text-blood">repescagem</span> e quem perder de novo está fora. O
-                vencedor da <span className="text-bone">Decisão</span> fica com a{" "}
-                <span className="text-gold">Vaga 2</span>. Cada time joga no mínimo 2 Bo5.
-              </p>
               <button
                 type="button"
                 onClick={() => setupPromotion(championship.id)}
                 className="mt-4 flex items-center gap-2 border-2 border-gold bg-gold px-4 py-2 font-display text-base uppercase tracking-widest text-ink hover:bg-gold/90"
               >
-                ⚡ Gerar chave do play-in (4 times, eliminação dupla)
+                {franchiseActive
+                  ? `⚡ Gerar Play-In Tier 2 (${franchiseSlotCount}×${franchiseSlotCount} · ${franchiseSlotCount} séries Bo5)`
+                  : "⚡ Gerar chave do play-in (4 times, eliminação dupla)"}
               </button>
             </>
           ) : (
@@ -239,29 +265,42 @@ export function PromotionSection({ championship }: { championship: Championship 
       {/* Chave gerada */}
       {promotion ? (
         <div className="space-y-5">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-            <StageColumn
-              title="Rodada 1"
-              caption="Bo5 · séries cruzadas"
-              accent="bone"
-              matches={stage1}
-              renderMatch={renderPromoMatch}
-            />
-            <StageColumn
-              title="Vaga 1 · Repescagem"
-              caption="vencedores entre si · perdedores entre si"
-              accent="gold"
-              matches={[...stage2Upper, ...stage2Lower]}
-              renderMatch={renderPromoMatch}
-            />
-            <StageColumn
-              title="Decisão — Vaga 2"
-              caption="perdedor da Vaga 1 × vencedor da repescagem"
-              accent="blood"
-              matches={stage3}
-              renderMatch={renderPromoMatch}
-            />
-          </div>
+          {!promotion.matches.some((m) => m.bracketSide === "lower") ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {promotion.matches.map((m, idx) => (
+                <div key={m.id} className="space-y-1.5">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-gold">
+                    Vaga {idx + 1} · Bo5 Decisiva (Tier 2 × Convidado A)
+                  </div>
+                  {renderPromoMatch(m)}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+              <StageColumn
+                title="Rodada 1"
+                caption="Bo5 · séries cruzadas"
+                accent="bone"
+                matches={stage1}
+                renderMatch={renderPromoMatch}
+              />
+              <StageColumn
+                title="Vaga 1 · Repescagem"
+                caption="vencedores entre si · perdedores entre si"
+                accent="gold"
+                matches={[...stage2Upper, ...stage2Lower]}
+                renderMatch={renderPromoMatch}
+              />
+              <StageColumn
+                title="Decisão — Vaga 2"
+                caption="perdedor da Vaga 1 × vencedor da repescagem"
+                accent="blood"
+                matches={stage3}
+                renderMatch={renderPromoMatch}
+              />
+            </div>
+          )}
 
           {promotionDone && outcome ? (
             <div className="border-2 border-gold/50 bg-gold/10 p-4">
