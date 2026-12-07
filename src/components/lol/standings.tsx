@@ -177,6 +177,21 @@ export const StandingsTable = memo(function StandingsTable({
                             Tier 2
                           </span>
                         ) : null}
+                        {typeof t?.monthlyRevenueM === "number" && t.monthlyRevenueM >= 150 ? (
+                          <span
+                            className="ml-1 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 font-mono text-[9px] font-bold text-gold"
+                            title="Receita mensal fixa da Série A (permanente)"
+                          >
+                            💰 {t.monthlyRevenueM}M/mês
+                          </span>
+                        ) : t?.parachuteActive && (t.monthlyRevenueM ?? 0) > 0 ? (
+                          <span
+                            className="ml-1 rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-300"
+                            title="Paraquedas de rebaixamento (apenas clubes que caíram da Série A recebem)"
+                          >
+                            🪂 {t.monthlyRevenueM}M/mês
+                          </span>
+                        ) : null}
                         {classification?.[r.teamId] === "qualified" ? (
                           <span className="ml-1 border border-emerald-500/70 bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-widest text-emerald-300">
                             Classificado

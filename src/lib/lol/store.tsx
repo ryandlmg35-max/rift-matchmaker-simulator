@@ -2115,8 +2115,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       // Auto-correção para Rift Masters se todos os 32 times caíram no Stage 1 sem jogos disputados
       // + Auto-aplicação de play-ins de promoção/rebaixamento já concluídos
+      // + Garante receita mensal fixa (200M Série A · 15M paraquedas · 0M Série B comum)
       next = next.map((c) => {
         let updated = c;
+        if (updated.serieB) {
+          const needsRevInit =
+            updated.teams.some((t) => t.monthlyRevenueM === undefined) ||
+            updated.serieB.teams.some((t) => t.monthlyRevenueM === undefined);
+          if (needsRevInit) {
+            updated = {
+              ...updated,
+              teams: updated.teams.map((t) => ({
+                ...t,
+                monthlyRevenueM: 200,
+                parachuteActive: false,
+              })),
+              serieB: {
+                ...updated.serieB,
+                teams: updated.serieB.teams.map((t) => ({
+                  ...t,
+                  monthlyRevenueM: t.monthlyRevenueM ?? (t.parachuteActive ? 15 : 0),
+                  parachuteActive: t.parachuteActive ?? false,
+                })),
+              },
+            };
+          }
+        }
         if (updated.serieB && updated.promotion) {
           const outcome = promotionOutcome(updated.promotion.matches, updated.promotion.swissConfig);
           if (outcome && outcome.qualified.length > 0) {
@@ -3820,17 +3844,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const swapCount = Math.min(bottom3A.length, top3B.length);
         if (swapCount === 0) return c;
 
-        const relegated = bottom3A.slice(0, swapCount);
-        const promoted = top3B.slice(0, swapCount);
+        const relegated = bottom3A.slice(0, swapCount).map((t) => ({
+          ...t,
+          monthlyRevenueM: 15,
+          parachuteActive: true,
+        }));
+        const promoted = top3B.slice(0, swapCount).map((t) => ({
+          ...t,
+          monthlyRevenueM: 200,
+          parachuteActive: false,
+        }));
         const relegatedIds = new Set(relegated.map((t) => t.id));
         const promotedIds = new Set(promoted.map((t) => t.id));
 
-        let nextTeamsA = [
-          ...c.teams.filter((t) => !relegatedIds.has(t.id)),
+        let nextTeamsA: Team[] = [
+          ...c.teams
+            .filter((t) => !relegatedIds.has(t.id))
+            .map((t) => ({ ...t, monthlyRevenueM: 200, parachuteActive: false })),
           ...promoted.filter((t) => !c.teams.some((a) => a.id === t.id)),
         ];
-        let nextTeamsB = [
-          ...c.serieB.teams.filter((t) => !promotedIds.has(t.id)),
+        let nextTeamsB: Team[] = [
+          ...c.serieB.teams
+            .filter((t) => !promotedIds.has(t.id))
+            .map((t) => ({
+              ...t,
+              monthlyRevenueM: t.parachuteActive ? 15 : 0,
+            })),
           ...relegated.filter((t) => !c.serieB!.teams.some((b) => b.id === t.id)),
         ];
 

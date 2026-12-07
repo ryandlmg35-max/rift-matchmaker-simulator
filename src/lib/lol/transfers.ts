@@ -70,6 +70,15 @@ export function getTeamBaseBudget(
 
   // Penalidade de 2ª divisão
   if (isSerieB) base = Math.round(base * 0.55);
+  // Impacto real da receita mensal fixa: Série A (200M) tem poder total;
+  // rebaixado com paraquedas (15M) ainda supera clubes comuns da Série B (0M).
+  if (typeof team.monthlyRevenueM === "number") {
+    if (team.monthlyRevenueM >= 150) {
+      base = Math.round(base * 1.35);
+    } else if (team.monthlyRevenueM >= 10 && isSerieB) {
+      base = Math.round(base * 1.35);
+    }
+  }
 
   return base;
 }

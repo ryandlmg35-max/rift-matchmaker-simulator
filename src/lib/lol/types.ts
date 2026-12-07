@@ -74,6 +74,10 @@ export interface Team {
   coach?: string;
   /** Orçamento / teto financeiro anual da equipe em K dólares (ex: 1200 = $1.2M). */
   budget?: number;
+  /** Receita mensal fixa em milhões (Série A: 200M · Paraquedas de queda na Série B: 15M · Série B comum: 0) */
+  monthlyRevenueM?: number;
+  /** True quando o clube caiu da Série A e recebe o paraquedas de 15M/mês na Série B */
+  parachuteActive?: boolean;
 }
 
 export interface TransferNews {
