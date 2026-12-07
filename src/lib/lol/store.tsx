@@ -2118,6 +2118,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // + Garante receita mensal fixa (200M Série A · 15M paraquedas · 0M Série B comum)
       next = next.map((c) => {
         let updated = c;
+        if (updated.franchise?.enabled) {
+          updated = { ...updated, franchise: undefined };
+        }
         if (updated.serieB) {
           const needsRevInit =
             updated.teams.some((t) => t.monthlyRevenueM === undefined) ||
@@ -3837,9 +3840,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           });
         }
 
-        // Novo formato direto: os 3 últimos da Série A (ou 3 piores convidados se Franquias ativo)
-        // caem direto para a Série B, e os 3 primeiros da Série B sobem direto para a Série A!
-        const bottom3A = seriesBottomN(c.phases, c.teams, 3, c.franchise);
+        // Novo formato direto: os 3 últimos da Série A caem direto para a Série B,
+        // e os 3 primeiros da Série B sobem direto para a Série A!
+        const bottom3A = seriesBottomN(c.phases, c.teams, 3);
         const top3B = seriesRanking(c.serieB.phases, c.serieB.teams).slice(0, bottom3A.length);
         const swapCount = Math.min(bottom3A.length, top3B.length);
         if (swapCount === 0) return c;

@@ -10,7 +10,6 @@ import {
   Download,
   Globe,
   Info,
-  Landmark,
   Medal,
   Mic,
   Pencil,
@@ -38,7 +37,6 @@ import { EditChampionshipDialog } from "@/components/lol/edit-championship";
 import { ConfirmDialog } from "@/components/lol/confirm-dialog";
 import { useConfirm } from "@/components/lol/use-confirm";
 import { PromotionSection } from "@/components/lol/promotion-section";
-import { RiotCblolModal } from "@/components/lol/riot-cblol-modal";
 import { MomentumPanel } from "@/components/lol/momentum-panel";
 import { SwissStageView } from "@/components/lol/swiss-stage-view";
 import { ChampionCelebrationModal } from "@/components/lol/champion-celebration-modal";
@@ -69,8 +67,7 @@ import {
   phaseTeamIdsInOrder,
   planInternationalField,
 } from "@/lib/lol/international";
-import { evaluateFranchiseMerit, isFranchiseTeam, nextSeasonLabel, seriesBottomN } from "@/lib/lol/promotion";
-import { isGeminiEnabled, runCblolPressureAnalysisAI } from "@/lib/lol/ai-brain";
+import { nextSeasonLabel, seriesBottomN } from "@/lib/lol/promotion";
 import { buildLast5, simulateForMatch } from "@/lib/lol/momentum";
 import { computeChampionshipAwards } from "@/lib/lol/mvp";
 
@@ -132,7 +129,6 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
   const [offseasonOpen, setOffseasonOpen] = useState(false);
   const [liveFinalOpen, setLiveFinalOpen] = useState(false);
   const [pressConferenceOpen, setPressConferenceOpen] = useState(false);
-  const [riotCblolOpen, setRiotCblolOpen] = useState(false);
   const [selectedTeamProfile, setSelectedTeamProfile] = useState<Team | null>(null);
   const [showAllLeagueHistory, setShowAllLeagueHistory] = useState(false);
 
@@ -568,110 +564,6 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     }
   }, [champion, celebrationSeenFor]);
 
-  // Avalia pressão por justiça em tempo real com IA profunda assim que a Série A fecha um campeão
-  const aiPressureSplitRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!champion || activeDivision !== 1 || !championship.franchise?.enabled) return;
-    const meritRes = evaluateFranchiseMerit(championship);
-    const updated = meritRes.championship;
-    if (updated !== championship) {
-      updateChampionship(championship.id, () => updated);
-      if (!isGeminiEnabled() && meritRes.triggeredChallenge) {
-        toast.warning("🔥 Pressão por Justiça na Liga!", {
-          description: meritRes.triggeredChallenge.reason,
-          duration: 8500,
-        });
-      }
-    }
-
-    const pressure = updated.franchise?.pressure;
-    const latestSplitKey = pressure?.countedSplits[pressure.countedSplits.length - 1];
-    if (!isGeminiEnabled() || !pressure || !latestSplitKey) return;
-    const runKey = `${championship.id}|${latestSplitKey}`;
-    if (aiPressureSplitRef.current === runKey) return;
-    aiPressureSplitRef.current = runKey;
-
-    const fixedTeams = updated.teams.filter((t) => isFranchiseTeam(t, updated.franchise));
-    const guestTeams = updated.teams.filter((t) => !isFranchiseTeam(t, updated.franchise));
-    const fixedReport = fixedTeams
-      .map((t) => {
-        const rec = pressure.records[t.name.trim().toLowerCase()];
-        return `- ${t.name} (${t.tag}): fora dos Playoffs ${rec?.fixedMissedPlayoffs ?? 0}x`;
-      })
-      .join("\n");
-    const guestReport = guestTeams
-      .map((t) => {
-        const rec = pressure.records[t.name.trim().toLowerCase()];
-        return `- ${t.name} (${t.tag}): Playoffs ${rec?.guestMadePlayoffs ?? 0}x, Finais ${rec?.guestFinals ?? 0}x`;
-      })
-      .join("\n");
-
-    void runCblolPressureAnalysisAI({
-      leagueName: updated.name,
-      seasonLabel: updated.season || "Atual",
-      splitsCounted: pressure.countedSplits.length,
-      currentPressure: pressure.level,
-      championName: champion.name,
-      championIsGuest: !isFranchiseTeam(champion, updated.franchise),
-      fixedTeamsReport: fixedReport,
-      guestTeamsReport: guestReport,
-    })
-      .then((ai) => {
-        const chalTeam = ai.challengerTeamName
-          ? updated.teams.find(
-              (t) => t.name.trim().toLowerCase() === ai.challengerTeamName!.trim().toLowerCase(),
-            )
-          : undefined;
-        const fixedTeam = ai.underperformingFixedName
-          ? updated.teams.find(
-              (t) =>
-                t.name.trim().toLowerCase() === ai.underperformingFixedName!.trim().toLowerCase(),
-            )
-          : undefined;
-
-        const nextChallenge =
-          ai.createChallenge && (chalTeam || ai.challengerTeamName)
-            ? {
-                objective: ai.objective ?? "swap_franchise_slot",
-                headline: ai.headline || "Demanda por Justiça na Liga",
-                challengerTeamName: chalTeam?.name ?? ai.challengerTeamName ?? guestTeams[0]?.name ?? "Tier 2",
-                challengerTeamTag: chalTeam?.tag ?? guestTeams[0]?.tag ?? "T2",
-                underperformingFixedName:
-                  fixedTeam?.name ?? ai.underperformingFixedName ?? fixedTeams[0]?.name ?? "Fixo",
-                underperformingFixedTag: fixedTeam?.tag ?? fixedTeams[0]?.tag ?? "FIX",
-                reason: ai.reason || ai.statusNote,
-                createdAt: new Date().toISOString(),
-              }
-            : undefined;
-
-        updateChampionship(championship.id, (c) => {
-          if (!c.franchise) return c;
-          return {
-            ...c,
-            franchise: {
-              ...c.franchise,
-              pressure: {
-                ...(c.franchise.pressure ?? pressure),
-                level: ai.newPressureLevel,
-                statusNote: ai.statusNote,
-                activeChallenge: nextChallenge,
-              },
-            },
-          };
-        });
-
-        if (nextChallenge) {
-          toast.warning(`🔥 ${nextChallenge.headline}`, {
-            description: nextChallenge.reason,
-            duration: 8500,
-          });
-        }
-      })
-      .catch((err) => {
-        console.warn("[CBLOL Pressure AI] Fallback local mantido:", err);
-      });
-  }, [champion, activeDivision, championship, updateChampionship]);
-
   // Auto-correção do Rift Masters mesmo após sincronização da nuvem:
   // se o Stage 1 estiver com >16 times e nenhum jogo disputado, redivide #17-#32 / #9-#16 / #1-#8.
   useEffect(() => {
@@ -805,34 +697,6 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                 </button>
               </>
             ) : null}
-            {!isIntl &&
-            (/cblol/i.test(championship.name) ||
-              (championship.region ?? "").toUpperCase() === "CBLOL" ||
-              hasSecondDivision) ? (
-              <button
-                type="button"
-                onClick={() => setRiotCblolOpen(true)}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
-                  championship.franchise?.enabled
-                    ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                    : "border-gold/60 bg-gold/10 text-gold hover:bg-gold/20"
-                }`}
-              >
-                <Landmark className="h-3.5 w-3.5" />
-                {/cblol/i.test(championship.name) ||
-                (championship.region ?? "").toUpperCase() === "CBLOL"
-                  ? "Riot CBLOL"
-                  : "Franquias"}
-                {championship.franchise?.enabled
-                  ? ` (${championship.franchise.fixedTeamIds.length})`
-                  : ""}
-                {championship.franchise?.pressure?.activeChallenge ? (
-                  <span className="ml-1 rounded bg-amber-500/25 px-1 py-0.5 text-[10px] text-amber-300 animate-pulse">
-                    🔥
-                  </span>
-                ) : null}
-              </button>
-            ) : null}
             <button
               type="button"
               onClick={() => setEditing(true)}
@@ -934,10 +798,6 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
 
       {editing ? (
         <EditChampionshipDialog championship={championship} onClose={() => setEditing(false)} />
-      ) : null}
-
-      {riotCblolOpen ? (
-        <RiotCblolModal championship={championship} onClose={() => setRiotCblolOpen(false)} />
       ) : null}
 
       <section
@@ -1536,11 +1396,9 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                                 championship.phases,
                                 championship.teams,
                                 3,
-                                championship.franchise,
                               ).map((t) => t.id)
                             : undefined
                         }
-                        franchise={activeDivision === 1 ? championship.franchise : undefined}
                         last5={last5}
                       />
                       <div className="w-full lg:w-80">

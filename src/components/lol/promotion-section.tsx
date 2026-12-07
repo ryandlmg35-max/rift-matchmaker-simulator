@@ -56,9 +56,8 @@ export function PromotionSection({ championship }: { championship: Championship 
     ? (serieB?.teams.find((t) => t.id === finalistsB.championId) ?? null)
     : null;
 
-  const franchiseActive = !!championship.franchise?.enabled;
   const bottom3A = useMemo(
-    () => seriesBottomN(championship.phases, championship.teams, 3, championship.franchise),
+    () => seriesBottomN(championship.phases, championship.teams, 3),
     [championship],
   );
   const top3B = useMemo(() => {
@@ -167,9 +166,7 @@ export function PromotionSection({ championship }: { championship: Championship 
           Promoção & Rebaixamento
         </h2>
         <span className="font-display text-xs uppercase tracking-widest text-muted-foreground">
-          {franchiseActive
-            ? `${swapCount} piores Convidados caem direto (Fixos 🛡️ imunes) · Top ${swapCount} da Série B sobem direto`
-            : "3 últimos da Série A caem direto · Top 3 da Série B sobem direto"}
+          3 últimos da Série A caem direto · Top 3 da Série B sobem direto
         </span>
       </div>
 
@@ -199,9 +196,7 @@ export function PromotionSection({ championship }: { championship: Championship 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <div className="mb-2 font-display text-xs uppercase tracking-widest text-blood">
-                    {franchiseActive
-                      ? `⬇️ Rebaixamento Direto (${swapCount} piores Convidados da Série A)`
-                      : `⬇️ Rebaixamento Direto (${swapCount} últimos da Série A)`}
+                    ⬇️ Rebaixamento Direto ({swapCount} últimos da Série A)
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {bottom3A.slice(0, swapCount).map((t) => (
