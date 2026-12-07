@@ -53,9 +53,20 @@ export function installSaveStorage() {
     if (this !== window.localStorage || !SYNCED_KEYS.includes(key)) {
       return set.call(this, key, value);
     }
+    const str = String(value);
     // Queue BEFORE the local write: a full browser must not block cloud saving.
-    observer?.(key, String(value));
-    set.call(this, key, encodeSave(String(value)));
+    observer?.(key, str);
+    // Evita travar a UI com compressão LZString síncrona a cada ação:
+    // escreve direto (instantâneo) e só comprime se passar de 1.8MB ou bater na cota local.
+    if (str.length < 1_800_000) {
+      try {
+        set.call(this, key, str);
+        return;
+      } catch {
+        // Cota local cheia — cai para a versão compactada abaixo.
+      }
+    }
+    set.call(this, key, encodeSave(str));
   };
   proto.removeItem = function (key: string) {
     remove.call(this, key);

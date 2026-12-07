@@ -2224,12 +2224,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const pendingSaveRef = useRef<Championship[] | null>(null);
+  const pendingCareerSaveRef = useRef<CareerLedger | null>(null);
 
   useEffect(() => {
     const handleBeforeUnload = () => {
       if (pendingSaveRef.current) {
         try {
           window.localStorage.setItem(STORAGE_KEY, JSON.stringify(storableList(pendingSaveRef.current)));
+        } catch {
+          /* ignore */
+        }
+      }
+      if (pendingCareerSaveRef.current) {
+        try {
+          window.localStorage.setItem(CAREER_KEY, JSON.stringify(pruneSeen(pendingCareerSaveRef.current)));
         } catch {
           /* ignore */
         }
@@ -2284,42 +2292,48 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
         });
       }
-    }, 250);
+    }, 1400);
 
     return () => clearTimeout(timer);
   }, [championships, hydrated]);
 
   useEffect(() => {
     if (!hydrated) return;
-    try {
-      window.localStorage.setItem(CAREER_KEY, JSON.stringify(pruneSeen(career)));
-      careerRecoveryRef.current = false;
-      setStorageError((prev) => (prev?.startsWith("Ranking") ? null : prev));
-    } catch (err) {
-      if (isCloudSyncActive()) {
+    pendingCareerSaveRef.current = career;
+    const timer = setTimeout(() => {
+      try {
+        window.localStorage.setItem(CAREER_KEY, JSON.stringify(pruneSeen(career)));
+        pendingCareerSaveRef.current = null;
+        careerRecoveryRef.current = false;
         setStorageError((prev) => (prev?.startsWith("Ranking") ? null : prev));
-        return;
-      }
-      // Ranking PERMANENTE — perda silenciosa seria pior que qualquer banner.
-      const detail = err instanceof Error ? err.message : String(err);
-      const usage = getStorageUsage();
-      const msg =
-        `Ranking de carreira não coube no armazenamento (${usage.usedKB} de ` +
-        `~${usage.limitKB} KB). Detalhe: ${detail}`;
-      if (careerRecoveryRef.current) {
-        setStorageError(msg);
-        return;
-      }
-      careerRecoveryRef.current = true;
-      const snapshot = career;
-      void deepCompressLogos(snapshot).then(({ value, saved }) => {
-        if (saved > 0 && careerRef.current === snapshot) {
-          setCareer(value);
-        } else {
-          setStorageError(msg);
+      } catch (err) {
+        if (isCloudSyncActive()) {
+          pendingCareerSaveRef.current = null;
+          setStorageError((prev) => (prev?.startsWith("Ranking") ? null : prev));
+          return;
         }
-      });
-    }
+        // Ranking PERMANENTE — perda silenciosa seria pior que qualquer banner.
+        const detail = err instanceof Error ? err.message : String(err);
+        const usage = getStorageUsage();
+        const msg =
+          `Ranking de carreira não coube no armazenamento (${usage.usedKB} de ` +
+          `~${usage.limitKB} KB). Detalhe: ${detail}`;
+        if (careerRecoveryRef.current) {
+          setStorageError(msg);
+          return;
+        }
+        careerRecoveryRef.current = true;
+        const snapshot = career;
+        void deepCompressLogos(snapshot).then(({ value, saved }) => {
+          if (saved > 0 && careerRef.current === snapshot) {
+            setCareer(value);
+          } else {
+            setStorageError(msg);
+          }
+        });
+      }
+    }, 1200);
+    return () => clearTimeout(timer);
   }, [career, hydrated]);
 
   const updateChampionship = useCallback(
