@@ -47,6 +47,7 @@ import {
 } from "./generate";
 import { toast } from "sonner";
 import { installSaveStorage } from "../cloud/storage";
+import { isCloudSyncActive } from "../cloud/sync";
 import {
   buildSimulatorUniverseContext,
   isGeminiEnabled,
@@ -1346,10 +1347,46 @@ function ensureTeamRosters(c: Championship): Championship {
  * já regenera via ensureTeamRosters, então nada se perde e a cota do
  * navegador respira: ~1KB × time × campeonato.
  */
+function prunePhaseForStorage(p: Phase): Phase {
+  return {
+    ...p,
+    matches: p.matches.map((m) => {
+      if (!m.formEffect?.playerDeltas) return m;
+      const { playerDeltas: _drop, ...restEffect } = m.formEffect;
+      return { ...m, formEffect: restEffect };
+    }),
+  };
+}
+
 function storableChampionship(c: Championship): Championship {
-  const out: Championship = { ...c, teams: c.teams.map(stripDerivedRoster) };
-  if (c.formerTeams) out.formerTeams = c.formerTeams.map(stripDerivedRoster);
-  if (c.serieB) out.serieB = { ...c.serieB, teams: c.serieB.teams.map(stripDerivedRoster) };
+  const cleanLogo = (teamName: string, logo?: string) => {
+    if (logo && logo.startsWith("data:") && logo.length > 4000) {
+      return getOfficialLogo(teamName, c.game ?? "lol") ?? logo;
+    }
+    return logo;
+  };
+  const out: Championship = {
+    ...c,
+    teams: c.teams.map(stripDerivedRoster),
+    phases: c.phases.map(prunePhaseForStorage),
+    momentumLog: c.momentumLog ? c.momentumLog.slice(0, 30) : undefined,
+    transferHistory: c.transferHistory ? c.transferHistory.slice(0, 35) : undefined,
+    retiredPlayers: c.retiredPlayers ? c.retiredPlayers.slice(0, 50) : undefined,
+    history: c.history?.map((h) => ({ ...h, teamLogo: cleanLogo(h.teamName, h.teamLogo) })),
+  };
+  if (c.formerTeams) {
+    out.formerTeams = c.formerTeams.map((t) =>
+      stripDerivedRoster({ ...t, logo: cleanLogo(t.name, t.logo) }),
+    );
+  }
+  if (c.serieB) {
+    out.serieB = {
+      ...c.serieB,
+      teams: c.serieB.teams.map(stripDerivedRoster),
+      phases: c.serieB.phases.map(prunePhaseForStorage),
+      history: c.serieB.history?.map((h) => ({ ...h, teamLogo: cleanLogo(h.teamName, h.teamLogo) })),
+    };
+  }
   return out;
 }
 
@@ -2216,6 +2253,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setStorageError((prev) => (prev?.startsWith("Ranking") ? prev : null));
         storageRecoveryRef.current = false;
       } catch (err) {
+        // Se está logado na nuvem, o patchStorage já enviou o save para o Supabase antes da cota local falhar!
+        if (isCloudSyncActive()) {
+          pendingSaveRef.current = null;
+          setStorageError((prev) => (prev?.startsWith("Ranking") ? prev : null));
+          if (!storageRecoveryRef.current) {
+            storageRecoveryRef.current = true;
+            const snapshot = championships;
+            void deepCompressLogos(snapshot).then(({ value, saved }) => {
+              if (saved > 0 && championshipsRef.current === snapshot) {
+                setChampionships(value);
+              }
+            });
+          }
+          return;
+        }
         const detail = err instanceof Error ? err.message : String(err);
         const msg = quotaMessage(detail);
         if (storageRecoveryRef.current) {
@@ -2244,6 +2296,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       careerRecoveryRef.current = false;
       setStorageError((prev) => (prev?.startsWith("Ranking") ? null : prev));
     } catch (err) {
+      if (isCloudSyncActive()) {
+        setStorageError((prev) => (prev?.startsWith("Ranking") ? null : prev));
+        return;
+      }
       // Ranking PERMANENTE — perda silenciosa seria pior que qualquer banner.
       const detail = err instanceof Error ? err.message : String(err);
       const usage = getStorageUsage();

@@ -78,6 +78,11 @@ function queue(key: string, value: string | null) {
   }
 }
 
+/** Retorna true quando o usuário está logado e sincronizando com a nuvem. */
+export function isCloudSyncActive(): boolean {
+  return currentUser !== null;
+}
+
 observeSaveWrites(queue);
 
 /** Ao entrar: baixa os saves da nuvem (ou sobe os locais se a nuvem estiver vazia). */
@@ -106,8 +111,12 @@ export async function startSync(userId: string) {
         for (const row of data) {
           if (!SYNCED_KEYS.includes(row.key) || pending.has(row.key)) continue;
           if (window.localStorage.getItem(row.key) !== row.data) {
-            window.localStorage.setItem(row.key, row.data);
-            changed = true;
+            try {
+              window.localStorage.setItem(row.key, row.data);
+              changed = true;
+            } catch (err) {
+              console.warn("[cloud-sync] cache local cheio ao restaurar chave:", row.key, err);
+            }
           }
         }
       } finally { restoring = false; }
