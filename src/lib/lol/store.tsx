@@ -126,6 +126,7 @@ import {
   applyExternalUpdatesToChampionships,
   getLocalIdentityStatus,
   isLegacyClonedPlayer,
+  processRelegationMarketReactions,
   runGlobalTransferWindow as executeGlobalTransferWindow,
   runMidSplitMarketTick,
   type ExternalLeagueUpdate,
@@ -3824,15 +3825,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const remainingA = guestA.slice(1);
           const remainingB = topB.slice(1);
 
-          // Aplica a subida/descida direta imediatamente!
-          const nextTeamsA = [
+          // Aplica a subida/descida direta imediatamente + reação orgânica de mercado do rebaixado!
+          let nextTeamsA = [
             ...c.teams.filter((t) => t.id !== directRelegated.id),
             ...(c.teams.some((t) => t.id === directPromoted.id) ? [] : [directPromoted]),
           ];
-          const nextTeamsB = [
+          let nextTeamsB = [
             ...c.serieB.teams.filter((t) => t.id !== directPromoted.id),
             ...(c.serieB.teams.some((t) => t.id === directRelegated.id) ? [] : [directRelegated]),
           ];
+
+          const relReaction = processRelegationMarketReactions({
+            teamsA: nextTeamsA,
+            teamsB: nextTeamsB,
+            relegatedTeamIds: [directRelegated.id],
+            region: c.region || "CBLOL",
+            game: (c.game ?? "lol") as GameId,
+            career: careerRef.current,
+            controlledTeamName: careerRef.current.controlledClub?.teamName,
+          });
+          nextTeamsA = relReaction.teamsA;
+          nextTeamsB = relReaction.teamsB;
 
           toast.success("⬆️⬇️ Acesso & Rebaixamento Diretos aplicados!", {
             description: `${directPromoted.name} (Campeão Série B) subiu direto · ${directRelegated.name} caiu direto.`,
@@ -3849,6 +3862,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ...c,
             teams: nextTeamsA,
             serieB: { ...c.serieB, teams: nextTeamsB },
+            transferHistory:
+              relReaction.news.length > 0
+                ? [...relReaction.news, ...(c.transferHistory ?? [])].slice(0, 40)
+                : c.transferHistory,
             promotion: {
               format: useSwiss ? "swiss" : "gsl",
               swissConfig: useSwiss ? FRANCHISE_PROMO_SWISS_CONFIG : undefined,
@@ -3992,16 +4009,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 qualifiedTeams.some((t) => !updatedChamp.teams.some((a) => a.id === t.id)) ||
                 eliminatedTeams.some((t) => !updatedChamp.serieB!.teams.some((b) => b.id === t.id));
 
+              const newlyRelegatedIds = eliminatedTeams
+                .filter((t) => updatedChamp.teams.some((a) => a.id === t.id))
+                .map((t) => t.id);
+
               nextTeamsA = [
                 ...updatedChamp.teams.filter((t) => !participantIds.has(t.id)),
                 ...qualifiedTeams,
               ];
+              let nextTeamsBList = [
+                ...updatedChamp.serieB.teams.filter((t) => !participantIds.has(t.id)),
+                ...eliminatedTeams,
+              ];
+
+              const curSerieB = updatedChamp.serieB;
+              if (newlyRelegatedIds.length > 0) {
+                const relReaction = processRelegationMarketReactions({
+                  teamsA: nextTeamsA,
+                  teamsB: nextTeamsBList,
+                  relegatedTeamIds: newlyRelegatedIds,
+                  region: updatedChamp.region || "CBLOL",
+                  game: (updatedChamp.game ?? "lol") as GameId,
+                  career: careerRef.current,
+                  controlledTeamName: careerRef.current.controlledClub?.teamName,
+                });
+                nextTeamsA = relReaction.teamsA;
+                nextTeamsBList = relReaction.teamsB;
+                if (relReaction.news.length > 0) {
+                  updatedChamp = {
+                    ...updatedChamp,
+                    transferHistory: [...relReaction.news, ...(updatedChamp.transferHistory ?? [])].slice(0, 40),
+                  };
+                }
+              }
+
               nextSerieB = {
-                ...updatedChamp.serieB,
-                teams: [
-                  ...updatedChamp.serieB.teams.filter((t) => !participantIds.has(t.id)),
-                  ...eliminatedTeams,
-                ],
+                ...curSerieB,
+                teams: nextTeamsBList,
               };
 
               if (changed) {

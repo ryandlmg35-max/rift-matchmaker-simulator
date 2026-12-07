@@ -2038,3 +2038,222 @@ export function runGlobalTransferWindow(params: {
 
   return { updatedChampionships: current, totalMoves };
 }
+
+/**
+ * Reação orgânica de elenco ao cair da Série A para a Série B:
+ * - NÃO é regra absoluta: estrelas (OVR >= 74) podem pedir para sair, mas se o clube
+ *   tiver orçamento forte ou projeto de subida rápida (cultura/elenco forte), podem aceitar ficar!
+ * - Se saírem, podem ser absorvidos por times da Série A (Tier 1) ou irem pro mercado livre,
+ *   e o time rebaixado repõe buscando peças no mercado global (Europa, Ásia, Américas, Tier 1 local)
+ *   ou base como último recurso.
+ */
+export function processRelegationMarketReactions(params: {
+  teamsA: Team[];
+  teamsB: Team[];
+  relegatedTeamIds: string[];
+  region: string;
+  game: GameId;
+  career?: CareerLedger;
+  controlledTeamName?: string;
+}): {
+  teamsA: Team[];
+  teamsB: Team[];
+  news: TransferNews[];
+} {
+  const { relegatedTeamIds, region, game, career, controlledTeamName } = params;
+  if (relegatedTeamIds.length === 0) {
+    return { teamsA: params.teamsA, teamsB: params.teamsB, news: [] };
+  }
+
+  const controlledNorm = controlledTeamName?.trim().toLowerCase() || "";
+  let nextA = params.teamsA.map((t) => ({ ...t, roster: ensureRoster(t) }));
+  let nextB = params.teamsB.map((t) => ({ ...t, roster: ensureRoster(t) }));
+  const news: TransferNews[] = [];
+  const nowIso = new Date().toISOString();
+
+  const usedIgns = new Set<string>();
+  for (const t of [...nextA, ...nextB]) {
+    for (const p of t.roster ?? []) usedIgns.add(p.ign.trim().toLowerCase());
+  }
+
+  const freePool: Player[] = GLOBAL_FREE_AGENT_POOL.filter(
+    (p) => !usedIgns.has(p.ign.trim().toLowerCase()),
+  ).map((p) => ({ ...p, id: uid() }));
+
+  for (const relId of relegatedTeamIds) {
+    const teamIdx = nextB.findIndex((t) => t.id === relId);
+    if (teamIdx < 0) continue;
+    const team = nextB[teamIdx];
+    // Nunca altera automaticamente o elenco do clube controlado manualmente pelo usuário
+    if (controlledNorm && team.name.trim().toLowerCase() === controlledNorm) continue;
+
+    let roster = [...(team.roster ?? [])];
+    const starters = pickStarters(roster);
+    if (starters.length === 0) continue;
+
+    const avgOvr =
+      starters.reduce((sum, p) => sum + playerOverall(p), 0) / starters.length;
+    const clubBudget = getTeamBaseBudget(team, region, false, false, career, game);
+    const hasBigMoney = clubBudget >= 1400;
+    const hasBounceBackProject = (team.culture ?? 50) >= 66 || avgOvr >= 75;
+
+    // Avalia os 2 maiores destaques (OVR >= 74)
+    const stars = [...starters]
+      .filter((p) => playerOverall(p) >= 74)
+      .sort((a, b) => playerOverall(b) - playerOverall(a))
+      .slice(0, 2);
+
+    let departures = 0;
+
+    for (const star of stars) {
+      const starOvr = Math.round(playerOverall(star));
+      // Probabilidade orgânica de querer sair (não absoluta!)
+      let leaveChance = starOvr >= 82 ? 0.78 : starOvr >= 78 ? 0.62 : 0.45;
+      if (hasBigMoney) leaveChance -= 0.22; // proposta salarial pesada segura
+      if (hasBounceBackProject) leaveChance -= 0.18; // promessa de subida garantida segura
+      leaveChance = Math.max(0.15, Math.min(0.85, leaveChance));
+
+      if (Math.random() >= leaveChance) {
+        // Estrela decidiu FICAR na Série B por grana/projeto!
+        news.push({
+          id: uid(),
+          headline: `💰 PROJETO DE VOLTA: ${star.ign} (OVR ${starOvr}) recusou sair e renovou com a ${team.name} para liderar o retorno à Série A!`,
+          fromTeam: team.name,
+          toTeam: team.name,
+          playerIgn: star.ign,
+          role: star.role,
+          kind: "signing",
+          date: nowIso,
+        });
+        continue;
+      }
+
+      // Estrela decidiu SAIR!
+      departures++;
+      roster = roster.filter((p) => p.id !== star.id);
+
+      // 1. Tenta um clube da Série A (Tier 1) absorver a estrela na mesma rota
+      let absorbedByA: Team | null = null;
+      let displacedFromA: Player | null = null;
+      for (let i = 0; i < nextA.length; i++) {
+        const buyer = nextA[i];
+        if (controlledNorm && buyer.name.trim().toLowerCase() === controlledNorm) continue;
+        const buyerRoster = [...(buyer.roster ?? [])];
+        const buyerStarter = pickStarters(buyerRoster).find((p) => p.role === star.role);
+        if (buyerStarter && playerOverall(buyerStarter) < starOvr - 2) {
+          absorbedByA = buyer;
+          displacedFromA = buyerStarter;
+          const updatedBuyerRoster = buyerRoster
+            .filter((p) => p.id !== buyerStarter.id)
+            .concat({ ...star, sub: false });
+          nextA[i] = {
+            ...buyer,
+            roster: updatedBuyerRoster,
+            players: updatedBuyerRoster.filter((p) => !p.sub).map((p) => p.ign),
+            synergy: Math.max(0, (buyer.synergy ?? 15) - 6),
+          };
+          break;
+        }
+      }
+
+      if (absorbedByA) {
+        news.push({
+          id: uid(),
+          headline: `✈️ SAÍDA NA QUEDA: ${absorbedByA.name} (Série A) contratou ${star.ign} (OVR ${starOvr}) após o rebaixamento da ${team.name}!`,
+          fromTeam: team.name,
+          toTeam: absorbedByA.name,
+          playerIgn: star.ign,
+          role: star.role,
+          kind: "signing",
+          date: nowIso,
+        });
+      } else {
+        news.push({
+          id: uid(),
+          headline: `🚪 RESCISÃO NA QUEDA: ${star.ign} (OVR ${starOvr}) deixou a ${team.name} após o rebaixamento para a Série B.`,
+          fromTeam: team.name,
+          toTeam: "Agente Livre",
+          playerIgn: star.ign,
+          role: star.role,
+          kind: "release",
+          date: nowIso,
+        });
+      }
+
+      // 2. Reposição LIVRE: pode buscar no mercado global (Europa, Ásia, Américas), Tier 1 local (jogador preterido) ou base!
+      let replacement: Player | null = null;
+      let repOrigin = "Mercado Global";
+
+      // a) Tenta buscar o jogador que perdeu vaga na Série A (Tier 1 local!)
+      if (displacedFromA && Math.random() < 0.45) {
+        replacement = { ...displacedFromA, sub: false };
+        repOrigin = `${absorbedByA?.name ?? "Série A"}`;
+      }
+
+      // b) Busca no pool global (Europa, Coreia, China, Américas, Brasil) compatível com a rota
+      if (!replacement) {
+        const candidates = freePool
+          .filter(
+            (p) =>
+              p.role === star.role &&
+              !usedIgns.has(p.ign.trim().toLowerCase()) &&
+              playerOverall(p) <= Math.max(76, starOvr - 2) &&
+              playerOverall(p) >= 64,
+          )
+          .sort((a, b) => playerOverall(b) - playerOverall(a));
+        if (candidates.length > 0) {
+          const pickedIdx = Math.floor(Math.random() * Math.min(6, candidates.length));
+          const chosen = candidates[pickedIdx];
+          replacement = { ...chosen, id: uid(), sub: false };
+          usedIgns.add(chosen.ign.trim().toLowerCase());
+          const idxInPool = freePool.findIndex((p) => p.ign === chosen.ign);
+          if (idxInPool >= 0) freePool.splice(idxInPool, 1);
+          repOrigin = chosen.country ? `Mercado (${chosen.country})` : "Mercado Global";
+        }
+      }
+
+      // c) Fallback: promoção da base / reserva
+      if (!replacement) {
+        const existingSubIdx = roster.findIndex((p) => p.sub && p.role === star.role);
+        if (existingSubIdx >= 0) {
+          replacement = { ...roster[existingSubIdx], sub: false };
+          roster.splice(existingSubIdx, 1);
+          repOrigin = "Banco / Reserva";
+        } else {
+          replacement = generateAcademyRookie({
+            role: star.role,
+            region: team.region || region,
+            seedKey: `rel-rep:${team.id}:${star.id}:${Date.now()}`,
+            baseOverall: Math.min(73, starOvr - 4),
+            usedIgns,
+          });
+          repOrigin = "Base / Academy";
+        }
+      }
+
+      roster.push(replacement);
+      news.push({
+        id: uid(),
+        headline: `🌍 REPOSIÇÃO SÉRIE B: ${team.name} buscou ${replacement.ign} (${repOrigin}) para a vaga de ${star.ign}!`,
+        fromTeam: repOrigin,
+        toTeam: team.name,
+        playerIgn: replacement.ign,
+        role: replacement.role,
+        kind: "signing",
+        date: nowIso,
+      });
+    }
+
+    if (departures > 0) {
+      nextB[teamIdx] = {
+        ...team,
+        roster,
+        manualRoster: true,
+        players: roster.filter((p) => !p.sub).map((p) => p.ign),
+        synergy: Math.max(0, (team.synergy ?? 15) - 6 * departures),
+      };
+    }
+  }
+
+  return { teamsA: nextA, teamsB: nextB, news };
+}
