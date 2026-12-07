@@ -116,6 +116,7 @@ import {
   FRANCHISE_PROMO_SWISS_CONFIG,
   getFranchiseGuestTeams,
   promotionOutcome,
+  seriesBottomN,
   seriesBottomTwo,
   seriesFinalists,
   seriesRanking,
@@ -3811,77 +3812,59 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             duration: 8000,
           });
         }
-        // Modo Franquias: 1 subida/descida DIRETA (Campeão Série B ⇄ Pior Convidado A)
-        // + restante dos Convidados A × #2..#K Série B em Fase Suíça (3V Série A / 3D Série B · Bo3)!
-        if (c.franchise?.enabled) {
-          const guestA = getFranchiseGuestTeams(c.phases, c.teams, c.franchise);
-          const k = guestA.length;
-          if (k === 0) return c;
-          const topB = seriesRanking(c.serieB.phases, c.serieB.teams).slice(0, k);
-          if (topB.length === 0) return c;
 
-          const directRelegated = guestA[0];
-          const directPromoted = topB[0];
-          const remainingA = guestA.slice(1);
-          const remainingB = topB.slice(1);
+        // Novo formato direto: os 3 últimos da Série A (ou 3 piores convidados se Franquias ativo)
+        // caem direto para a Série B, e os 3 primeiros da Série B sobem direto para a Série A!
+        const bottom3A = seriesBottomN(c.phases, c.teams, 3, c.franchise);
+        const top3B = seriesRanking(c.serieB.phases, c.serieB.teams).slice(0, bottom3A.length);
+        const swapCount = Math.min(bottom3A.length, top3B.length);
+        if (swapCount === 0) return c;
 
-          // Aplica a subida/descida direta imediatamente + reação orgânica de mercado do rebaixado!
-          let nextTeamsA = [
-            ...c.teams.filter((t) => t.id !== directRelegated.id),
-            ...(c.teams.some((t) => t.id === directPromoted.id) ? [] : [directPromoted]),
-          ];
-          let nextTeamsB = [
-            ...c.serieB.teams.filter((t) => t.id !== directPromoted.id),
-            ...(c.serieB.teams.some((t) => t.id === directRelegated.id) ? [] : [directRelegated]),
-          ];
+        const relegated = bottom3A.slice(0, swapCount);
+        const promoted = top3B.slice(0, swapCount);
+        const relegatedIds = new Set(relegated.map((t) => t.id));
+        const promotedIds = new Set(promoted.map((t) => t.id));
 
-          const relReaction = processRelegationMarketReactions({
-            teamsA: nextTeamsA,
-            teamsB: nextTeamsB,
-            relegatedTeamIds: [directRelegated.id],
-            region: c.region || "CBLOL",
-            game: (c.game ?? "lol") as GameId,
-            career: careerRef.current,
-            controlledTeamName: careerRef.current.controlledClub?.teamName,
-          });
-          nextTeamsA = relReaction.teamsA;
-          nextTeamsB = relReaction.teamsB;
+        let nextTeamsA = [
+          ...c.teams.filter((t) => !relegatedIds.has(t.id)),
+          ...promoted.filter((t) => !c.teams.some((a) => a.id === t.id)),
+        ];
+        let nextTeamsB = [
+          ...c.serieB.teams.filter((t) => !promotedIds.has(t.id)),
+          ...relegated.filter((t) => !c.serieB!.teams.some((b) => b.id === t.id)),
+        ];
 
-          toast.success("⬆️⬇️ Acesso & Rebaixamento Diretos aplicados!", {
-            description: `${directPromoted.name} (Campeão Série B) subiu direto · ${directRelegated.name} caiu direto.`,
-            duration: 7000,
-          });
+        const relReaction = processRelegationMarketReactions({
+          teamsA: nextTeamsA,
+          teamsB: nextTeamsB,
+          relegatedTeamIds: relegated.map((t) => t.id),
+          region: c.region || "CBLOL",
+          game: (c.game ?? "lol") as GameId,
+          career: careerRef.current,
+          controlledTeamName: careerRef.current.controlledClub?.teamName,
+        });
+        nextTeamsA = relReaction.teamsA;
+        nextTeamsB = relReaction.teamsB;
 
-          const promoMatches =
-            remainingA.length > 0 && remainingB.length > 0
-              ? buildFranchisePromotionMatches(remainingA, remainingB)
-              : [];
-          const useSwiss = remainingA.length >= 2 && remainingB.length >= 2;
+        toast.success(`⬆️⬇️ Promoção & Rebaixamento (${swapCount} sobem · ${swapCount} descem)!`, {
+          description: `Subiram: ${promoted.map((t) => t.name).join(", ")} · Caíram: ${relegated.map((t) => t.name).join(", ")}`,
+          duration: 7500,
+        });
 
-          return {
-            ...c,
-            teams: nextTeamsA,
-            serieB: { ...c.serieB, teams: nextTeamsB },
-            transferHistory:
-              relReaction.news.length > 0
-                ? [...relReaction.news, ...(c.transferHistory ?? [])].slice(0, 40)
-                : c.transferHistory,
-            promotion: {
-              format: useSwiss ? "swiss" : "gsl",
-              swissConfig: useSwiss ? FRANCHISE_PROMO_SWISS_CONFIG : undefined,
-              matches: promoMatches,
-              directPromotedId: directPromoted.id,
-              directRelegatedId: directRelegated.id,
-            },
-          };
-        }
-
-        const finalistsB = seriesFinalists(c.serieB.phases);
-        const bottomA = seriesBottomTwo(c.phases, c.teams, c.franchise);
-        if (!finalistsB || bottomA.length < 2) return c;
         return {
           ...c,
-          promotion: { matches: buildPromotionBracket(bottomA, finalistsB) },
+          teams: nextTeamsA,
+          serieB: { ...c.serieB, teams: nextTeamsB },
+          transferHistory:
+            relReaction.news.length > 0
+              ? [...relReaction.news, ...(c.transferHistory ?? [])].slice(0, 40)
+              : c.transferHistory,
+          promotion: {
+            format: "direct",
+            matches: [],
+            directPromotedIds: promoted.map((t) => t.id),
+            directRelegatedIds: relegated.map((t) => t.id),
+          },
         };
       }),
     );

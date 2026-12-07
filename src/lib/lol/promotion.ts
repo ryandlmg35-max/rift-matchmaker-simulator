@@ -200,15 +200,17 @@ export function evaluateFranchiseMerit(c: Championship): {
   };
 }
 
-export function seriesBottomTwo(
+export function seriesBottomN(
   phases: Phase[],
   teams: Team[],
+  count = 3,
   franchise?: FranchiseGovernance,
 ): Team[] {
   const eligibleTeams = franchise?.enabled
     ? teams.filter((t) => !isFranchiseTeam(t, franchise))
     : teams;
-  const pool = eligibleTeams.length >= 2 ? eligibleTeams : teams;
+  const pool = eligibleTeams.length >= 1 ? eligibleTeams : teams;
+  const targetCount = Math.min(count, pool.length);
   const byId = new Map(pool.map((t) => [t.id, t]));
   const allowedIds = new Set(pool.map((t) => t.id));
 
@@ -240,10 +242,10 @@ export function seriesBottomTwo(
       .map(([id, r]) => ({ id, ...r }))
       .sort((a, b) => a.w - b.w || b.l - a.l);
     const worst = ranked
-      .slice(0, 2)
+      .slice(0, targetCount)
       .map((r) => byId.get(r.id))
       .filter((t): t is Team => !!t);
-    if (worst.length === 2) return worst;
+    if (worst.length === targetCount) return worst;
   }
 
   // 2) Retrospecto geral de todas as fases (vitórias/derrotas).
@@ -263,9 +265,17 @@ export function seriesBottomTwo(
     .map(([id, r]) => ({ id, ...r }))
     .sort((a, b) => a.w - b.w || b.l - a.l);
   return ranked
-    .slice(0, 2)
+    .slice(0, targetCount)
     .map((r) => byId.get(r.id))
     .filter((t): t is Team => !!t);
+}
+
+export function seriesBottomTwo(
+  phases: Phase[],
+  teams: Team[],
+  franchise?: FranchiseGovernance,
+): Team[] {
+  return seriesBottomN(phases, teams, 2, franchise);
 }
 
 /** Rótulo da próxima temporada ("2026 Split 1" → "2026 Split 2"). */

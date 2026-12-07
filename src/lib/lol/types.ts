@@ -258,12 +258,16 @@ export interface SerieB {
  */
 export interface PromotionSeries {
   matches: Match[];
-  /** "gsl" = clássico 4 times (2×2); "swiss" = Fase Suíça K×K (3V Série A / 3D Série B) */
-  format?: "gsl" | "swiss";
+  /** "direct" = 3 sobem direto / 3 descem direto; "gsl" / "swiss" = legados */
+  format?: "direct" | "gsl" | "swiss";
   swissConfig?: SwissConfig;
-  /** Modo Franquias: Campeão da Série B que subiu direto sem jogar o Play-In */
+  /** Times da Série B que subiram direto */
+  directPromotedIds?: string[];
+  /** Times da Série A que caíram direto */
+  directRelegatedIds?: string[];
+  /** @deprecated legado de 1 vaga direta */
   directPromotedId?: string;
-  /** Modo Franquias: Pior convidado da Série A que caiu direto sem jogar o Play-In */
+  /** @deprecated legado de 1 vaga direta */
   directRelegatedId?: string;
 }
 

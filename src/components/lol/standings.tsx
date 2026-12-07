@@ -73,20 +73,17 @@ export const StandingsTable = memo(function StandingsTable({
   const franchiseActive = !!franchise?.enabled;
   const relegateRowIds = useMemo(() => {
     if (relegateSet.size === 0) return new Set<string>();
-    if (franchiseActive) {
-      // No modo Franquias, TODOS os times convidados (não-fixos) disputam vaga contra o Tier 2
-      return new Set(
-        rows
-          .filter((r) => {
-            const t = teamById[r.teamId];
-            return t ? !isFranchiseTeam(t, franchise) : false;
-          })
-          .map((r) => r.teamId),
-      );
-    }
     const countInGroup = rows.filter((r) => relegateSet.has(r.teamId)).length;
     const slots = Math.min(countInGroup, Math.max(0, rows.length - qualifySlots));
     if (slots <= 0) return new Set<string>();
+    if (franchiseActive) {
+      // No modo Franquias, os 3 piores convidados (não-fixos) caem direto para a Série B
+      const guestRows = rows.filter((r) => {
+        const t = teamById[r.teamId];
+        return t ? !isFranchiseTeam(t, franchise) : true;
+      });
+      return new Set(guestRows.slice(-slots).map((r) => r.teamId));
+    }
     return new Set(rows.slice(-slots).map((r) => r.teamId));
   }, [rows, relegateSet, qualifySlots, franchiseActive, teamById, franchise]);
   const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null);
@@ -254,8 +251,8 @@ export const StandingsTable = memo(function StandingsTable({
       {relegateRowIds.size > 0 ? (
         <div className="border-t border-ink/60 bg-blood/20 px-4 py-1.5 text-[10px] font-bold uppercase tracking-widest text-blood">
           {franchiseActive
-            ? "▼ Zona de Play-In (Tier 2) — Vagas Fixas (🛡️) são imunes ao rebaixamento"
-            : "▼ Zona de rebaixamento — joga o play-in contra a Série B"}
+            ? `▼ Zona de rebaixamento direto — ${relegateRowIds.size} piores Convidados caem (Fixos 🛡️ imunes)`
+            : `▼ Zona de rebaixamento direto — ${relegateRowIds.size} últimos caem para a Série B`}
         </div>
       ) : null}
     </div>
