@@ -289,12 +289,16 @@ export interface FranchiseMeritRecord {
 export interface FranchisePressureState {
   /** Nível de pressão dos times Tier 2 / comunidade por justiça (0 a 100) */
   level: number;
+  /** Leitura política atual da liga gerada pela IA (1 frase direta) */
+  statusNote?: string;
   /** Acúmulo de mérito por nome normalizado do clube */
   records: Record<string, FranchiseMeritRecord>;
   /** Chaves de splits já contabilizados (evita duplicação) */
   countedSplits: string[];
-  /** Pedido formal de troca de vaga fixa por mérito quando a pressão sobe */
+  /** Pedido formal com objetivo claro quando a pressão atinge nível crítico */
   activeChallenge?: {
+    objective?: "swap_franchise_slot" | "expand_fixed_slots" | "review_playin";
+    headline?: string;
     challengerTeamName: string;
     challengerTeamTag: string;
     underperformingFixedName: string;

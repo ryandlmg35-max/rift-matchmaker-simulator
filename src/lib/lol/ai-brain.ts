@@ -1304,3 +1304,68 @@ Retorne EXCLUSIVAMENTE JSON válido:
   }
   return res.votes;
 }
+
+export interface CblolPressureAIResult {
+  newPressureLevel: number;
+  statusNote: string;
+  createChallenge: boolean;
+  objective?: "swap_franchise_slot" | "expand_fixed_slots" | "review_playin";
+  headline?: string;
+  challengerTeamName?: string;
+  underperformingFixedName?: string;
+  reason?: string;
+}
+
+export async function runCblolPressureAnalysisAI(params: {
+  leagueName: string;
+  seasonLabel: string;
+  splitsCounted: number;
+  currentPressure: number;
+  championName: string;
+  championIsGuest: boolean;
+  fixedTeamsReport: string;
+  guestTeamsReport: string;
+}): Promise<CblolPressureAIResult> {
+  const prompt = `Você é o Analista Político e Comitê de Governança da ${params.leagueName} avaliando em tempo real o clima entre os clubes com Vaga Fixa (Franquias) e os clubes Convidados (Tier 2).
+
+SITUAÇÃO REAL ACUMULADA (${params.splitsCounted} split(s) analisados até agora · Split atual: ${params.seasonLabel}):
+- Pressão anterior: ${params.currentPressure}%
+- Campeão deste split: ${params.championName} (${params.championIsGuest ? "TIME CONVIDADO / TIER 2!" : "Time Fixo"})
+
+TIMES FIXOS (NÃO CAEM) — HISTÓRICO ACUMULADO:
+${params.fixedTeamsReport}
+
+TIMES CONVIDADOS (TIER 2) — HISTÓRICO ACUMULADO:
+${params.guestTeamsReport}
+
+REGRAS CRÍTICAS DE REALISMO (OBRIGATÓRIAS):
+1. NÃO crie crise nem demanda formal depois de apenas 1 split normal! Se só passou 1 split (${params.splitsCounted} === 1), a pressão deve ficar baixa (8 a 22%) e "createChallenge": false — a ÚNICA exceção em 1 split é se um time Tier 2 foi CAMPEÃO da liga inteira!
+2. A pressão só escala de verdade (50–100%) quando há PADRÃO REPETIDO em 2 ou mais splits (ex.: um Tier 2 pegando Playoffs/Finais repetidamente enquanto um Fixo empilha splits fora dos Playoffs).
+3. Se os Fixos foram bem e dominaram os Playoffs, a pressão deve CAIR.
+4. Quando "createChallenge": true, defina UM OBJETIVO CLARO e específico:
+   - "swap_franchise_slot": exigir que o Convidado merecedor (challengerTeamName) tome a vaga fixa do Fixo em crise prolongada (underperformingFixedName).
+   - "expand_fixed_slots": exigir que a Riot abra +1 vaga fixa para premiar o Convidado dominante (challengerTeamName) sem derrubar ninguém.
+   - "review_playin": clubes Tier 2 exigem revisão das regras de acesso/rebaixamento por desigualdade acumulada.
+5. Escreva em português do Brasil direto, sem floreio (statusNote máx 20 palavras; reason máx 28 palavras).
+
+Retorne EXCLUSIVAMENTE JSON válido:
+{
+  "newPressureLevel": 18,
+  "statusNote": "Resumo direto do clima político atual da liga (máx 20 palavras)",
+  "createChallenge": false,
+  "objective": "swap_franchise_slot",
+  "headline": "Título curto da demanda (máx 7 palavras, só se createChallenge=true)",
+  "challengerTeamName": "Nome exato do clube Tier 2 (só se createChallenge=true)",
+  "underperformingFixedName": "Nome exato do clube Fixo em crise (só se createChallenge=true)",
+  "reason": "Argumento real e específico com base nos splits acumulados (máx 28 palavras)"
+}`;
+
+  const res = await callDeepGeminiJson<CblolPressureAIResult>(prompt, 700);
+  if (!res || typeof res.newPressureLevel !== "number") {
+    throw new Error("Análise de pressão inválida.");
+  }
+  return {
+    ...res,
+    newPressureLevel: Math.max(0, Math.min(100, Math.round(res.newPressureLevel))),
+  };
+}

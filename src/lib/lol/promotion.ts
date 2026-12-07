@@ -114,17 +114,19 @@ export function evaluateFranchiseMerit(c: Championship): {
     if (isFixed) {
       if (!inPlayoffs) {
         cur.fixedMissedPlayoffs += 1;
-        pressureDelta += 14;
+        // Só pesa de verdade a partir do 2º split fora dos playoffs
+        pressureDelta += cur.fixedMissedPlayoffs >= 2 ? 12 : 4;
       } else {
         cur.fixedMissedPlayoffs = Math.max(0, cur.fixedMissedPlayoffs - 1);
+        pressureDelta -= 2;
       }
     } else {
       if (inPlayoffs) {
         cur.guestMadePlayoffs += 1;
-        pressureDelta += 22;
+        pressureDelta += cur.guestMadePlayoffs >= 2 ? 14 : 6;
         if (inFinals) {
           cur.guestFinals += 1;
-          pressureDelta += 24;
+          pressureDelta += 14;
         }
       }
     }
@@ -132,6 +134,7 @@ export function evaluateFranchiseMerit(c: Championship): {
   }
 
   const nextLevel = Math.max(0, Math.min(100, prevPressure.level + pressureDelta));
+  const nextCountedSplits = [...prevPressure.countedSplits, splitKey].slice(-20);
 
   // Identifica o melhor Convidado (Tier 2) merecedor e o pior Fixo em crise na Série A atual
   const currentFixed = c.teams.filter((t) => isFranchiseTeam(t, franchise));
@@ -139,12 +142,12 @@ export function evaluateFranchiseMerit(c: Championship): {
 
   const worstFixed = currentFixed
     .map((t) => ({ team: t, rec: nextRecords[t.name.trim().toLowerCase()] }))
-    .filter((x) => (x.rec?.fixedMissedPlayoffs ?? 0) >= 1)
+    .filter((x) => (x.rec?.fixedMissedPlayoffs ?? 0) >= 2)
     .sort((a, b) => (b.rec?.fixedMissedPlayoffs ?? 0) - (a.rec?.fixedMissedPlayoffs ?? 0))[0];
 
   const bestGuest = currentGuests
     .map((t) => ({ team: t, rec: nextRecords[t.name.trim().toLowerCase()] }))
-    .filter((x) => (x.rec?.guestMadePlayoffs ?? 0) >= 1)
+    .filter((x) => (x.rec?.guestMadePlayoffs ?? 0) >= 2 || (x.rec?.guestFinals ?? 0) >= 1)
     .sort(
       (a, b) =>
         (b.rec?.guestMadePlayoffs ?? 0) * 2 +
@@ -155,12 +158,15 @@ export function evaluateFranchiseMerit(c: Championship): {
   let activeChallenge = prevPressure.activeChallenge;
   let triggeredChallenge: NonNullable<FranchisePressureState["activeChallenge"]> | undefined;
 
-  if (nextLevel >= 35 && worstFixed && bestGuest) {
-    const gP = bestGuest.rec?.guestMadePlayoffs ?? 1;
+  // Fallback determinístico só dispara após padrão acumulado (2+ splits), nunca em 1 split normal
+  if (nextCountedSplits.length >= 2 && nextLevel >= 55 && worstFixed && bestGuest) {
+    const gP = bestGuest.rec?.guestMadePlayoffs ?? 2;
     const gF = bestGuest.rec?.guestFinals ?? 0;
-    const fM = worstFixed.rec?.fixedMissedPlayoffs ?? 1;
+    const fM = worstFixed.rec?.fixedMissedPlayoffs ?? 2;
     const finalsTxt = gF > 0 ? ` (${gF}x Final)` : "";
     const challenge: NonNullable<FranchisePressureState["activeChallenge"]> = {
+      objective: "swap_franchise_slot",
+      headline: `Troca por Mérito: ${bestGuest.team.tag} ⇄ ${worstFixed.team.tag}`,
       challengerTeamName: bestGuest.team.name,
       challengerTeamTag: bestGuest.team.tag,
       underperformingFixedName: worstFixed.team.name,
@@ -179,8 +185,13 @@ export function evaluateFranchiseMerit(c: Championship): {
         ...franchise,
         pressure: {
           level: nextLevel,
+          statusNote:
+            prevPressure.statusNote ??
+            (nextCountedSplits.length < 2
+              ? "Sistema recém-implantado — clubes observando os primeiros splits."
+              : "Clima estável entre Franquias e Tier 2."),
           records: nextRecords,
-          countedSplits: [...prevPressure.countedSplits, splitKey].slice(-20),
+          countedSplits: nextCountedSplits,
           activeChallenge,
         },
       },

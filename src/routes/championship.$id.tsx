@@ -69,7 +69,8 @@ import {
   phaseTeamIdsInOrder,
   planInternationalField,
 } from "@/lib/lol/international";
-import { evaluateFranchiseMerit, getFranchiseGuestTeams, nextSeasonLabel, seriesBottomTwo } from "@/lib/lol/promotion";
+import { evaluateFranchiseMerit, getFranchiseGuestTeams, isFranchiseTeam, nextSeasonLabel, seriesBottomTwo } from "@/lib/lol/promotion";
+import { isGeminiEnabled, runCblolPressureAnalysisAI } from "@/lib/lol/ai-brain";
 import { buildLast5, simulateForMatch } from "@/lib/lol/momentum";
 import { computeChampionshipAwards } from "@/lib/lol/mvp";
 
@@ -567,19 +568,108 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     }
   }, [champion, celebrationSeenFor]);
 
-  // Avalia pressão por justiça (Tier 2 pegando Playoffs no lugar de Fixos) assim que a Série A fecha um campeão
+  // Avalia pressão por justiça em tempo real com IA profunda assim que a Série A fecha um campeão
+  const aiPressureSplitRef = useRef<string | null>(null);
   useEffect(() => {
     if (!champion || activeDivision !== 1 || !championship.franchise?.enabled) return;
     const meritRes = evaluateFranchiseMerit(championship);
-    if (meritRes.championship !== championship) {
-      updateChampionship(championship.id, () => meritRes.championship);
-      if (meritRes.triggeredChallenge) {
+    const updated = meritRes.championship;
+    if (updated !== championship) {
+      updateChampionship(championship.id, () => updated);
+      if (!isGeminiEnabled() && meritRes.triggeredChallenge) {
         toast.warning("🔥 Pressão por Justiça na Liga!", {
           description: meritRes.triggeredChallenge.reason,
           duration: 8500,
         });
       }
     }
+
+    const pressure = updated.franchise?.pressure;
+    const latestSplitKey = pressure?.countedSplits[pressure.countedSplits.length - 1];
+    if (!isGeminiEnabled() || !pressure || !latestSplitKey) return;
+    const runKey = `${championship.id}|${latestSplitKey}`;
+    if (aiPressureSplitRef.current === runKey) return;
+    aiPressureSplitRef.current = runKey;
+
+    const fixedTeams = updated.teams.filter((t) => isFranchiseTeam(t, updated.franchise));
+    const guestTeams = updated.teams.filter((t) => !isFranchiseTeam(t, updated.franchise));
+    const fixedReport = fixedTeams
+      .map((t) => {
+        const rec = pressure.records[t.name.trim().toLowerCase()];
+        return `- ${t.name} (${t.tag}): fora dos Playoffs ${rec?.fixedMissedPlayoffs ?? 0}x`;
+      })
+      .join("\n");
+    const guestReport = guestTeams
+      .map((t) => {
+        const rec = pressure.records[t.name.trim().toLowerCase()];
+        return `- ${t.name} (${t.tag}): Playoffs ${rec?.guestMadePlayoffs ?? 0}x, Finais ${rec?.guestFinals ?? 0}x`;
+      })
+      .join("\n");
+
+    void runCblolPressureAnalysisAI({
+      leagueName: updated.name,
+      seasonLabel: updated.season || "Atual",
+      splitsCounted: pressure.countedSplits.length,
+      currentPressure: pressure.level,
+      championName: champion.name,
+      championIsGuest: !isFranchiseTeam(champion, updated.franchise),
+      fixedTeamsReport: fixedReport,
+      guestTeamsReport: guestReport,
+    })
+      .then((ai) => {
+        const chalTeam = ai.challengerTeamName
+          ? updated.teams.find(
+              (t) => t.name.trim().toLowerCase() === ai.challengerTeamName!.trim().toLowerCase(),
+            )
+          : undefined;
+        const fixedTeam = ai.underperformingFixedName
+          ? updated.teams.find(
+              (t) =>
+                t.name.trim().toLowerCase() === ai.underperformingFixedName!.trim().toLowerCase(),
+            )
+          : undefined;
+
+        const nextChallenge =
+          ai.createChallenge && (chalTeam || ai.challengerTeamName)
+            ? {
+                objective: ai.objective ?? "swap_franchise_slot",
+                headline: ai.headline || "Demanda por Justiça na Liga",
+                challengerTeamName: chalTeam?.name ?? ai.challengerTeamName ?? guestTeams[0]?.name ?? "Tier 2",
+                challengerTeamTag: chalTeam?.tag ?? guestTeams[0]?.tag ?? "T2",
+                underperformingFixedName:
+                  fixedTeam?.name ?? ai.underperformingFixedName ?? fixedTeams[0]?.name ?? "Fixo",
+                underperformingFixedTag: fixedTeam?.tag ?? fixedTeams[0]?.tag ?? "FIX",
+                reason: ai.reason || ai.statusNote,
+                createdAt: new Date().toISOString(),
+              }
+            : undefined;
+
+        updateChampionship(championship.id, (c) => {
+          if (!c.franchise) return c;
+          return {
+            ...c,
+            franchise: {
+              ...c.franchise,
+              pressure: {
+                ...(c.franchise.pressure ?? pressure),
+                level: ai.newPressureLevel,
+                statusNote: ai.statusNote,
+                activeChallenge: nextChallenge,
+              },
+            },
+          };
+        });
+
+        if (nextChallenge) {
+          toast.warning(`🔥 ${nextChallenge.headline}`, {
+            description: nextChallenge.reason,
+            duration: 8500,
+          });
+        }
+      })
+      .catch((err) => {
+        console.warn("[CBLOL Pressure AI] Fallback local mantido:", err);
+      });
   }, [champion, activeDivision, championship, updateChampionship]);
 
   // Auto-correção do Rift Masters mesmo após sincronização da nuvem:

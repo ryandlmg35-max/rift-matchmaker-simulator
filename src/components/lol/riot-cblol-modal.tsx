@@ -199,6 +199,44 @@ export function RiotCblolModal({
     );
   };
 
+  const applyExpandFixedSlot = (challengerName: string) => {
+    const chalNorm = challengerName.trim().toLowerCase();
+    const chalTeam = championship.teams.find((t) => t.name.trim().toLowerCase() === chalNorm);
+    const prevFixedIds = existing?.fixedTeamIds ?? [];
+    const prevFixedNames = existing?.fixedTeamNames ?? [];
+    if (prevFixedIds.length >= championship.teams.length - 2) {
+      toast.error("Limite máximo de vagas fixas atingido — precisa manter ao menos 2 vagas Tier 2.");
+      return;
+    }
+    const nextFixedIds =
+      chalTeam && !prevFixedIds.includes(chalTeam.id) ? [...prevFixedIds, chalTeam.id] : prevFixedIds;
+    const nextFixedNames = !prevFixedNames.includes(chalNorm)
+      ? [...prevFixedNames, chalNorm]
+      : prevFixedNames;
+
+    const nextFranchise: FranchiseGovernance = {
+      enabled: true,
+      fixedSlotCount: nextFixedIds.length,
+      fixedTeamIds: nextFixedIds,
+      fixedTeamNames: nextFixedNames,
+      pressure: {
+        level: 10,
+        statusNote: `${challengerName} recebeu vaga fixa por mérito esportivo — clima estabilizado.`,
+        records: existing?.pressure?.records ?? {},
+        countedSplits: existing?.pressure?.countedSplits ?? [],
+        activeChallenge: undefined,
+      },
+      lastVote: existing?.lastVote,
+    };
+
+    setFixedCount(nextFixedIds.length);
+    setSelectedIds(nextFixedIds);
+    updateChampionship(championship.id, (c) => ({ ...c, franchise: nextFranchise }));
+    toast.success(`🛡️ Expansão aprovada! ${challengerName} agora tem Vaga Fixa na liga!`, {
+      duration: 7000,
+    });
+  };
+
   const runMeritSwapVote = () => {
     const ch = existing?.pressure?.activeChallenge;
     if (!ch || voting) return;
@@ -450,16 +488,38 @@ export function RiotCblolModal({
               />
             </div>
 
+            {existing.pressure?.statusNote && (
+              <div className="text-xs text-bone/80 italic">“{existing.pressure.statusNote}”</div>
+            )}
+
             {existing.pressure?.activeChallenge ? (
               <div className="space-y-2.5 rounded-lg border border-blood/60 bg-blood/15 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="rounded border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-amber-200">
+                    {existing.pressure.activeChallenge.objective === "expand_fixed_slots"
+                      ? "OBJETIVO: EXPANSÃO +1 VAGA FIXA"
+                      : existing.pressure.activeChallenge.objective === "review_playin"
+                        ? "OBJETIVO: REVISÃO DO ACESSO"
+                        : "OBJETIVO: TROCA DE VAGA FIXA"}
+                  </span>
+                  {existing.pressure.activeChallenge.headline && (
+                    <span className="font-display text-xs font-bold uppercase tracking-wider text-gold">
+                      {existing.pressure.activeChallenge.headline}
+                    </span>
+                  )}
+                </div>
                 <div className="flex flex-wrap items-center gap-2 font-display text-sm font-bold uppercase text-bone">
                   <span className="text-emerald-300">
                     ⚔️ {existing.pressure.activeChallenge.challengerTeamName}
                   </span>
-                  <ArrowLeftRight className="h-3.5 w-3.5 text-gold" />
-                  <span className="text-red-300">
-                    🛡️ {existing.pressure.activeChallenge.underperformingFixedName}
-                  </span>
+                  {existing.pressure.activeChallenge.objective !== "expand_fixed_slots" && (
+                    <>
+                      <ArrowLeftRight className="h-3.5 w-3.5 text-gold" />
+                      <span className="text-red-300">
+                        🛡️ {existing.pressure.activeChallenge.underperformingFixedName}
+                      </span>
+                    </>
+                  )}
                 </div>
                 <p className="text-xs text-bone/85">{existing.pressure.activeChallenge.reason}</p>
                 <div className="flex flex-wrap gap-2">
@@ -470,25 +530,37 @@ export function RiotCblolModal({
                   >
                     <Vote className="h-3.5 w-3.5" /> Votar Troca no Conselho
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      applyMeritSwap(
-                        existing.pressure!.activeChallenge!.challengerTeamName,
-                        existing.pressure!.activeChallenge!.underperformingFixedName,
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/60 bg-emerald-500/15 px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25"
-                  >
-                    <Check className="h-3.5 w-3.5" /> Decretar Troca (Riot)
-                  </button>
+                  {existing.pressure.activeChallenge.objective === "expand_fixed_slots" ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        applyExpandFixedSlot(existing.pressure!.activeChallenge!.challengerTeamName)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/60 bg-emerald-500/15 px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25"
+                    >
+                      <Check className="h-3.5 w-3.5" /> Conceder +1 Vaga Fixa
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        applyMeritSwap(
+                          existing.pressure!.activeChallenge!.challengerTeamName,
+                          existing.pressure!.activeChallenge!.underperformingFixedName,
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/60 bg-emerald-500/15 px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25"
+                    >
+                      <Check className="h-3.5 w-3.5" /> Decretar Troca (Riot)
+                    </button>
+                  )}
                 </div>
               </div>
-            ) : (
+            ) : !existing.pressure?.statusNote ? (
               <div className="text-[11px] text-muted-foreground">
-                Quando times Tier 2 pegarem Playoffs no lugar de times Fixos ao longo dos splits, a pressão sobe e gera pedido de troca de vaga.
+                A IA analisa o histórico acumulado de múltiplos splits (não dispara por 1 split isolado).
               </div>
-            )}
+            ) : null}
           </div>
         )}
 
