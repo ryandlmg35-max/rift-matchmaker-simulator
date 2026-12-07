@@ -3737,19 +3737,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             duration: 8000,
           });
         }
-        // Modo Franquias: todos os K Convidados da Série A × Top K da Série B em Fase Suíça (3V Série A / 3D Série B)!
+        // Modo Franquias: 1 subida/descida DIRETA (Campeão Série B ⇄ Pior Convidado A)
+        // + restante dos Convidados A × #2..#K Série B em Fase Suíça (3V Série A / 3D Série B · Bo3)!
         if (c.franchise?.enabled) {
           const guestA = getFranchiseGuestTeams(c.phases, c.teams, c.franchise);
           const k = guestA.length;
           if (k === 0) return c;
           const topB = seriesRanking(c.serieB.phases, c.serieB.teams).slice(0, k);
           if (topB.length === 0) return c;
+
+          const directRelegated = guestA[0];
+          const directPromoted = topB[0];
+          const remainingA = guestA.slice(1);
+          const remainingB = topB.slice(1);
+
+          // Aplica a subida/descida direta imediatamente!
+          const nextTeamsA = [
+            ...c.teams.filter((t) => t.id !== directRelegated.id),
+            ...(c.teams.some((t) => t.id === directPromoted.id) ? [] : [directPromoted]),
+          ];
+          const nextTeamsB = [
+            ...c.serieB.teams.filter((t) => t.id !== directPromoted.id),
+            ...(c.serieB.teams.some((t) => t.id === directRelegated.id) ? [] : [directRelegated]),
+          ];
+
+          toast.success("⬆️⬇️ Acesso & Rebaixamento Diretos aplicados!", {
+            description: `${directPromoted.name} (Campeão Série B) subiu direto · ${directRelegated.name} caiu direto.`,
+            duration: 7000,
+          });
+
+          const promoMatches =
+            remainingA.length > 0 && remainingB.length > 0
+              ? buildFranchisePromotionMatches(remainingA, remainingB)
+              : [];
+          const useSwiss = remainingA.length >= 2 && remainingB.length >= 2;
+
           return {
             ...c,
+            teams: nextTeamsA,
+            serieB: { ...c.serieB, teams: nextTeamsB },
             promotion: {
-              format: "swiss",
-              swissConfig: FRANCHISE_PROMO_SWISS_CONFIG,
-              matches: buildFranchisePromotionMatches(guestA, topB),
+              format: useSwiss ? "swiss" : "gsl",
+              swissConfig: useSwiss ? FRANCHISE_PROMO_SWISS_CONFIG : undefined,
+              matches: promoMatches,
+              directPromotedId: directPromoted.id,
+              directRelegatedId: directRelegated.id,
             },
           };
         }

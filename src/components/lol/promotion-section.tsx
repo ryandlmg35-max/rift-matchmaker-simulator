@@ -167,6 +167,17 @@ export function PromotionSection({ championship }: { championship: Championship 
     ...(championship.formerTeams ?? []),
   ];
   const franchiseSlotCount = Math.min(guestTeamsA.length, topTeamsB.length);
+  const directRelegatedPreview = franchiseActive ? (guestTeamsA[0] ?? null) : null;
+  const directPromotedPreview = franchiseActive ? (topTeamsB[0] ?? null) : null;
+  const swissGuestsPreview = franchiseActive ? guestTeamsA.slice(1) : [];
+  const swissSerieBPreview = franchiseActive ? topTeamsB.slice(1) : [];
+  const swissSlotCount = Math.min(swissGuestsPreview.length, swissSerieBPreview.length);
+  const directPromotedTeam = promotion?.directPromotedId
+    ? (allTeams.find((t) => t.id === promotion.directPromotedId) ?? null)
+    : null;
+  const directRelegatedTeam = promotion?.directRelegatedId
+    ? (allTeams.find((t) => t.id === promotion.directRelegatedId) ?? null)
+    : null;
   const canGenerate = franchiseActive
     ? bothDone && franchiseSlotCount >= 1
     : bothDone && bottomA.length === 2 && !!finalistsB;
@@ -221,7 +232,7 @@ export function PromotionSection({ championship }: { championship: Championship 
         </h2>
         <span className="font-display text-xs uppercase tracking-widest text-muted-foreground">
           {franchiseActive
-            ? `${guestTeamsA.length} Convidados A × Top ${guestTeamsA.length} Série B · Fase Suíça (3V Série A / 3D Série B · Bo3)`
+            ? `1 Acesso/Queda Direta (Campeão B ⇄ Pior Convidado A) + Play-In Suíço (${swissSlotCount}×${swissSlotCount} · 3V Série A / 3D Série B)`
             : "2 últimos da Série A × 2 finalistas da Série B · chave dupla até sobrarem 2"}
         </span>
       </div>
@@ -249,16 +260,32 @@ export function PromotionSection({ championship }: { championship: Championship 
         <div className="border-2 border-ink bg-card/40 p-4">
           {canGenerate ? (
             <>
+              {franchiseActive && (
+                <div className="mb-4 grid grid-cols-1 gap-3 rounded-lg border border-gold/40 bg-gold/5 p-3 md:grid-cols-2">
+                  <div>
+                    <div className="mb-1.5 font-mono text-[10px] font-bold uppercase tracking-widest text-emerald-300">
+                      ⬆️ Acesso Direto (Campeão Série B → Série A)
+                    </div>
+                    <TeamChip team={directPromotedPreview} tone="gold" />
+                  </div>
+                  <div>
+                    <div className="mb-1.5 font-mono text-[10px] font-bold uppercase tracking-widest text-red-300">
+                      ⬇️ Rebaixamento Direto (Pior Convidado A → Série B)
+                    </div>
+                    <TeamChip team={directRelegatedPreview} tone="blood" />
+                  </div>
+                </div>
+              )}
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <div className="mb-2 font-display text-xs uppercase tracking-widest text-blood">
                     {franchiseActive
-                      ? `⬇ Vagas Tier 2 da Série A (${guestTeamsA.length} convidados)`
+                      ? `⚔️ Play-In · Convidados da Série A (${swissGuestsPreview.length})`
                       : "⬇ Zona de rebaixamento (2 últimos da Série A)"}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {franchiseActive ? (
-                      guestTeamsA.map((t) => <TeamChip key={t.id} team={t} tone="blood" />)
+                      swissGuestsPreview.map((t) => <TeamChip key={t.id} team={t} tone="blood" />)
                     ) : (
                       <>
                         <TeamChip team={bottomA[1] ?? null} tone="gold" />
@@ -270,12 +297,12 @@ export function PromotionSection({ championship }: { championship: Championship 
                 <div>
                   <div className="mb-2 font-display text-xs uppercase tracking-widest text-gold">
                     {franchiseActive
-                      ? `⬆ Candidatos da Série B (Top ${topTeamsB.length})`
+                      ? `⚔️ Play-In · Candidatos da Série B (#2 ao #${franchiseSlotCount})`
                       : "⬆ Candidatos da Série B (campeão e vice)"}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {franchiseActive ? (
-                      topTeamsB.map((t) => <TeamChip key={t.id} team={t} tone="gold" />)
+                      swissSerieBPreview.map((t) => <TeamChip key={t.id} team={t} tone="gold" />)
                     ) : (
                       <>
                         <TeamChip team={championB} tone="gold" />
@@ -291,7 +318,7 @@ export function PromotionSection({ championship }: { championship: Championship 
                 className="mt-4 flex items-center gap-2 border-2 border-gold bg-gold px-4 py-2 font-display text-base uppercase tracking-widest text-ink hover:bg-gold/90"
               >
                 {franchiseActive
-                  ? `⚡ Gerar Play-In Suíço (${franchiseSlotCount * 2} times · 3V Série A / 3D Série B)`
+                  ? `⚡ Aplicar Acesso Direto + Gerar Play-In Suíço (${swissSlotCount * 2} times)`
                   : "⚡ Gerar chave do play-in (4 times, eliminação dupla)"}
               </button>
             </>
@@ -307,6 +334,26 @@ export function PromotionSection({ championship }: { championship: Championship 
       {/* Chave gerada */}
       {promotion ? (
         <div className="space-y-5">
+          {(directPromotedTeam || directRelegatedTeam) && (
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-gold/40 bg-gold/10 p-3.5 md:grid-cols-2">
+              {directPromotedTeam && (
+                <div>
+                  <div className="mb-1 font-mono text-[10px] font-bold uppercase tracking-widest text-emerald-300">
+                    ⬆️ Subiu Direto para a Série A (Campeão Série B)
+                  </div>
+                  <TeamChip team={directPromotedTeam} tone="gold" />
+                </div>
+              )}
+              {directRelegatedTeam && (
+                <div>
+                  <div className="mb-1 font-mono text-[10px] font-bold uppercase tracking-widest text-red-300">
+                    ⬇️ Rebaixado Direto para a Série B (Pior Convidado)
+                  </div>
+                  <TeamChip team={directRelegatedTeam} tone="blood" />
+                </div>
+              )}
+            </div>
+          )}
           {isSwissPromotion && syntheticSwissPhase ? (
             <div className="space-y-4">
               {!promotionDone && (

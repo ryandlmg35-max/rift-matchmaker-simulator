@@ -261,6 +261,10 @@ export interface PromotionSeries {
   /** "gsl" = clássico 4 times (2×2); "swiss" = Fase Suíça K×K (3V Série A / 3D Série B) */
   format?: "gsl" | "swiss";
   swissConfig?: SwissConfig;
+  /** Modo Franquias: Campeão da Série B que subiu direto sem jogar o Play-In */
+  directPromotedId?: string;
+  /** Modo Franquias: Pior convidado da Série A que caiu direto sem jogar o Play-In */
+  directRelegatedId?: string;
 }
 
 export interface FranchiseVoteRecord {
