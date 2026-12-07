@@ -15,7 +15,7 @@ import type {
   Team,
   TransferNews,
 } from "./types";
-import { buildPhaseMatches, generateGSLGroup, uid } from "./generate";
+import { buildPhaseMatches, generateGSLGroup, rankGroupStandings, uid } from "./generate";
 import { regressMomentumForSplit, seasonRecords } from "./momentum";
 import { ensureRoster, evolveRoster, pickStarters, playerOverall, synergyForNewSplit, updateCulture } from "./players";
 import { runAutonomousMarket, type ExternalLeagueUpdate } from "./transfers";
@@ -224,49 +224,30 @@ export function seriesBottomN(
         (p.groups?.length ?? 0) > 0,
     );
   if (groupsPhase?.groups) {
-    const rows = new Map<string, { w: number; l: number }>();
-    for (const g of groupsPhase.groups) {
-      g.teamIds.forEach((id) => {
-        if (allowedIds.has(id)) rows.set(id, { w: 0, l: 0 });
-      });
+    const groupTeamIds = groupsPhase.groups
+      .flatMap((g) => g.teamIds)
+      .filter((id) => allowedIds.has(id));
+    if (groupTeamIds.length >= targetCount) {
+      const ranked = rankGroupStandings(groupTeamIds, groupsPhase.matches);
+      const worst = ranked
+        .slice(-targetCount)
+        .reverse()
+        .map((r) => byId.get(r.teamId))
+        .filter((t): t is Team => !!t);
+      if (worst.length === targetCount) return worst;
     }
-    for (const m of groupsPhase.matches) {
-      if (!m.winnerId || !m.teamAId || !m.teamBId) continue;
-      const loserId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
-      const w = rows.get(m.winnerId);
-      const l = rows.get(loserId);
-      if (w) w.w += 1;
-      if (l) l.l += 1;
-    }
-    const ranked = Array.from(rows.entries())
-      .map(([id, r]) => ({ id, ...r }))
-      .sort((a, b) => a.w - b.w || b.l - a.l);
-    const worst = ranked
-      .slice(0, targetCount)
-      .map((r) => byId.get(r.id))
-      .filter((t): t is Team => !!t);
-    if (worst.length === targetCount) return worst;
   }
 
-  // 2) Retrospecto geral de todas as fases (vitórias/derrotas).
-  const rec = new Map<string, { w: number; l: number }>();
-  for (const t of pool) rec.set(t.id, { w: 0, l: 0 });
-  for (const p of phases) {
-    for (const m of p.matches) {
-      if (!m.winnerId || !m.teamAId || !m.teamBId || m.bye) continue;
-      const loserId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
-      const w = rec.get(m.winnerId);
-      const l = rec.get(loserId);
-      if (w) w.w += 1;
-      if (l) l.l += 1;
-    }
-  }
-  const ranked = Array.from(rec.entries())
-    .map(([id, r]) => ({ id, ...r }))
-    .sort((a, b) => a.w - b.w || b.l - a.l);
+  // 2) Retrospecto geral de todas as fases (mesmo critério oficial de desempate).
+  const allMatches = phases.flatMap((p) => p.matches);
+  const ranked = rankGroupStandings(
+    pool.map((t) => t.id),
+    allMatches,
+  );
   return ranked
-    .slice(0, targetCount)
-    .map((r) => byId.get(r.id))
+    .slice(-targetCount)
+    .reverse()
+    .map((r) => byId.get(r.teamId))
     .filter((t): t is Team => !!t);
 }
 

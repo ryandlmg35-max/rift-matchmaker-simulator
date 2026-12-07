@@ -869,6 +869,123 @@ export function getBracketStandings(phase: Phase): string[] {
 }
 
 /** Compute qualified team ids from a finished phase, in seed order. */
+export interface StandingsRow {
+  teamId: string;
+  w: number;
+  l: number;
+  played: number;
+  pct: number;
+  /** Saldo de mapas/jogos (scoreA - scoreB em MD3/MD5, ou ±1 em MD1). */
+  gameDiff: number;
+  /** Força das vitórias (soma de vitórias dos adversários derrotados). */
+  sov: number;
+}
+
+/**
+ * Ordenação oficial de tabela de grupos com critérios reais de desempate:
+ * 1º Vitórias (V) → 2º Menos Derrotas (D) → 3º Aproveitamento (%)
+ * → 4º Confronto Direto (H2H entre os empatados) → 5º Saldo de Mapas (SG) → 6º Força das Vitórias (SOV).
+ */
+export function rankGroupStandings(teamIds: string[], matches: Match[]): StandingsRow[] {
+  const uniqueIds = Array.from(new Set(teamIds));
+  const allowed = new Set(uniqueIds);
+  const rows = new Map<string, StandingsRow>();
+  uniqueIds.forEach((id) =>
+    rows.set(id, { teamId: id, w: 0, l: 0, played: 0, pct: 0, gameDiff: 0, sov: 0 }),
+  );
+
+  const h2hWins = new Map<string, number>();
+  const defeatedBy = new Map<string, string[]>();
+
+  for (const m of matches) {
+    if (!m.winnerId || !m.teamAId || !m.teamBId || m.bye) continue;
+    if (!allowed.has(m.teamAId) || !allowed.has(m.teamBId)) continue;
+    const winnerId = m.winnerId;
+    const loserId = winnerId === m.teamAId ? m.teamBId : m.teamAId;
+    const wRow = rows.get(winnerId);
+    const lRow = rows.get(loserId);
+    if (!wRow || !lRow) continue;
+
+    wRow.w += 1;
+    wRow.played += 1;
+    lRow.l += 1;
+    lRow.played += 1;
+
+    const hasScore =
+      typeof m.scoreA === "number" &&
+      typeof m.scoreB === "number" &&
+      (m.scoreA > 0 || m.scoreB > 0);
+    const diff = hasScore ? Math.max(1, Math.abs((m.scoreA ?? 0) - (m.scoreB ?? 0))) : 1;
+    wRow.gameDiff += diff;
+    lRow.gameDiff -= diff;
+
+    const key = `${winnerId}|${loserId}`;
+    h2hWins.set(key, (h2hWins.get(key) ?? 0) + 1);
+    const list = defeatedBy.get(winnerId) ?? [];
+    list.push(loserId);
+    defeatedBy.set(winnerId, list);
+  }
+
+  for (const r of rows.values()) {
+    r.pct = r.played > 0 ? r.w / r.played : 0;
+  }
+  for (const [id, opps] of defeatedBy.entries()) {
+    const r = rows.get(id);
+    if (!r) continue;
+    r.sov = opps.reduce((sum, oppId) => sum + (rows.get(oppId)?.w ?? 0), 0);
+  }
+
+  // Agrupa por recorde principal (V/D) para aplicar Confronto Direto apenas dentro dos empatados
+  const buckets = new Map<string, StandingsRow[]>();
+  for (const id of uniqueIds) {
+    const r = rows.get(id)!;
+    const key = `${r.w}|${r.l}`;
+    const arr = buckets.get(key) ?? [];
+    arr.push(r);
+    buckets.set(key, arr);
+  }
+
+  const orderedBuckets = Array.from(buckets.values()).sort((a, b) => {
+    const ra = a[0]!;
+    const rb = b[0]!;
+    return rb.w - ra.w || ra.l - rb.l || rb.pct - ra.pct;
+  });
+
+  const result: StandingsRow[] = [];
+  for (const bucket of orderedBuckets) {
+    if (bucket.length === 1) {
+      result.push(bucket[0]!);
+      continue;
+    }
+    const tiedIds = bucket.map((r) => r.teamId);
+    const h2hNet = new Map<string, { net: number; pct: number }>();
+    for (const id of tiedIds) {
+      let hw = 0;
+      let hl = 0;
+      for (const other of tiedIds) {
+        if (other === id) continue;
+        hw += h2hWins.get(`${id}|${other}`) ?? 0;
+        hl += h2hWins.get(`${other}|${id}`) ?? 0;
+      }
+      const total = hw + hl;
+      h2hNet.set(id, { net: hw - hl, pct: total > 0 ? hw / total : 0.5 });
+    }
+
+    bucket.sort((a, b) => {
+      const ha = h2hNet.get(a.teamId)!;
+      const hb = h2hNet.get(b.teamId)!;
+      if (hb.net !== ha.net) return hb.net - ha.net;
+      if (hb.pct !== ha.pct) return hb.pct - ha.pct;
+      if (b.gameDiff !== a.gameDiff) return b.gameDiff - a.gameDiff;
+      if (b.sov !== a.sov) return b.sov - a.sov;
+      return 0;
+    });
+    result.push(...bucket);
+  }
+
+  return result;
+}
+
 export function getQualifiers(phase: Phase, limit?: number): string[] {
   if (phase.kind === "groups" && phase.groups) {
     const cfg = phase.config as GroupsConfig;
@@ -890,23 +1007,9 @@ export function getQualifiers(phase: Phase, limit?: number): string[] {
       return limitIds(out, limit);
     }
     const perGroup: string[][] = phase.groups.map((g) => {
-      const rec = new Map<string, { w: number; l: number }>();
-      g.teamIds.forEach((id) => rec.set(id, { w: 0, l: 0 }));
-      for (const m of phase.matches) {
-        if (m.groupId !== g.id || !m.winnerId || !m.teamAId || !m.teamBId) continue;
-        const loserId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
-        const w = rec.get(m.winnerId);
-        const l = rec.get(loserId);
-        if (w) w.w += 1;
-        if (l) l.l += 1;
-      }
-      return g.teamIds
-        .slice()
-        .sort((a, b) => {
-          const ra = rec.get(a)!;
-          const rb = rec.get(b)!;
-          return rb.w - ra.w || ra.l - rb.l;
-        })
+      const groupMatches = phase.matches.filter((m) => m.groupId === g.id);
+      return rankGroupStandings(g.teamIds, groupMatches)
+        .map((r) => r.teamId)
         .slice(0, cfg.qualifiersPerGroup);
     });
     // Interleave: all 1st places, then 2nd places, etc.

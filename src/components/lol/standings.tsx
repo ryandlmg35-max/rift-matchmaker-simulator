@@ -1,40 +1,15 @@
 import { Fragment, useMemo, useState, memo } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { FranchiseGovernance, Phase, Group, Team } from "@/lib/lol/types";
+import { rankGroupStandings, type StandingsRow } from "@/lib/lol/generate";
 import { rosterStrength } from "@/lib/lol/players";
 import { isFranchiseTeam } from "@/lib/lol/promotion";
 import { TeamLogo } from "./team-logo";
 import { TeamRosterInline } from "./team-roster-inline";
 
-interface Row {
-  teamId: string;
-  w: number;
-  l: number;
-  played: number;
-  pct: number;
-}
-
-function computeStandings(phase: Phase, group: Group): Row[] {
-  const rows = new Map<string, Row>();
-  group.teamIds.forEach((id) => rows.set(id, { teamId: id, w: 0, l: 0, played: 0, pct: 0 }));
-  for (const m of phase.matches) {
-    if (m.groupId !== group.id) continue;
-    if (!m.winnerId || !m.teamAId || !m.teamBId) continue;
-    const winner = rows.get(m.winnerId);
-    const loserId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
-    const loser = rows.get(loserId);
-    if (winner) {
-      winner.w += 1;
-      winner.played += 1;
-    }
-    if (loser) {
-      loser.l += 1;
-      loser.played += 1;
-    }
-  }
-  return Array.from(rows.values())
-    .map((r) => ({ ...r, pct: r.played > 0 ? r.w / r.played : 0 }))
-    .sort((a, b) => b.w - a.w || a.l - b.l || b.pct - a.pct);
+function computeStandings(phase: Phase, group: Group): StandingsRow[] {
+  const groupMatches = phase.matches.filter((m) => m.groupId === group.id);
+  return rankGroupStandings(group.teamIds, groupMatches);
 }
 
 export const StandingsTable = memo(function StandingsTable({
@@ -92,8 +67,11 @@ export const StandingsTable = memo(function StandingsTable({
     <div className="noise-layer border-2 border-ink bg-card shadow-[4px_4px_0_0_var(--blood)]">
       <div className="flex items-center justify-between border-b-2 border-ink bg-blood px-4 py-2 text-bone">
         <h3 className="font-display text-lg uppercase tracking-widest">{group.name}</h3>
-        <span className="font-display text-xs uppercase tracking-widest opacity-80">
-          Classificação
+        <span
+          className="font-display text-xs uppercase tracking-widest opacity-80"
+          title="Critérios de desempate: 1º Confronto Direto (H2H) · 2º Saldo de Mapas · 3º Força das Vitórias"
+        >
+          Classificação · H2H / SG
         </span>
       </div>
       <table className="w-full">
