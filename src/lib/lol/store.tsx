@@ -3903,6 +3903,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             momentum = reverted.momentum;
             log = reverted.log;
           }
+          let updatedChamp = c;
           const newMatch = matches.find((m) => m.id === matchId);
           if (winnerId && newMatch?.teamAId && newMatch.teamBId && !newMatch.bye) {
             // Cada time carrega o aproveitamento da sua série de origem.
@@ -3947,11 +3948,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             );
             momentum = effect.momentum;
             log = effect.log;
+
+            // Evolução de jogadores nas séries do Play-In (sparring contra times da Série A + peso de playoff)!
+            if (!hadResult) {
+              const loserTeamId = winnerId === newMatch.teamAId ? newMatch.teamBId : newMatch.teamAId;
+              const winnerTeam = teamOf(winnerId);
+              const loserTeam = teamOf(loserTeamId);
+              const playerDeltas = matchPlayerDeltas({
+                winnerRoster: winnerTeam ? ensureRoster(winnerTeam) : undefined,
+                loserRoster: loserTeam ? ensureRoster(loserTeam) : undefined,
+                isPlayoff: true,
+                isIntl: false,
+                isFinal: false,
+              });
+              if (Object.keys(playerDeltas).length > 0) {
+                updatedChamp = mapLiveRosters(updatedChamp, (roster) =>
+                  applyPlayerDeltas(roster, playerDeltas),
+                );
+              }
+            }
           }
           // Aplica promoção e rebaixamento AUTOMATICAMENTE assim que o play-in termina!
-          let nextTeamsA = c.teams;
-          let nextSerieB = c.serieB;
-          if (c.serieB) {
+          let nextTeamsA = updatedChamp.teams;
+          let nextSerieB = updatedChamp.serieB;
+          if (updatedChamp.serieB) {
             const outcome = promotionOutcome(matches, c.promotion.swissConfig);
             if (outcome && outcome.qualified.length > 0) {
               const participantIds = new Set(
@@ -3959,7 +3979,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                   .flatMap((m) => [m.teamAId, m.teamBId])
                   .filter((id): id is string => !!id),
               );
-              const allPool = [...c.teams, ...c.serieB.teams];
+              const allPool = [...updatedChamp.teams, ...updatedChamp.serieB.teams];
               const byId = new Map(allPool.map((t) => [t.id, t]));
               const qualifiedTeams = outcome.qualified
                 .map((id) => byId.get(id))
@@ -3969,17 +3989,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 .filter((t): t is Team => !!t);
 
               const changed =
-                qualifiedTeams.some((t) => !c.teams.some((a) => a.id === t.id)) ||
-                eliminatedTeams.some((t) => !c.serieB!.teams.some((b) => b.id === t.id));
+                qualifiedTeams.some((t) => !updatedChamp.teams.some((a) => a.id === t.id)) ||
+                eliminatedTeams.some((t) => !updatedChamp.serieB!.teams.some((b) => b.id === t.id));
 
               nextTeamsA = [
-                ...c.teams.filter((t) => !participantIds.has(t.id)),
+                ...updatedChamp.teams.filter((t) => !participantIds.has(t.id)),
                 ...qualifiedTeams,
               ];
               nextSerieB = {
-                ...c.serieB,
+                ...updatedChamp.serieB,
                 teams: [
-                  ...c.serieB.teams.filter((t) => !participantIds.has(t.id)),
+                  ...updatedChamp.serieB.teams.filter((t) => !participantIds.has(t.id)),
                   ...eliminatedTeams,
                 ],
               };
@@ -3994,7 +4014,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
 
           return {
-            ...c,
+            ...updatedChamp,
             teams: nextTeamsA,
             serieB: nextSerieB,
             promotion: { ...c.promotion, matches },
