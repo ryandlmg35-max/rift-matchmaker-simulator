@@ -1,3 +1,5 @@
+import { storedValueLength } from "../cloud/storage";
+
 /**
  * Converte o canvas em data URL preferindo WebP (bem menor que PNG e
  * mantém transparência). Fallback PNG quando o navegador não tem encoder
@@ -139,7 +141,7 @@ export function getStorageUsage(): { usedKB: number; limitKB: number; pct: numbe
   try {
     for (let i = 0; i < window.localStorage.length; i++) {
       const key = window.localStorage.key(i);
-      if (key) total += (window.localStorage.getItem(key)?.length ?? 0) + key.length;
+      if (key) total += storedValueLength(key) + key.length;
     }
   } catch {
     /* ignore */

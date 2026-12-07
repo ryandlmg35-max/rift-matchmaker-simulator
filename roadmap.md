@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Corrigir envio à nuvem com navegador cheio, compactar saves existentes e verificar confirmação/repetição com conta de teste.
 - [x] Importar deddd640: tema da transmissão ao vivo de Worlds/MSI com arena e cidade-sede; 57 testes passaram e as telas confirmaram imagens, sede, pausa e placar salvo em computador/celular, sem modificar saves online.
 - [x] Explicar como receber atualizações pelo Git sem solicitar importação no chat: conectar pelo menu Git e enviar alterações para a branch sincronizada do novo repositório; site oficial exige publicação.
 - [x] Importar a608d757: impedir reaproveitamento de times antigos dos playoffs após Suíça/Grupos; 57 testes passaram e a tela confirmou a substituição da chave antiga apenas por A/C, persistida após recarregar, sem alterar saves online.

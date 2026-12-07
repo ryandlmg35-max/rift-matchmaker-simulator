@@ -46,6 +46,7 @@ import {
   uid,
 } from "./generate";
 import { toast } from "sonner";
+import { installSaveStorage } from "../cloud/storage";
 import {
   buildSimulatorUniverseContext,
   isGeminiEnabled,
@@ -1359,9 +1360,9 @@ function quotaMessage(detail: string): string {
   const usage = getStorageUsage();
   return (
     `Não foi possível salvar os dados do navegador (armazenamento cheio: ` +
-    `${usage.usedKB} de ~${usage.limitKB} KB). A última alteração NÃO foi salva — ` +
-    `tente "Otimizar armazenamento" ou exporte um backup e remova campeonatos/` +
-    `logos antigos. Detalhe: ${detail}`
+    `${usage.usedKB} de ~${usage.limitKB} KB). A cópia local não foi atualizada. ` +
+    `Confira a confirmação de salvamento na nuvem antes de fechar a página; ` +
+    `se estiver desconectado, exporte um backup. Detalhe: ${detail}`
   );
 }
 
@@ -2032,6 +2033,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [career]);
 
   useEffect(() => {
+    installSaveStorage();
     const initial = load();
     let next = initial;
     try {
@@ -2236,6 +2238,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [championships, hydrated]);
 
   useEffect(() => {
+    if (!hydrated) return;
     try {
       window.localStorage.setItem(CAREER_KEY, JSON.stringify(pruneSeen(career)));
       careerRecoveryRef.current = false;
@@ -2261,7 +2264,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       });
     }
-  }, [career]);
+  }, [career, hydrated]);
 
   const updateChampionship = useCallback(
     (id: string, updater: (c: Championship) => Championship) =>

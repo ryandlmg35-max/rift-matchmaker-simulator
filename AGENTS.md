@@ -43,3 +43,5 @@ use the editor.
 - Pass the game into venue-region normalization in match simulations; this keeps CS2 home advantage separate from LoL regions.
 - Keep elite-event calculations in the browser-safe international module and mount the panel only for LoL Worlds/MSI; shared helpers and stable hook order preserve game isolation and cloud-save coverage.
 - Scope elite arena tokens and CDN image backdrops to loaded LoL championship pages and live broadcast portals; explicit portal theming prevents domestic colors from leaking into elite broadcasts or CS2.
+- Encode only simulator save keys through the shared browser storage adapter and queue cloud writes before local writes; compression reduces quota pressure without letting browser quota block cloud saves.
+- Cloud status must reflect confirmed requests, retain failed/newer writes for retry, and flush before sign-out; a session alone is not proof that data was saved.

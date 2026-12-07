@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Cloud, CloudOff, LogOut } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
-import { startSync, stopSync } from "@/lib/cloud/sync";
+import { startSync, stopSync, flushSync, subscribeSync, type SyncStatus } from "@/lib/cloud/sync";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -14,13 +14,16 @@ export function AccountButton() {
   const [mode, setMode] = useState<"in" | "up">("in");
   const [form, setForm] = useState({ email: "", password: "" });
   const [busy, setBusy] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("offline");
+
+  useEffect(() => subscribeSync(setSyncStatus), []);
 
   useEffect(() => {
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       setEmail(session?.user.email ?? null);
       if (session?.user && (event === "SIGNED_IN" || event === "INITIAL_SESSION")) {
         setOpen(false);
-        void startSync(session.user.id);
+        void startSync(session.user.id).catch(() => toast.error("Não foi possível conectar o salvamento na nuvem."));
       }
     });
     return () => sub.subscription.unsubscribe();
@@ -44,19 +47,26 @@ export function AccountButton() {
   }
 
   async function logout() {
-    await stopSync();
-    await supabase.auth.signOut();
-    toast("Você saiu. Os saves continuam guardados na nuvem.");
+    try {
+      await stopSync();
+      await supabase.auth.signOut();
+      toast("Você saiu. Os saves continuam guardados na nuvem.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Aguarde a confirmação do salvamento antes de sair.");
+    }
   }
+
+  const saveLabel = { offline: "Nuvem desconectada", loading: "Conectando à nuvem…", saving: "Salvando na nuvem…", saved: "Salvo na nuvem", error: "Falha na nuvem · tentando novamente" }[syncStatus];
 
   return (
     <>
       <div className="fixed bottom-4 left-4 z-50">
         {email ? (
           <div className="flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-xs shadow-lg">
-            <Cloud className="h-4 w-4 text-primary" />
-            <span className="max-w-40 truncate">Salvo na nuvem · {email}</span>
-            <button onClick={logout} title="Sair" className="text-muted-foreground hover:text-foreground"><LogOut className="h-4 w-4" /></button>
+            {syncStatus === "error" || syncStatus === "offline" ? <CloudOff className="h-4 w-4 text-destructive" /> : <Cloud className="h-4 w-4 text-primary" />}
+            <span className="max-w-64" role="status">{saveLabel} · <span className="inline-block max-w-40 truncate align-bottom">{email}</span></span>
+            {syncStatus === "error" || syncStatus === "offline" ? <Button size="icon" variant="ghost" title="Tentar salvar novamente" onClick={async () => { const { data } = await supabase.auth.getUser(); if (data.user) { await startSync(data.user.id); await flushSync(); } }}><Cloud className="h-4 w-4" /></Button> : null}
+            <Button size="icon" variant="ghost" onClick={logout} title="Sair"><LogOut className="h-4 w-4" /></Button>
           </div>
         ) : (
           <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
