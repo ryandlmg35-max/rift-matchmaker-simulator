@@ -741,6 +741,8 @@ export interface OffseasonContext {
   allowRetirement?: boolean;
   /** Overall médio do time mais forte da liga (ex: supertime tipo Space) — puxa o nível da liga pra cima. */
   leagueCeilingOvr?: number;
+  /** Time disputou a Série B (acelera desenvolvimento de jovens <= 22 anos). */
+  isSerieB?: boolean;
 }
 
 export interface RetiredPlayerSummary {
@@ -929,6 +931,14 @@ export function evolveRoster(
       adaptability = Math.min(98, adaptability + 1);
     }
 
+    // Aceleração de jovens na Série B (fábrica de talentos para fechar o abismo contra rebaixados)
+    if (ctx.isSerieB && age <= 22 && overallBefore < 86) {
+      mechanics += 2;
+      gameIq += 2;
+      adaptability = Math.min(98, adaptability + 1);
+      clutch += 1;
+    }
+
     // Efeito Sparring / Supertime na Liga: enfrentar toda semana um gigante (ex: Space no CBLOL)
     // força elencos mais fracos a evoluírem mecânica, macro e adaptação entre splits.
     if (leagueGap >= 6) {
@@ -1080,8 +1090,9 @@ export function matchPlayerDeltas(params: {
   isPlayoff: boolean;
   isIntl?: boolean;
   isFinal?: boolean;
+  isSerieB?: boolean;
 }): Record<string, Partial<PlayerAttrs>> {
-  const { winnerRoster, loserRoster, isPlayoff, isIntl, isFinal } = params;
+  const { winnerRoster, loserRoster, isPlayoff, isIntl, isFinal, isSerieB } = params;
   const deltas: Record<string, Partial<PlayerAttrs>> = {};
 
   const winnerStarters = pickStarters(winnerRoster ?? []);
@@ -1143,12 +1154,14 @@ export function matchPlayerDeltas(params: {
     }
   } else if (winnerStarters.length > 0 && loserStarters.length > 0) {
     // Fase regular: vitórias competitivas também evoluem os titulares (até o teto de ~90)
-    if (loserOvr >= winnerOvr - 4) {
+    if (loserOvr >= winnerOvr - 4 || isSerieB) {
       for (const p of winnerStarters) {
         const ovr = playerOverall(p);
-        if (ovr >= 90) continue;
+        if (ovr >= (isSerieB ? 86 : 90)) continue;
         const age = p.age ?? 22;
-        if (age <= 21) {
+        if (age <= 22 && isSerieB) {
+          addDelta(p.id, { mechanics: 1, gameIq: 1, adaptability: 1 });
+        } else if (age <= 21) {
           addDelta(p.id, { mechanics: 1, gameIq: 1 });
         } else if (age <= 24) {
           addDelta(p.id, { gameIq: 1, consistency: 1 });

@@ -773,6 +773,7 @@ export function buildNextSplitWithGlobalMarket(
       region: t.region || c.region,
       usedIgns,
       leagueCeilingOvr: leagueCeilingOvr > 0 ? leagueCeilingOvr : undefined,
+      isSerieB: division === 2,
     };
     const evolved = evolveRoster(roster, ctx);
     const nowIso = new Date().toISOString();

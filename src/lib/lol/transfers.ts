@@ -69,14 +69,17 @@ export function getTeamBaseBudget(
   if (isChampion) base += 350;
 
   // Penalidade de 2ª divisão
-  if (isSerieB) base = Math.round(base * 0.55);
-  // Impacto real da receita mensal fixa: Série A (200M) tem poder total;
-  // rebaixado com paraquedas (15M) ainda supera clubes comuns da Série B (0M).
+  if (isSerieB) base = Math.round(base * 0.65);
+  // Impacto real da receita mensal fixa:
+  // Série A (200M) tem poder total; paraquedas (15M, 1 split) dá vantagem moderada;
+  // cota mínima da Série B (6M) garante competitividade real no mercado.
   if (typeof team.monthlyRevenueM === "number") {
     if (team.monthlyRevenueM >= 150) {
       base = Math.round(base * 1.35);
-    } else if (team.monthlyRevenueM >= 10 && isSerieB) {
-      base = Math.round(base * 1.35);
+    } else if (team.monthlyRevenueM >= 12 && isSerieB) {
+      base = Math.round(base * 1.22);
+    } else if (team.monthlyRevenueM >= 5 && isSerieB) {
+      base = Math.round(base * 1.08);
     }
   }
 

@@ -2137,7 +2137,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 ...updated.serieB,
                 teams: updated.serieB.teams.map((t) => ({
                   ...t,
-                  monthlyRevenueM: t.monthlyRevenueM ?? (t.parachuteActive ? 15 : 0),
+                  monthlyRevenueM: t.parachuteActive ? 15 : Math.max(6, t.monthlyRevenueM ?? 6),
                   parachuteActive: t.parachuteActive ?? false,
                 })),
               },
@@ -2595,6 +2595,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               isPlayoff,
               isIntl,
               isFinal: !!isFinal,
+              isSerieB: division === 2,
             });
             if (Object.keys(playerDeltas).length > 0) {
               updated = mapLiveRosters(updated, (roster) =>
@@ -2891,6 +2892,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 isPlayoff,
                 isIntl,
                 isFinal: !!isFinal,
+                isSerieB: division === 2,
               });
               if (Object.keys(playerDeltas).length > 0) {
                 updated = mapLiveRosters(updated, (roster) =>
@@ -3867,11 +3869,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ...promoted.filter((t) => !c.teams.some((a) => a.id === t.id)),
         ];
         let nextTeamsB: Team[] = [
+          // Paraquedas vale só 1 split: quem já estava na Série B e não subiu volta para a cota de 6M/mês
           ...c.serieB.teams
             .filter((t) => !promotedIds.has(t.id))
             .map((t) => ({
               ...t,
-              monthlyRevenueM: t.parachuteActive ? 15 : 0,
+              monthlyRevenueM: 6,
+              parachuteActive: false,
             })),
           ...relegated.filter((t) => !c.serieB!.teams.some((b) => b.id === t.id)),
         ];
