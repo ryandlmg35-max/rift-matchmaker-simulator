@@ -24,6 +24,7 @@ import type {
   Phase,
   Player,
   PlayoffsConfig,
+  PromotionRecord,
   RiotDecree,
   RiotGlobalState,
   SerieB,
@@ -116,6 +117,7 @@ import {
   FRANCHISE_PROMO_SWISS_CONFIG,
   getFranchiseGuestTeams,
   promotionOutcome,
+  recordPromotionEventsInCareer,
   seriesBottomN,
   seriesBottomTwo,
   seriesFinalists,
@@ -3897,6 +3899,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           duration: 7500,
         });
 
+        const nowIso = new Date().toISOString();
+        const splitLabel = c.season || "Split Atual";
+        const gameKey = (c.game ?? "lol") as GameId;
+        const moveEvents: PromotionRecord[] = [
+          ...promoted.map((t) => ({
+            id: `move-${c.id}-${splitLabel}-${t.name.trim().toLowerCase()}-promoted`,
+            game: gameKey,
+            champName: c.name,
+            splitLabel,
+            teamName: t.name,
+            teamTag: t.tag,
+            kind: "promoted" as const,
+            at: nowIso,
+          })),
+          ...relegated.map((t) => ({
+            id: `move-${c.id}-${splitLabel}-${t.name.trim().toLowerCase()}-relegated`,
+            game: gameKey,
+            champName: c.name,
+            splitLabel,
+            teamName: t.name,
+            teamTag: t.tag,
+            kind: "relegated" as const,
+            at: nowIso,
+          })),
+        ];
+        setCareer((prevCareer) => recordPromotionEventsInCareer(prevCareer, moveEvents));
+
         return {
           ...c,
           teams: nextTeamsA,
@@ -4078,6 +4107,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               };
 
               if (changed) {
+                const nowIso = new Date().toISOString();
+                const splitLabel = updatedChamp.season || "Split Atual";
+                const gameKey = (updatedChamp.game ?? "lol") as GameId;
+                const newlyPromoted = qualifiedTeams.filter((t) =>
+                  updatedChamp.serieB!.teams.some((b) => b.id === t.id),
+                );
+                const newlyRelegated = eliminatedTeams.filter((t) =>
+                  updatedChamp.teams.some((a) => a.id === t.id),
+                );
+                const moveEvents: PromotionRecord[] = [
+                  ...newlyPromoted.map((t) => ({
+                    id: `move-${updatedChamp.id}-${splitLabel}-${t.name.trim().toLowerCase()}-promoted`,
+                    game: gameKey,
+                    champName: updatedChamp.name,
+                    splitLabel,
+                    teamName: t.name,
+                    teamTag: t.tag,
+                    kind: "promoted" as const,
+                    at: nowIso,
+                  })),
+                  ...newlyRelegated.map((t) => ({
+                    id: `move-${updatedChamp.id}-${splitLabel}-${t.name.trim().toLowerCase()}-relegated`,
+                    game: gameKey,
+                    champName: updatedChamp.name,
+                    splitLabel,
+                    teamName: t.name,
+                    teamTag: t.tag,
+                    kind: "relegated" as const,
+                    at: nowIso,
+                  })),
+                ];
+                if (moveEvents.length > 0) {
+                  setCareer((prevCareer) => recordPromotionEventsInCareer(prevCareer, moveEvents));
+                }
                 toast.success("⬆️⬇️ Promoção & Rebaixamento aplicados!", {
                   description: `Série A: ${qualifiedTeams.map((t) => t.name).join(" & ")} · Série B: ${eliminatedTeams.map((t) => t.name).join(" & ")}`,
                   duration: 6500,

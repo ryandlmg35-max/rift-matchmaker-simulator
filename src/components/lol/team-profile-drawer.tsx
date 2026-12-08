@@ -17,6 +17,8 @@ import {
   UserPlus,
   UserMinus,
   ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
   Search,
 } from "lucide-react";
 import type { CareerLedger, Championship, GameId, Player, PlayerRole, Team } from "@/lib/lol/types";
@@ -39,6 +41,7 @@ import {
 import { uid } from "@/lib/lol/generate";
 import { canonicalTournamentName, extractSeasonFromChampName } from "@/lib/lol/international";
 import { useStore } from "@/lib/lol/store";
+import { computeTeamDivisionMovements } from "@/lib/lol/promotion";
 import { getPlayerCareerAwards } from "@/lib/lol/mvp";
 import {
   buildSimulatorUniverseContext,
@@ -1093,6 +1096,18 @@ export function TeamProfileDrawer({
   const form = teamMomentum?.form ?? 50;
   const streak = teamMomentum?.streak ?? 0;
 
+  // Histórico de acessos (subiu) e rebaixamentos (caiu) — exibido apenas dentro do perfil ao clicar
+  const divisionMovements = useMemo(
+    () =>
+      computeTeamDivisionMovements(
+        liveTeam,
+        activeGame,
+        career ?? storeCareer,
+        allPool,
+      ),
+    [liveTeam, activeGame, career, storeCareer, championship, effectiveChampionships],
+  );
+
   const drawerContent = (
     <div
       role="dialog"
@@ -1145,7 +1160,7 @@ export function TeamProfileDrawer({
               </div>
 
               {/* Badges de Força & ELO */}
-              <div className="mt-3 flex items-center gap-2">
+              <div className="mt-3 flex flex-wrap items-center gap-2">
                 <div className="inline-flex items-center gap-1 rounded-md border border-gold/40 bg-gold/10 px-2.5 py-1 text-xs font-bold text-gold">
                   <TrendingUp className="h-3.5 w-3.5" /> ELO {Math.round(rating)}
                 </div>
@@ -1161,6 +1176,16 @@ export function TeamProfileDrawer({
                     }`}
                   >
                     <Flame className="h-3.5 w-3.5" /> {streak > 0 ? `+${streak} V` : `${streak} D`}
+                  </div>
+                ) : null}
+                {divisionMovements.promotions > 0 ? (
+                  <div className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-xs font-bold text-emerald-400">
+                    <ArrowUp className="h-3.5 w-3.5" /> Subiu {divisionMovements.promotions}x
+                  </div>
+                ) : null}
+                {divisionMovements.relegations > 0 ? (
+                  <div className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/15 px-2 py-1 text-xs font-bold text-rose-400">
+                    <ArrowDown className="h-3.5 w-3.5" /> Caiu {divisionMovements.relegations}x
                   </div>
                 ) : null}
               </div>
@@ -2078,7 +2103,55 @@ export function TeamProfileDrawer({
                   <span className="text-muted-foreground">Derrotas Registradas</span>
                   <span className="font-bold text-blood">{matchesLost}</span>
                 </div>
+                {divisionMovements.promotions > 0 ? (
+                  <div className="flex justify-between text-xs py-1.5 border-t border-border/40">
+                    <span className="text-muted-foreground">Acessos à Série A (Subiu)</span>
+                    <span className="font-bold text-emerald-400">
+                      {divisionMovements.promotions}x
+                    </span>
+                  </div>
+                ) : null}
+                {divisionMovements.relegations > 0 ? (
+                  <div className="flex justify-between text-xs py-1.5 border-t border-border/40">
+                    <span className="text-muted-foreground">Rebaixamentos (Caiu)</span>
+                    <span className="font-bold text-rose-400">
+                      {divisionMovements.relegations}x
+                    </span>
+                  </div>
+                ) : null}
               </div>
+
+              {divisionMovements.events.length > 0 ? (
+                <div className="rounded-xl border border-border/60 bg-card/40 p-4 space-y-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Histórico de Divisão
+                  </h4>
+                  <div className="space-y-1.5">
+                    {divisionMovements.events.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="flex items-center justify-between text-xs py-1 border-b border-border/30 last:border-b-0"
+                      >
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-semibold ${
+                            ev.kind === "promoted" ? "text-emerald-400" : "text-rose-400"
+                          }`}
+                        >
+                          {ev.kind === "promoted" ? (
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          ) : (
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          )}
+                          {ev.kind === "promoted" ? "Subiu para a Série A" : "Caiu para a Série B"}
+                        </span>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          {ev.champName} · {ev.splitLabel}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
           )}
         </div>

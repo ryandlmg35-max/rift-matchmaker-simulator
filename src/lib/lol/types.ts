@@ -379,6 +379,23 @@ export interface CareerTeam {
   rating?: number;
   matchesWon?: number;
   matchesLost?: number;
+  /** Total de vezes que o clube subiu da Série B para a Série A */
+  promotions?: number;
+  /** Total de vezes que o clube caiu da Série A para a Série B */
+  relegations?: number;
+}
+
+/** Evento permanente de acesso (subiu) ou rebaixamento (caiu) entre divisões. */
+export interface PromotionRecord {
+  /** Chave idempotente para evitar duplicação no mesmo split */
+  id: string;
+  game: GameId;
+  champName: string;
+  splitLabel: string;
+  teamName: string;
+  teamTag?: string;
+  kind: "promoted" | "relegated";
+  at: string;
 }
 
 /** Título de campeonato creditado na carreira (alimento do pódio). */
@@ -548,6 +565,8 @@ export interface CareerLedger {
   domesticCap?: Record<string, number>;
   /** Governança Global da Riot Games (regras dinâmicas decretadas pela IA) */
   riotGlobal?: RiotGlobalState;
+  /** Histórico permanente de acessos (Série B → A) e rebaixamentos (Série A → B). */
+  promotionHistory?: PromotionRecord[];
 }
 
 export interface RetiredPlayerRecord {

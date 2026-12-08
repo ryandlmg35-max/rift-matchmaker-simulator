@@ -5,11 +5,13 @@ import type {
   FranchiseGovernance,
   FranchiseMeritRecord,
   FranchisePressureState,
+  GameId,
   Group,
   GroupsConfig,
   Match,
   MomentumEvent,
   Phase,
+  PromotionRecord,
   RetiredPlayerRecord,
   SwissConfig,
   Team,
@@ -978,4 +980,397 @@ function advanceChampionshipToNextSplitInternal(
     next: { ...result.next, id: c.id },
     externalUpdates: result.externalUpdates,
   };
+}
+
+// ============================================================================
+// Histórico permanente + cálculo retroativo de Acessos (Subiu) e Rebaixamentos (Caiu)
+// ============================================================================
+
+function normTeamName(s?: string): string {
+  return (s ?? "").trim().toLowerCase();
+}
+
+function normLeagueBase(name?: string): string {
+  return (name ?? "")
+    .replace(/\b20\d{2}\b/g, "")
+    .replace(/\bsplit\s*\d+\b/gi, "")
+    .replace(/\b(winter|spring|summer|fall|stage)\s*\d*\b/gi, "")
+    .replace(/[-–—·_/()]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function normSplitKey(s?: string): string {
+  return (s ?? "atual")
+    .replace(/\s*\(série\s*[ab]\)\s*/gi, "")
+    .replace(/[-–—·_/]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function makeMovementDedupKey(
+  game: GameId,
+  champName: string,
+  splitLabel: string,
+  teamName: string,
+  kind: "promoted" | "relegated",
+): string {
+  return `${game}|${normLeagueBase(champName)}|${normSplitKey(splitLabel)}|${normTeamName(teamName)}|${kind}`;
+}
+
+/**
+ * Registra eventos de acesso (Série B → A) e rebaixamento (Série A → B) no CareerLedger
+ * de forma idempotente (nunca duplica o mesmo time no mesmo split) e sincroniza os totais
+ * no registro permanente do clube.
+ */
+export function recordPromotionEventsInCareer(
+  career: CareerLedger,
+  events: PromotionRecord[],
+): CareerLedger {
+  if (events.length === 0) return career;
+  const existing = career.promotionHistory ?? [];
+  const seenKeys = new Set<string>();
+  for (const e of existing) {
+    seenKeys.add(e.id);
+    seenKeys.add(makeMovementDedupKey(e.game, e.champName, e.splitLabel, e.teamName, e.kind));
+  }
+
+  const added: PromotionRecord[] = [];
+  for (const e of events) {
+    const dk = makeMovementDedupKey(e.game, e.champName, e.splitLabel, e.teamName, e.kind);
+    if (seenKeys.has(e.id) || seenKeys.has(dk)) continue;
+    seenKeys.add(e.id);
+    seenKeys.add(dk);
+    added.push(e);
+  }
+  if (added.length === 0) return career;
+
+  const nextHistory = [...existing, ...added];
+  const nextLol = { ...(career.lol ?? {}) };
+  const nextCs2 = { ...(career.cs2 ?? {}) };
+
+  for (const e of added) {
+    const bucket = e.game === "cs2" ? nextCs2 : nextLol;
+    const key = normTeamName(e.teamName);
+    if (!key) continue;
+    const prevTeam = bucket[key];
+    if (prevTeam) {
+      bucket[key] = {
+        ...prevTeam,
+        promotions: (prevTeam.promotions ?? 0) + (e.kind === "promoted" ? 1 : 0),
+        relegations: (prevTeam.relegations ?? 0) + (e.kind === "relegated" ? 1 : 0),
+      };
+    } else {
+      bucket[key] = {
+        name: e.teamName,
+        tag: e.teamTag,
+        points: 0,
+        wins: 0,
+        losses: 0,
+        played: 0,
+        titles: 0,
+        rating: 50,
+        promotions: e.kind === "promoted" ? 1 : 0,
+        relegations: e.kind === "relegated" ? 1 : 0,
+      };
+    }
+  }
+
+  return {
+    ...career,
+    lol: nextLol,
+    cs2: nextCs2,
+    promotionHistory: nextHistory,
+  };
+}
+
+/**
+ * Calcula quantas vezes um clube subiu (Série B → A) e caiu (Série A → B),
+ * combinando o histórico permanente (`career.promotionHistory`) com varredura retroativa
+ * de todos os splits, históricos de Série B, promoções ativas, paraquedas e logs salvos.
+ */
+export function computeTeamDivisionMovements(
+  team: Pick<Team, "id" | "name" | "tag">,
+  game: GameId,
+  career: CareerLedger | undefined,
+  championships: Championship[],
+): {
+  promotions: number;
+  relegations: number;
+  events: PromotionRecord[];
+} {
+  const targetName = normTeamName(team.name);
+  const targetTag = normTeamName(team.tag);
+  const isTarget = (name?: string, tag?: string): boolean => {
+    const n = normTeamName(name);
+    if (n && n === targetName) return true;
+    const t = normTeamName(tag);
+    return targetTag !== "" && t !== "" && t === targetTag;
+  };
+
+  const eventMap = new Map<string, PromotionRecord>();
+  const addEvent = (rec: PromotionRecord) => {
+    const dk = makeMovementDedupKey(rec.game, rec.champName, rec.splitLabel, team.name, rec.kind);
+    if (!eventMap.has(dk)) {
+      eventMap.set(dk, rec);
+    }
+  };
+
+  // 1) Histórico permanente já gravado no CareerLedger
+  for (const e of career?.promotionHistory ?? []) {
+    if ((e.game ?? "lol") !== game) continue;
+    if (isTarget(e.teamName, e.teamTag)) {
+      addEvent(e);
+    }
+  }
+
+  const gameChamps = championships.filter((c) => (c.game ?? "lol") === game);
+
+  // 2) Promoção/rebaixamento explícita em qualquer campeonato salvo (direto ou play-in)
+  for (const c of gameChamps) {
+    if (!c.serieB) continue;
+    const splitLabel = c.season || "Split Atual";
+    const allPool = [...c.teams, ...c.serieB.teams, ...(c.formerTeams ?? [])];
+    const byId = new Map(allPool.map((t) => [t.id, t]));
+
+    if (c.promotion) {
+      const directPromIds = [
+        ...(c.promotion.directPromotedIds ?? []),
+        ...(c.promotion.directPromotedId ? [c.promotion.directPromotedId] : []),
+      ];
+      for (const id of directPromIds) {
+        const found = byId.get(id);
+        if (found && isTarget(found.name, found.tag)) {
+          addEvent({
+            id: `retro-dp-${c.id}-${splitLabel}-${targetName}`,
+            game,
+            champName: c.name,
+            splitLabel,
+            teamName: found.name,
+            teamTag: found.tag,
+            kind: "promoted",
+            at: c.updatedAt ? new Date(c.updatedAt).toISOString() : "",
+          });
+        }
+      }
+
+      const directRelIds = [
+        ...(c.promotion.directRelegatedIds ?? []),
+        ...(c.promotion.directRelegatedId ? [c.promotion.directRelegatedId] : []),
+      ];
+      for (const id of directRelIds) {
+        const found = byId.get(id);
+        if (found && isTarget(found.name, found.tag)) {
+          addEvent({
+            id: `retro-dr-${c.id}-${splitLabel}-${targetName}`,
+            game,
+            champName: c.name,
+            splitLabel,
+            teamName: found.name,
+            teamTag: found.tag,
+            kind: "relegated",
+            at: c.updatedAt ? new Date(c.updatedAt).toISOString() : "",
+          });
+        }
+      }
+
+      if (c.promotion.matches.length > 0) {
+        const outcome = promotionOutcome(c.promotion.matches, c.promotion.swissConfig);
+        if (outcome) {
+          for (const id of outcome.qualified) {
+            const found = byId.get(id);
+            if (!found || !isTarget(found.name, found.tag)) continue;
+            // Se ainda está listado na Série B (pré-troca) ou acabou de subir, conta como acesso
+            const wasInB = c.serieB.teams.some((b) => b.id === id);
+            if (wasInB) {
+              addEvent({
+                id: `retro-pq-${c.id}-${splitLabel}-${targetName}`,
+                game,
+                champName: c.name,
+                splitLabel,
+                teamName: found.name,
+                teamTag: found.tag,
+                kind: "promoted",
+                at: c.updatedAt ? new Date(c.updatedAt).toISOString() : "",
+              });
+            }
+          }
+          for (const id of outcome.eliminated) {
+            const found = byId.get(id);
+            if (!found || !isTarget(found.name, found.tag)) continue;
+            const wasInA = c.teams.some((a) => a.id === id);
+            if (wasInA) {
+              addEvent({
+                id: `retro-pe-${c.id}-${splitLabel}-${targetName}`,
+                game,
+                champName: c.name,
+                splitLabel,
+                teamName: found.name,
+                teamTag: found.tag,
+                kind: "relegated",
+                at: c.updatedAt ? new Date(c.updatedAt).toISOString() : "",
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // 3) Campeões da Série B no histórico do campeonato (todo campeão da Série B garantiu acesso)
+    for (const h of c.serieB.history ?? []) {
+      if (isTarget(h.teamName, h.teamTag)) {
+        addEvent({
+          id: `retro-sbchamp-${c.id}-${h.splitLabel}-${targetName}`,
+          game,
+          champName: c.name,
+          splitLabel: h.splitLabel || splitLabel,
+          teamName: h.teamName,
+          teamTag: h.teamTag,
+          kind: "promoted",
+          at: h.savedAt || "",
+        });
+      }
+    }
+
+    // 4) Time atualmente na Série B com paraquedas ativo (caiu da Série A no último split)
+    const inBNow = c.serieB.teams.find((t) => isTarget(t.name, t.tag));
+    if (inBNow?.parachuteActive) {
+      addEvent({
+        id: `retro-para-${c.id}-${splitLabel}-${targetName}`,
+        game,
+        champName: c.name,
+        splitLabel,
+        teamName: inBNow.name,
+        teamTag: inBNow.tag,
+        kind: "relegated",
+        at: c.updatedAt ? new Date(c.updatedAt).toISOString() : "",
+      });
+    }
+
+    // 5) Momentum log com registro explícito de rebaixamento
+    for (const ev of c.momentumLog ?? []) {
+      if (!/rebaixamento/i.test(ev.title)) continue;
+      const found = byId.get(ev.teamId);
+      if (found && isTarget(found.name, found.tag)) {
+        addEvent({
+          id: `retro-mom-${c.id}-${splitLabel}-${targetName}`,
+          game,
+          champName: c.name,
+          splitLabel,
+          teamName: found.name,
+          teamTag: found.tag,
+          kind: "relegated",
+          at: ev.at || "",
+        });
+      }
+    }
+
+    // 6) Notícias de mercado de saída na queda (transferHistory)
+    for (const tr of c.transferHistory ?? []) {
+      if (!/rebaixamento/i.test(tr.headline)) continue;
+      if (isTarget(tr.fromTeam)) {
+        addEvent({
+          id: `retro-tr-${c.id}-${splitLabel}-${targetName}`,
+          game,
+          champName: c.name,
+          splitLabel,
+          teamName: tr.fromTeam || team.name,
+          teamTag: team.tag,
+          kind: "relegated",
+          at: tr.date || "",
+        });
+      }
+    }
+  }
+
+  // 7) Comparação cronológica entre edições salvas da mesma liga (ex: Split 1 → Split 2)
+  const byLeague = new Map<string, Championship[]>();
+  for (const c of gameChamps) {
+    if (!c.serieB) continue;
+    const base = normLeagueBase(c.name) || c.id;
+    const list = byLeague.get(base) ?? [];
+    list.push(c);
+    byLeague.set(base, list);
+  }
+  for (const list of byLeague.values()) {
+    if (list.length < 2) continue;
+    const sorted = [...list].sort((a, b) => {
+      const sa = (a.season ?? "").localeCompare(b.season ?? "", undefined, { numeric: true });
+      if (sa !== 0) return sa;
+      return (a.updatedAt ?? 0) - (b.updatedAt ?? 0);
+    });
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = sorted[i - 1];
+      const curr = sorted[i];
+      const splitLabel = curr.season || prev.season || `Split ${i + 1}`;
+      const wasInA = prev.teams.some((t) => isTarget(t.name, t.tag));
+      const wasInB = (prev.serieB?.teams ?? []).some((t) => isTarget(t.name, t.tag));
+      const isInA = curr.teams.some((t) => isTarget(t.name, t.tag));
+      const isInB = (curr.serieB?.teams ?? []).some((t) => isTarget(t.name, t.tag));
+
+      if (wasInA && isInB) {
+        addEvent({
+          id: `retro-diff-rel-${prev.id}-${curr.id}-${targetName}`,
+          game,
+          champName: curr.name,
+          splitLabel,
+          teamName: team.name,
+          teamTag: team.tag,
+          kind: "relegated",
+          at: curr.updatedAt ? new Date(curr.updatedAt).toISOString() : "",
+        });
+      } else if (wasInB && isInA) {
+        addEvent({
+          id: `retro-diff-pro-${prev.id}-${curr.id}-${targetName}`,
+          game,
+          champName: curr.name,
+          splitLabel,
+          teamName: team.name,
+          teamTag: team.tag,
+          kind: "promoted",
+          at: curr.updatedAt ? new Date(curr.updatedAt).toISOString() : "",
+        });
+      }
+    }
+  }
+
+  // 8) Fallback lógico: se já foi campeão da Série A no histórico e hoje está na Série B sem queda registrada
+  const hasRelegation = Array.from(eventMap.values()).some((e) => e.kind === "relegated");
+  if (!hasRelegation) {
+    for (const c of gameChamps) {
+      if (!c.serieB) continue;
+      const isCurrentlyInB = c.serieB.teams.some((t) => isTarget(t.name, t.tag));
+      const wasSerieAChamp = (c.history ?? []).some((h) => isTarget(h.teamName, h.teamTag));
+      if (isCurrentlyInB && wasSerieAChamp) {
+        addEvent({
+          id: `retro-hist-rel-${c.id}-${targetName}`,
+          game,
+          champName: c.name,
+          splitLabel: "Temporada anterior",
+          teamName: team.name,
+          teamTag: team.tag,
+          kind: "relegated",
+          at: "",
+        });
+        break;
+      }
+    }
+  }
+
+  const events = Array.from(eventMap.values()).sort((a, b) =>
+    (b.at || "").localeCompare(a.at || ""),
+  );
+  const careerEntry = career?.[game]?.[targetName];
+  const promotions = Math.max(
+    events.filter((e) => e.kind === "promoted").length,
+    careerEntry?.promotions ?? 0,
+  );
+  const relegations = Math.max(
+    events.filter((e) => e.kind === "relegated").length,
+    careerEntry?.relegations ?? 0,
+  );
+
+  return { promotions, relegations, events };
 }
