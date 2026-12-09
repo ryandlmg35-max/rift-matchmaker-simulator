@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { ChevronRight, X } from "lucide-react";
 import type { Championship, Match, Phase, SwissConfig, Team } from "@/lib/lol/types";
 import { TeamLogo } from "./team-logo";
 
@@ -264,6 +266,66 @@ export function SwissStageView({
 
   const openMatch = openId ? phase.matches.find((m) => m.id === openId) : null;
 
+  useEffect(() => {
+    if (!openMatch) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openMatch]);
+
+  const nextUnplayedMatch = openMatch
+    ? phase.matches.find(
+        (m) => m.id !== openMatch.id && !m.bye && m.teamAId && m.teamBId && !m.winnerId,
+      ) ?? null
+    : null;
+
+  const openModal =
+    openMatch && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-4 backdrop-blur-[2px] animate-in fade-in duration-150"
+            onClick={() => setOpenId(null)}
+          >
+            <div
+              className="w-full max-w-xl rounded-xl border border-gold/40 bg-[#0b0c10] p-4 shadow-2xl space-y-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+                <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-gold">
+                  Fase Suíça · Rodada {(openMatch.round ?? 0) + 1}
+                </span>
+                <div className="flex items-center gap-2">
+                  {nextUnplayedMatch && (
+                    <button
+                      type="button"
+                      onClick={() => setOpenId(nextUnplayedMatch.id)}
+                      className="inline-flex items-center gap-1 rounded border border-gold/40 bg-gold/10 px-2.5 py-1 text-[11px] font-mono font-bold text-gold transition hover:bg-gold/20"
+                    >
+                      Próxima partida
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setOpenId(null)}
+                    aria-label="Fechar partida"
+                    className="rounded-lg p-1 text-muted-foreground transition hover:bg-muted/40 hover:text-foreground"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+              <div>{renderMatch(openMatch.id)}</div>
+            </div>
+          </div>,
+          document.body,
+        )
+      : null;
+
   return (
     <div className="w-full space-y-4">
       <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -272,7 +334,7 @@ export function SwissStageView({
       <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
         {W}V classifica · {L}D elimina
       </p>
-      {openMatch && <div className="max-w-xl">{renderMatch(openMatch.id)}</div>}
+      {openModal}
     </div>
   );
 }
