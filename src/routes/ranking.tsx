@@ -287,7 +287,7 @@ function RankingPage() {
           <div className="flex items-center gap-2">
             <span>🛡️</span>
             <span>
-              Ranking Permanente — Acumula títulos, pontos e força das regiões ao longo de todas as edições.
+              Hall da Fama (títulos permanentes) · Power Ranking Dinâmico de Clubes (atualizado a cada campeonato local e mundial, sem acúmulo infinito).
             </span>
           </div>
           <button
@@ -775,24 +775,25 @@ function RankingPage() {
 
           <div className="mb-4 grid grid-cols-1 gap-4 text-xs text-muted-foreground md:grid-cols-2">
             <div className="border border-border/50 bg-black/20 p-3">
-              <strong className="mb-1 block text-gold">🏛️ Liga Doméstica (Teto Máx: +7 pts):</strong>
-              • Vitória em Grupos/Suíço: <span className="text-emerald-500">+1 pt</span> · Playoffs:{" "}
-              <span className="text-emerald-500">+2 pts</span> · Derrota:{" "}
-              <span className="text-red-500">-1 pt</span> <br />• Vice-campeão:{" "}
-              <span className="text-emerald-500">+4 pts</span> · Campeão:{" "}
-              <span className="text-emerald-500">+7 pts</span> <br />
+              <strong className="mb-1 block text-gold">🏛️ Liga Local (Peso 1x):</strong>
+              • Vitória em Grupos/Suíço: <span className="text-emerald-500">+4 pts</span> · Playoffs:{" "}
+              <span className="text-emerald-500">+6 pts</span> <br />• Derrota:{" "}
+              <span className="text-red-500">-4 pts</span> (Playoffs <span className="text-red-500">-3 pts</span>) · Vice:{" "}
+              <span className="text-emerald-500">+8 pts</span> · Campeão:{" "}
+              <span className="text-emerald-500">+15 pts</span> <br />
               <span className="mt-1 block text-[11px] text-gold/90">
-                *Nenhum time ganha mais de <strong>7 pontos</strong> no total dentro de uma liga doméstica.
+                *Sem acúmulo infinito: ao fim de cada split local, clubes da região sofrem decaimento de <strong>-28%</strong> nos pontos antigos.
               </span>
             </div>
             <div className="border border-border/50 bg-black/20 p-3">
-              <strong className="mb-1 block text-gold">🌎 Torneios Internacionais (MSI / Worlds):</strong>
-              • Vitória Grupos: <span className="text-emerald-500">+4 a +6 pts</span> · Playoffs:{" "}
-              <span className="text-emerald-500">+7 a +10 pts</span> <br />• Vice-campeão:{" "}
-              <span className="text-emerald-500">+14 a +20 pts</span> · Campeão:{" "}
-              <span className="text-emerald-500">+27 a +40 pts</span>
-              <span className="mt-1 block text-xs italic text-muted-foreground">
-                *Tudo é PERMANENTE — resetar/remover não muda o ranking.
+              <strong className="mb-1 block text-gold">🌎 Torneios Internacionais (Peso 3x — MSI / Worlds):</strong>
+              • Vitória Grupos/Play-In: <span className="text-emerald-500">+12 pts</span> · Playoffs:{" "}
+              <span className="text-emerald-500">+18 pts</span> (+6 vs Top-2) <br />• Derrota:{" "}
+              <span className="text-red-500">-12 pts</span> (Playoffs <span className="text-red-500">-9 pts</span>) · Vice:{" "}
+              <span className="text-emerald-500">+24 pts</span> · Campeão:{" "}
+              <span className="text-emerald-500">+45 pts</span>
+              <span className="mt-1 block text-[11px] text-gold/90">
+                *Ao fim de cada campeonato internacional, todos os clubes do mundo sofrem decaimento de <strong>-28%</strong> — quem joga mal cai no ranking.
               </span>
             </div>
           </div>

@@ -403,7 +403,6 @@ export function creditMatch(
   };
   const w = { ...ensure(winner) };
   if (!w.region) w.region = winner.region || c.region || inferTeamRegion(winner.name);
-  const mult = careerMultiplier(c);
 
   // ---------- IDENTIFICAÇÃO DINÂMICA DAS 2 MELHORES REGIÕES ----------
   // Baseado no Coeficiente de Momento atual da carreira (muda conforme desempenho recente).
@@ -419,41 +418,32 @@ export function creditMatch(
     winnerRegionNorm !== loserRegionNorm;
 
   const isIntl = isInternationalChamp(c);
-  const DOMESTIC_MAX_POINTS = 7;
 
   let winPoints: number;
   let lossPoints: number;
 
   if (isIntl) {
-    const baseWin = isIntlPlayIn ? 3 : isPlayoff ? 5 : 3;
-    // Vitória contra time de uma das 2 melhores regiões concede bônus de gigante (+3 pts base):
-    winPoints = Math.round((baseWin + (beatTopRegion ? 3 : 0)) * mult);
-    lossPoints = Math.round((isIntlPlayIn ? 1 : isPlayoff ? 1 : 2) * mult);
+    // Torneios internacionais valem EXATAMENTE O TRIPLO (3x) das ligas locais:
+    // Vitória: +12 (Grupos/Suíço/Play-In) · +18 (Playoffs) · +6 bônus contra região Top-2
+    // Derrota: -12 (Grupos/Suíço) · -9 (Playoffs/Play-In)
+    const baseWin = isIntlPlayIn ? 12 : isPlayoff ? 18 : 12;
+    winPoints = baseWin + (beatTopRegion ? 6 : 0);
+    lossPoints = isIntlPlayIn || isPlayoff ? 9 : 12;
   } else {
-    // Em liga doméstica, os pontos são reduzidos e o ganho total no campeonato nunca passa de 7 pontos
-    const rawWin = isPlayoff ? 2 : 1;
-    lossPoints = 1;
-    const wCapKey = `${c.id}|${normKey(winner.name)}`;
-    const lCapKey = `${c.id}|${normKey(loser.name)}`;
-    const earnedW = next.domesticCap?.[wCapKey] ?? 0;
-    const earnedL = next.domesticCap?.[lCapKey] ?? 0;
-    const allowedGain = Math.max(0, DOMESTIC_MAX_POINTS - earnedW);
-    winPoints = Math.min(rawWin, allowedGain);
-    next.domesticCap = {
-      ...(next.domesticCap ?? {}),
-      [wCapKey]: earnedW + winPoints,
-      [lCapKey]: Math.max(0, earnedL - lossPoints),
-    };
+    // Ligas locais contam normalmente (peso 1x) e sem teto artificial;
+    // quem joga mal perde pontos de verdade (-4 em grupos / -3 em playoffs).
+    winPoints = isPlayoff ? 6 : 4;
+    lossPoints = isPlayoff ? 3 : 4;
   }
 
-  w.points += winPoints;
+  w.points = Math.max(0, w.points + winPoints);
   w.wins += 1;
   w.played += 1;
   w.tag = w.tag ?? winner.tag;
   w.logo = w.logo ?? winner.logo;
   w.region = w.region ?? winner.region;
   const l = { ...ensure(loser) };
-  l.points -= lossPoints;
+  l.points = Math.max(0, l.points - lossPoints);
   l.losses += 1;
   l.played += 1;
   l.tag = l.tag ?? loser.tag;
@@ -616,23 +606,35 @@ function creditBonus(
     }),
   };
   const isIntl = isInternationalChamp(c);
-  const DOMESTIC_MAX_POINTS = 7;
-  const capKey = `${c.id}|${normKey(team.name)}`;
-  const earnedSoFar = next.domesticCap?.[capKey] ?? 0;
+  const champRegionNorm = normalizeRegion(c.region || team.region || inferTeamRegion(team.name));
 
   if (kind === "title") {
-    const rawTitlePts = isIntl ? Math.round(20 * careerMultiplier(c)) : DOMESTIC_MAX_POINTS;
-    const creditPts = isIntl
-      ? rawTitlePts
-      : Math.max(0, Math.min(rawTitlePts, DOMESTIC_MAX_POINTS - earnedSoFar));
-    entry.points += creditPts;
-    entry.titles += 1;
-    if (!isIntl) {
-      next.domesticCap = {
-        ...(next.domesticCap ?? {}),
-        [capKey]: Math.min(DOMESTIC_MAX_POINTS, earnedSoFar + creditPts),
-      };
+    // Decaimento anti-acúmulo ao fim de cada campeonato (impede clubes antigos de travar o topo):
+    // - Torneio internacional: TODOS os clubes do mundo perdem 28% dos pontos acumulados.
+    // - Liga local: clubes daquela região perdem 28% dos pontos acumulados antes do bônus de título.
+    if (!isWorldCupChamp(c)) {
+      const decayFactor = 0.72;
+      for (const [k, row] of Object.entries(table)) {
+        if (isIntl) {
+          table[k] = { ...row, points: Math.max(0, Math.round(row.points * decayFactor)) };
+        } else if (champRegionNorm && champRegionNorm !== "OUTROS") {
+          const rowReg = normalizeRegion(row.region || inferTeamRegion(row.name));
+          if (rowReg === champRegionNorm) {
+            table[k] = { ...row, points: Math.max(0, Math.round(row.points * decayFactor)) };
+          }
+        }
+      }
+      // Atualiza `entry` com os pontos já decaídos antes de somar o título
+      const decayedSelf = table[normKey(team.name)];
+      if (decayedSelf) {
+        entry.points = decayedSelf.points;
+      }
     }
+
+    // Internacional vale o triplo (3x) do título local: +45 pts vs +15 pts
+    const creditPts = isIntl ? 45 : 15;
+    entry.points = Math.max(0, entry.points + creditPts);
+    entry.titles += 1;
     // Registra na lista de títulos (alimento do pódio permanente).
     next.titles = [
       ...(next.titles ?? []),
@@ -648,17 +650,9 @@ function creditBonus(
       },
     ];
   } else {
-    const rawRunnerPts = isIntl ? Math.round(10 * careerMultiplier(c)) : 4;
-    const creditPts = isIntl
-      ? rawRunnerPts
-      : Math.max(0, Math.min(rawRunnerPts, 5 - earnedSoFar));
-    entry.points += creditPts;
-    if (!isIntl) {
-      next.domesticCap = {
-        ...(next.domesticCap ?? {}),
-        [capKey]: Math.min(DOMESTIC_MAX_POINTS, earnedSoFar + creditPts),
-      };
-    }
+    // Vice-campeão: internacional vale o triplo (3x) do local: +24 pts vs +8 pts
+    const creditPts = isIntl ? 24 : 8;
+    entry.points = Math.max(0, entry.points + creditPts);
   }
   // Seleções da Copa do Mundo vão apenas para o Pódio (next.titles), nunca para o ranking de clubes
   if (!isWorldCupChamp(c)) {
@@ -2240,11 +2234,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const cleaned = prevTitles.filter((t) => !isSeededRl(t));
         return cleaned.length !== prevTitles.length ? { ...ledger, titles: cleaned } : ledger;
       };
+      const recalibrateClubRankingV2 = (ledger: CareerLedger): CareerLedger => {
+        if ((ledger.rankingModelVersion ?? 1) >= 2) return ledger;
+        const recalibrateBucket = (bucket?: Record<string, CareerTeam>) => {
+          if (!bucket) return bucket;
+          const entries = Object.entries(bucket);
+          const maxPts = entries.reduce((m, [, t]) => Math.max(m, t.points ?? 0), 0);
+          const out: Record<string, CareerTeam> = {};
+          for (const [k, t] of entries) {
+            // Substitui pontos antigos acumulados infinitamente por uma base limpa (0..150)
+            // guiada pelo nível atual real (rating ELO) + pequena fração limitada do histórico
+            const eloBase = Math.round(Math.max(0, ((t.rating ?? 50) - 35) * 2.4));
+            const legacyShare = maxPts > 0 ? Math.round((Math.max(0, t.points ?? 0) / maxPts) * 30) : 0;
+            out[k] = {
+              ...t,
+              points: Math.max(0, eloBase + legacyShare),
+            };
+          }
+          return out;
+        };
+        return {
+          ...ledger,
+          lol: recalibrateBucket(ledger.lol),
+          cs2: recalibrateBucket(ledger.cs2),
+          rankingModelVersion: 2,
+        };
+      };
       if (!window.localStorage.getItem(CAREER_SEED_FLAG)) {
-        setCareer(stripRealLifeSeedTitles(seedCs2IfEmpty(seedCareer(next))));
+        setCareer(recalibrateClubRankingV2(stripRealLifeSeedTitles(seedCs2IfEmpty(seedCareer(next)))));
         window.localStorage.setItem(CAREER_SEED_FLAG, "1");
       } else {
-        setCareer(stripRealLifeSeedTitles(seedCs2IfEmpty(backfillIntlHistory(loadCareer(), next))));
+        setCareer(
+          recalibrateClubRankingV2(
+            stripRealLifeSeedTitles(seedCs2IfEmpty(backfillIntlHistory(loadCareer(), next))),
+          ),
+        );
       }
     } catch {
       /* ignore */

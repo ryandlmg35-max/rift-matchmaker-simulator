@@ -567,6 +567,8 @@ export interface CareerLedger {
   riotGlobal?: RiotGlobalState;
   /** Histórico permanente de acessos (Série B → A) e rebaixamentos (Série A → B). */
   promotionHistory?: PromotionRecord[];
+  /** Versão do modelo de pontuação do Power Ranking de clubes (2 = dinâmico 1x local / 3x intl com decaimento). */
+  rankingModelVersion?: number;
 }
 
 export interface RetiredPlayerRecord {
