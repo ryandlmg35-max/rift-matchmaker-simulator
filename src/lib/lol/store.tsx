@@ -128,6 +128,7 @@ import {
   LEGACY_FICTIONAL_FREE_AGENTS,
   applyExternalUpdatesToChampionships,
   getLocalIdentityStatus,
+  getTeamBaseBudget,
   isLegacyClonedPlayer,
   processRelegationMarketReactions,
   runGlobalTransferWindow as executeGlobalTransferWindow,
@@ -1202,6 +1203,8 @@ interface StoreCtx {
   claimControlledClub: (game: GameId, team: Team, isSerieB?: boolean) => boolean;
   releaseControlledClub: () => void;
   adjustControlledCash: (delta: number, label: string) => void;
+  /** Doa dinheiro ($k) do caixa do clube controlado para qualquer clube da Série B. */
+  donateToSerieBTeam: (params: { targetTeamName: string; amountK: number; game?: GameId }) => boolean;
   applyClubDilemmaEffect: (params: {
     championshipId: string;
     teamId: string;
@@ -3547,6 +3550,99 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const donateToSerieBTeam = useCallback<StoreCtx["donateToSerieBTeam"]>(
+    ({ targetTeamName, amountK, game }) => {
+      const club = careerRef.current.controlledClub;
+      const amount = Math.round(amountK);
+      if (!club || !Number.isFinite(amount) || amount <= 0) return false;
+      if (club.cash < amount) {
+        toast.error("Caixa insuficiente para essa doação.");
+        return false;
+      }
+      const targetKey = normClubKey(targetTeamName);
+      if (!targetKey || targetKey === normClubKey(club.teamName)) return false;
+      const targetGame = game ?? club.game;
+
+      // Confirma que o alvo existe na Série B de pelo menos um campeonato do mesmo jogo
+      let resolvedName = targetTeamName.trim();
+      const existsInSerieB = championshipsRef.current.some(
+        (c) =>
+          (c.game ?? "lol") === targetGame &&
+          c.serieB?.teams.some((t) => {
+            if (normClubKey(t.name) === targetKey) {
+              resolvedName = t.name;
+              return true;
+            }
+            return false;
+          }),
+      );
+      if (!existsInSerieB) {
+        toast.error("Time não encontrado na Série B.");
+        return false;
+      }
+
+      setCareer((prev) => {
+        if (!prev.controlledClub || prev.controlledClub.cash < amount) return prev;
+        return {
+          ...prev,
+          controlledClub: addClubCashDelta(
+            prev.controlledClub,
+            -amount,
+            `Doação para ${resolvedName} (Série B)`,
+          ),
+        };
+      });
+
+      setChampionships((prev) =>
+        prev.map((c) => {
+          if ((c.game ?? "lol") !== targetGame || !c.serieB) return c;
+          const hasTarget = c.serieB.teams.some((t) => normClubKey(t.name) === targetKey);
+          if (!hasTarget) return c;
+          const nextSerieBTeams = c.serieB.teams.map((t) => {
+            if (normClubKey(t.name) !== targetKey) return t;
+            const currentBudget = getTeamBaseBudget(
+              t,
+              c.region,
+              false,
+              true,
+              careerRef.current,
+              targetGame,
+            );
+            return {
+              ...t,
+              budget: currentBudget + amount,
+              culture: Math.min(95, (t.culture ?? 50) + 3),
+            };
+          });
+          const donationNews = {
+            id: uid(),
+            headline: `💸 APORTE SOLIDÁRIO: ${club.teamName} doou $${amount.toLocaleString("pt-BR")}k para o orçamento de contratações da ${resolvedName} (Série B)!`,
+            fromTeam: club.teamName,
+            toTeam: resolvedName,
+            playerIgn: "Aporte Financeiro",
+            role: "mid" as const,
+            kind: "signing" as const,
+            value: amount,
+            date: new Date().toISOString(),
+          };
+          return {
+            ...c,
+            serieB: { ...c.serieB, teams: nextSerieBTeams },
+            transferHistory: [donationNews, ...(c.transferHistory ?? [])].slice(0, 40),
+            updatedAt: Date.now(),
+          };
+        }),
+      );
+
+      toast.success(`💸 Doação enviada para ${resolvedName}!`, {
+        description: `$${amount.toLocaleString("pt-BR")}k transferidos do caixa da ${club.teamName} para o orçamento de mercado da ${resolvedName} na Série B.`,
+        duration: 5000,
+      });
+      return true;
+    },
+    [],
+  );
+
   const dismissClubAlert = useCallback<StoreCtx["dismissClubAlert"]>((alertId) => {
     setCareer((prev) => {
       if (!prev.controlledClub) return prev;
@@ -5438,6 +5534,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       claimControlledClub,
       releaseControlledClub,
       adjustControlledCash,
+      donateToSerieBTeam,
       applyClubDilemmaEffect,
       recordClubRaid,
       executePlayerTrade,
@@ -5518,6 +5615,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       claimControlledClub,
       releaseControlledClub,
       adjustControlledCash,
+      donateToSerieBTeam,
       applyClubDilemmaEffect,
       recordClubRaid,
       executePlayerTrade,

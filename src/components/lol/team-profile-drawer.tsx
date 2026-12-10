@@ -76,6 +76,7 @@ export function TeamProfileDrawer({
     claimControlledClub,
     releaseControlledClub,
     adjustControlledCash,
+    donateToSerieBTeam,
     recordClubRaid,
     executePlayerTrade,
     respondClubOffer,
@@ -86,6 +87,9 @@ export function TeamProfileDrawer({
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
   const [manageMode, setManageMode] = useState(false);
   const [showClubLedger, setShowClubLedger] = useState(false);
+  const [showDonatePanel, setShowDonatePanel] = useState(false);
+  const [donateTargetName, setDonateTargetName] = useState("");
+  const [donateAmountK, setDonateAmountK] = useState<number>(500);
   const [hireMode, setHireMode] = useState<"market" | "custom">("market");
   const [marketFilter, setMarketFilter] = useState<"accessible" | "free" | "all">("accessible");
   const [marketRoleFilter, setMarketRoleFilter] = useState<"all" | PlayerRole>("all");
@@ -1108,6 +1112,32 @@ export function TeamProfileDrawer({
     [liveTeam, activeGame, career, storeCareer, championship, effectiveChampionships],
   );
 
+  // Lista de todos os clubes da Série B disponíveis para receber doação do clube controlado
+  const serieBTargets = useMemo(() => {
+    if (!controlledClub || controlledClub.game !== activeGame) return [];
+    const myKey = controlledClub.teamName.trim().toLowerCase();
+    const map = new Map<string, { name: string; tag: string; leagueName: string; budget: number }>();
+    for (const c of storeChampionships) {
+      if ((c.game ?? "lol") !== activeGame || !c.serieB) continue;
+      for (const t of c.serieB.teams) {
+        const k = t.name.trim().toLowerCase();
+        if (k === myKey || map.has(k)) continue;
+        map.set(k, {
+          name: t.name,
+          tag: t.tag,
+          leagueName: c.name,
+          budget: getTeamBaseBudget(t, c.region, false, true, career ?? storeCareer, activeGame),
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [controlledClub, activeGame, storeChampionships, career, storeCareer]);
+
+  const effectiveDonateTarget =
+    donateTargetName && serieBTargets.some((t) => t.name === donateTargetName)
+      ? donateTargetName
+      : (serieBTargets[0]?.name ?? "");
+
   const drawerContent = (
     <div
       role="dialog"
@@ -1332,6 +1362,75 @@ export function TeamProfileDrawer({
                 ) : null}
               </div>
 
+              {!isMyClub && isSerieB && controlledClub && controlledClub.game === activeGame && (
+                <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                    <div>
+                      <span className="text-muted-foreground">Apoiar clube da Série B · </span>
+                      <span className="text-foreground">
+                        Caixa da <strong>{controlledClub.teamName}</strong>:{" "}
+                        <strong className="text-emerald-300">${controlledClub.cash.toLocaleString("pt-BR")}k</strong>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowDonatePanel((v) => !v)}
+                      className="rounded border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/25 transition-colors"
+                    >
+                      {showDonatePanel ? "Fechar" : `💸 Doar p/ ${liveTeam.name}`}
+                    </button>
+                  </div>
+
+                  {showDonatePanel && (
+                    <div className="space-y-2 border-t border-emerald-500/20 pt-2 text-[11px] font-mono">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[250, 500, 1000, 5000].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setDonateAmountK(Math.min(preset, controlledClub.cash))}
+                            disabled={controlledClub.cash <= 0}
+                            className="rounded border border-border/60 bg-black/35 px-2 py-0.5 text-[10px] text-gold hover:border-gold/60 disabled:opacity-40"
+                          >
+                            ${preset >= 1000 ? `${preset / 1000}M` : `${preset}k`}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min={1}
+                          max={Math.max(1, controlledClub.cash)}
+                          value={donateAmountK}
+                          onChange={(e) => setDonateAmountK(Math.max(0, Number(e.target.value) || 0))}
+                          className="w-32 rounded border border-border bg-black/40 px-2 py-1 text-xs text-foreground"
+                          placeholder="Valor ($k)"
+                        />
+                        <span className="text-[10px] text-muted-foreground">mil dólares ($k)</span>
+                        <button
+                          type="button"
+                          disabled={donateAmountK <= 0 || donateAmountK > controlledClub.cash}
+                          onClick={() => {
+                            if (
+                              donateToSerieBTeam({
+                                targetTeamName: liveTeam.name,
+                                amountK: donateAmountK,
+                                game: activeGame,
+                              })
+                            ) {
+                              setShowDonatePanel(false);
+                            }
+                          }}
+                          className="ml-auto rounded border border-emerald-500/50 bg-emerald-500/20 px-3 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-40"
+                        >
+                          Enviar Doação
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {isMyClub && controlledClub && (
                 <div className="space-y-3">
                   {/* Painel financeiro real do clube (Patrocínio + Premiação + Caixa) */}
@@ -1346,7 +1445,7 @@ export function TeamProfileDrawer({
                           <strong className="text-gold">+${controlledClub.sponsorPerSplit}k/split</strong>
                         </span>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => adjustControlledCash(999999999, "Aporte da Diretoria (Caixa Infinito)")}
@@ -1355,6 +1454,16 @@ export function TeamProfileDrawer({
                         >
                           💰 +$999M (Caixa Infinito)
                         </button>
+                        {serieBTargets.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowDonatePanel((v) => !v)}
+                            className="rounded border border-emerald-500/50 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/25 transition-colors"
+                            title="Doar dinheiro do seu caixa para qualquer clube da Série B"
+                          >
+                            💸 Doar p/ Série B
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setShowClubLedger((v) => !v)}
@@ -1376,6 +1485,81 @@ export function TeamProfileDrawer({
                         </button>
                       </div>
                     </div>
+
+                    {showDonatePanel && serieBTargets.length > 0 && (
+                      <div className="space-y-2 border-t border-emerald-500/25 pt-2.5 text-[11px] font-mono">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold uppercase tracking-wider text-emerald-300">
+                            💸 Doar dinheiro para clube da Série B
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowDonatePanel(false)}
+                            className="text-[10px] text-muted-foreground hover:text-foreground"
+                          >
+                            Fechar
+                          </button>
+                        </div>
+                        <select
+                          value={effectiveDonateTarget}
+                          onChange={(e) => setDonateTargetName(e.target.value)}
+                          className="w-full rounded border border-border bg-black/50 px-2.5 py-1.5 text-xs text-foreground"
+                        >
+                          {serieBTargets.map((t) => (
+                            <option key={t.name} value={t.name}>
+                              {t.name} ({t.leagueName}) · Orçamento atual: ${t.budget.toLocaleString("pt-BR")}k
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[250, 500, 1000, 5000].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => setDonateAmountK(Math.min(preset, controlledClub.cash))}
+                              disabled={controlledClub.cash <= 0}
+                              className="rounded border border-border/60 bg-black/35 px-2 py-0.5 text-[10px] text-gold hover:border-gold/60 disabled:opacity-40"
+                            >
+                              ${preset >= 1000 ? `${preset / 1000}M` : `${preset}k`}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={1}
+                            max={Math.max(1, controlledClub.cash)}
+                            value={donateAmountK}
+                            onChange={(e) => setDonateAmountK(Math.max(0, Number(e.target.value) || 0))}
+                            className="w-32 rounded border border-border bg-black/40 px-2 py-1 text-xs text-foreground"
+                            placeholder="Valor ($k)"
+                          />
+                          <span className="text-[10px] text-muted-foreground">mil dólares ($k)</span>
+                          <button
+                            type="button"
+                            disabled={
+                              !effectiveDonateTarget ||
+                              donateAmountK <= 0 ||
+                              donateAmountK > controlledClub.cash
+                            }
+                            onClick={() => {
+                              if (
+                                donateToSerieBTeam({
+                                  targetTeamName: effectiveDonateTarget,
+                                  amountK: donateAmountK,
+                                  game: activeGame,
+                                })
+                              ) {
+                                setShowDonatePanel(false);
+                              }
+                            }}
+                            className="ml-auto rounded border border-emerald-500/50 bg-emerald-500/20 px-3 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-40"
+                          >
+                            Enviar Doação
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {showClubLedger && (controlledClub.ledgerLog?.length ?? 0) > 0 && (
                       <div className="max-h-32 space-y-1 overflow-y-auto border-t border-border/40 pt-2 text-[10px] font-mono">
