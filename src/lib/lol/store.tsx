@@ -127,6 +127,7 @@ import {
   GLOBAL_FREE_AGENT_POOL,
   LEGACY_FICTIONAL_FREE_AGENTS,
   applyExternalUpdatesToChampionships,
+  enforceImportCapOnChampionship,
   getLocalIdentityStatus,
   getTeamBaseBudget,
   isLegacyClonedPlayer,
@@ -2284,8 +2285,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       /* ignore */
     }
     try {
-      const controlledName = loadCareer().controlledClub?.teamName;
-      next = next.map((c) => ensureCompleteChampionshipRosters(c, controlledName));
+      const savedCareer = loadCareer();
+      const controlledName = savedCareer.controlledClub?.teamName;
+      next = next
+        .map((c) => ensureCompleteChampionshipRosters(c, controlledName))
+        .map((c) => enforceImportCapOnChampionship(c, savedCareer, controlledName));
     } catch {
       /* ignore */
     }
@@ -4356,9 +4360,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (externalUpdates.length > 0) {
         nextList = applyExternalUpdatesToChampionships(nextList, externalUpdates);
       }
-      return syncTeamRostersAcrossChampionships(nextList, next).map((item) =>
-        ensureCompleteChampionshipRosters(item, careerRef.current.controlledClub?.teamName),
-      );
+      return syncTeamRostersAcrossChampionships(nextList, next)
+        .map((item) =>
+          ensureCompleteChampionshipRosters(item, careerRef.current.controlledClub?.teamName),
+        )
+        .map((item) =>
+          enforceImportCapOnChampionship(
+            item,
+            careerRef.current,
+            careerRef.current.controlledClub?.teamName,
+          ),
+        );
     });
     if (ok) {
       const targetChamp = championshipsRef.current.find((x) => x.id === championshipId);
@@ -4378,9 +4390,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
     const controlledName = careerRef.current.controlledClub?.teamName;
     setChampionships(
-      res.updatedChampionships.map((item) =>
-        ensureCompleteChampionshipRosters(item, controlledName),
-      ),
+      res.updatedChampionships
+        .map((item) => ensureCompleteChampionshipRosters(item, controlledName))
+        .map((item) => enforceImportCapOnChampionship(item, careerRef.current, controlledName)),
     );
     return res.totalMoves;
   }, [championships]);

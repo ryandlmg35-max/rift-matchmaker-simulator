@@ -2825,3 +2825,107 @@ export function runImmediateDonationRebuild(params: {
 
   return { updatedChampionships: nextChamps, signedNames, totalSpentK };
 }
+
+/**
+ * Regulariza elencos de clubes da IA em ligas locais que ultrapassaram o limite oficial
+ * de estrangeiros (padrão: 2 imports titulares). Mantém os 2 melhores imports por Overall,
+ * libera os excedentes e repõe as vagas com jogadores nacionais da região do clube
+ * (promovendo reserva nacional, buscando agente livre nacional ou formando talento regional).
+ * Nunca altera o clube controlado pelo usuário nem torneios internacionais.
+ */
+export function enforceImportCapOnChampionship(
+  c: Championship,
+  career?: CareerLedger,
+  controlledClubName?: string,
+): Championship {
+  if (isBlockedInternational(c)) return c;
+  const importCap = getEffectiveImportCap(career);
+  const skipKey = (controlledClubName ?? "").trim().toLowerCase();
+  const regionFallback = c.region || "CBLOL";
+
+  const usedIgns = collectUsedIgns([...c.teams, ...(c.serieB?.teams ?? [])]);
+  const freeDomesticPool: Player[] = GLOBAL_FREE_AGENT_POOL.filter(
+    (fa) => !usedIgns.has(fa.ign.trim().toLowerCase()),
+  ).map((fa, idx) => ({ ...fa, id: `fa_reg_${idx}` }));
+
+  let anyChanged = false;
+
+  const regularizeTeam = (t: Team): Team => {
+    if (skipKey && t.name.trim().toLowerCase() === skipKey) return t;
+    const teamRegion = t.region || regionFallback;
+    const baseRoster =
+      t.roster && t.roster.length > 0 ? [...t.roster] : [...(ensureRoster(t) ?? [])];
+    if (baseRoster.length === 0) return t;
+
+    const starters = pickStarters(baseRoster);
+    const importStarters = starters.filter((p) => isPlayerImport(p, teamRegion));
+    if (importStarters.length <= importCap) return t;
+
+    // Mantém os `importCap` melhores imports (maior Overall) e substitui os excedentes
+    const sortedImports = [...importStarters].sort((a, b) => playerOverall(b) - playerOverall(a));
+    const excessImports = sortedImports.slice(importCap);
+    let nextRoster = [...baseRoster];
+
+    for (const excess of excessImports) {
+      nextRoster = nextRoster.filter((p) => p.id !== excess.id);
+
+      // 1) Promove reserva nacional da mesma rota se existir
+      const domSubIdx = nextRoster.findIndex(
+        (p) => p.sub && p.role === excess.role && !isPlayerImport(p, teamRegion),
+      );
+      if (domSubIdx >= 0) {
+        nextRoster[domSubIdx] = { ...nextRoster[domSubIdx], sub: false };
+        continue;
+      }
+
+      // 2) Tenta agente livre nacional da mesma rota
+      const faIdx = freeDomesticPool.findIndex(
+        (fa) =>
+          fa.role === excess.role &&
+          !isPlayerImport(fa, teamRegion) &&
+          !usedIgns.has(fa.ign.trim().toLowerCase()),
+      );
+      if (faIdx >= 0) {
+        const picked = freeDomesticPool.splice(faIdx, 1)[0];
+        usedIgns.add(picked.ign.trim().toLowerCase());
+        nextRoster.push({
+          ...picked,
+          id: `p_reg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          sub: false,
+          contractSplits: 2,
+        });
+        continue;
+      }
+
+      // 3) Gera jogador nacional forte da própria região para manter o nível competitivo
+      const targetOvr = Math.max(66, Math.min(82, Math.round(playerOverall(excess) - 2)));
+      const domestic = generateAcademyRookie({
+        role: excess.role,
+        region: teamRegion,
+        seedKey: `imp-reg:${c.id}:${t.id}:${excess.role}:${excess.ign}`,
+        baseOverall: targetOvr,
+        usedIgns,
+      });
+      usedIgns.add(domestic.ign.trim().toLowerCase());
+      nextRoster.push({ ...domestic, sub: false });
+    }
+
+    anyChanged = true;
+    return {
+      ...t,
+      roster: nextRoster,
+      manualRoster: true,
+      players: nextRoster.filter((p) => !p.sub).map((p) => p.ign),
+    };
+  };
+
+  const nextTeams = c.teams.map(regularizeTeam);
+  const nextSerieBTeams = c.serieB ? c.serieB.teams.map(regularizeTeam) : undefined;
+  if (!anyChanged) return c;
+
+  return {
+    ...c,
+    teams: nextTeams,
+    serieB: c.serieB && nextSerieBTeams ? { ...c.serieB, teams: nextSerieBTeams } : c.serieB,
+  };
+}
