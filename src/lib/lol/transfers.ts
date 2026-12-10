@@ -2416,13 +2416,14 @@ export function processRelegationMarketReactions(params: {
 }
 
 /**
- * Reforma IMEDIATA de elenco quando um clube da Série B recebe uma doação relevante:
- * o time sai às compras na hora (1 a 5 reforços conforme o valor doado), buscando
- * jogadores no mercado global, na Série A doméstica (sem mexer no clube do usuário)
- * e em scouts/agentes livres compatíveis com o novo poder financeiro.
+ * Reforma IMEDIATA e DETERMINÍSTICA de elenco quando um clube da Série B recebe uma doação:
+ * o time analisa as rotas mais fracas (ou faltantes) e contrata na hora de 1 a 5 reforços
+ * proporcionais ao valor doado, buscando no mercado global, na Série A doméstica (sem mexer
+ * no clube do usuário) e em scouts/agentes livres compatíveis com o novo orçamento.
  */
 export function runImmediateDonationRebuild(params: {
   championships: Championship[];
+  championshipId?: string;
   targetTeamName: string;
   amountK: number;
   game: GameId;
@@ -2433,7 +2434,8 @@ export function runImmediateDonationRebuild(params: {
   signedNames: string[];
   totalSpentK: number;
 } {
-  const { championships, targetTeamName, amountK, game, career, controlledTeamName } = params;
+  const { championships, championshipId, targetTeamName, amountK, game, career, controlledTeamName } =
+    params;
   const targetSignings =
     amountK >= 30000
       ? 5
@@ -2453,11 +2455,25 @@ export function runImmediateDonationRebuild(params: {
 
   const targetKey = targetTeamName.trim().toLowerCase();
   const controlledKey = (controlledTeamName ?? "").trim().toLowerCase();
-  const hostChamp = championships.find(
-    (c) =>
-      (c.game ?? "lol") === game &&
-      c.serieB?.teams.some((t) => t.name.trim().toLowerCase() === targetKey),
-  );
+
+  // Prioriza o campeonato atualmente aberto (se informado), depois o mais recente que contém o time na Série B
+  const hostChamp =
+    (championshipId
+      ? championships.find(
+          (c) =>
+            c.id === championshipId &&
+            (c.game ?? "lol") === game &&
+            c.serieB?.teams.some((t) => t.name.trim().toLowerCase() === targetKey),
+        )
+      : undefined) ??
+    [...championships]
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+      .find(
+        (c) =>
+          (c.game ?? "lol") === game &&
+          c.serieB?.teams.some((t) => t.name.trim().toLowerCase() === targetKey),
+      );
+
   if (!hostChamp || !hostChamp.serieB) {
     return { updatedChampionships: championships, signedNames: [], totalSpentK: 0 };
   }
@@ -2470,7 +2486,7 @@ export function runImmediateDonationRebuild(params: {
   const usedIgns = collectUsedIgns(allGlobalTeams);
   const lockedIgns = new Set<string>();
 
-  // Exclui o clube controlado pelo usuário de todas as fontes vendedoras
+  // Fontes vendedoras externas (exclui o clube controlado pelo usuário)
   const externalLeagues = buildExternalLeagues(hostChamp, championships, game).map((ext) => ({
     ...ext,
     teams: ext.teams.filter((t) => !controlledKey || t.name.trim().toLowerCase() !== controlledKey),
@@ -2489,22 +2505,24 @@ export function runImmediateDonationRebuild(params: {
   };
   const leagueSources: MutableExternalLeague[] = [domesticSerieAEntry, ...externalLeagues];
 
-  // Pool de agentes livres + scouts proporcionais ao tamanho da doação
+  // Pool de agentes livres + scouts de alto nível proporcionais à doação
   const pool: Player[] = GLOBAL_FREE_AGENT_POOL.map((fa, i) => ({
     ...fa,
     id: `fa_don_${i + 1}_${Date.now()}`,
   })).filter((p) => !usedIgns.has(p.ign.trim().toLowerCase()));
 
-  const roles: PlayerRole[] = ["top", "jungle", "mid", "adc", "support"];
+  const allRoles: PlayerRole[] = ["top", "jungle", "mid", "adc", "support"];
   const scoutRegions =
     amountK >= 10000
       ? ["LCK", "LPL", "LEC", "LCS", region]
       : ["LCK", "LEC", region, region, "LCS"];
-  const minScoutOvr = amountK >= 20000 ? 78 : amountK >= 5000 ? 74 : 70;
-  const maxScoutOvr = amountK >= 20000 ? 86 : amountK >= 5000 ? 82 : 77;
+  const minScoutOvr =
+    amountK >= 30000 ? 80 : amountK >= 10000 ? 77 : amountK >= 3000 ? 73 : 69;
+  const maxScoutOvr =
+    amountK >= 30000 ? 88 : amountK >= 10000 ? 84 : amountK >= 3000 ? 80 : 75;
   const batchId = `${hostChamp.id}-${Date.now()}`;
   for (let i = 0; i < 15; i++) {
-    const role = roles[i % roles.length];
+    const role = allRoles[i % allRoles.length];
     const scoutReg = scoutRegions[i % scoutRegions.length];
     const baseOvr =
       minScoutOvr + Math.floor(Math.random() * Math.max(1, maxScoutOvr - minScoutOvr + 1));
@@ -2518,79 +2536,265 @@ export function runImmediateDonationRebuild(params: {
     usedIgns.add(prospect.ign.trim().toLowerCase());
     pool.push(prospect);
   }
-  pool.sort(() => Math.random() - 0.5);
 
-  let serieBList: Team[] = hostChamp.serieB.teams.map((t) => ({ ...t, roster: ensureRoster(t) }));
+  let serieBList: Team[] = hostChamp.serieB.teams.map((t) =>
+    ensureFullFiveStarters(t, region, usedIgns, `preDon:${hostChamp.id}`),
+  );
+  const buyerIdx = serieBList.findIndex((t) => t.name.trim().toLowerCase() === targetKey);
+  if (buyerIdx < 0) {
+    return { updatedChampionships: championships, signedNames: [], totalSpentK: 0 };
+  }
+
+  let buyer: Team = serieBList[buyerIdx];
+  let buyerRoster: Player[] = [...(buyer.roster ?? [])];
+  let remainingBudget =
+    buyer.budget ?? getTeamBaseBudget(buyer, region, false, true, career, game);
+  const upgradedRoles = new Set<PlayerRole>();
   const news: TransferNews[] = [];
   const externalUpdates: ExternalLeagueUpdate[] = [];
   const signedNames: string[] = [];
   let totalSpentK = 0;
 
   for (let step = 0; step < targetSignings; step++) {
-    const buyer = serieBList.find((t) => t.name.trim().toLowerCase() === targetKey);
-    if (!buyer) break;
+    const starters = pickStarters(buyerRoster);
+    const starterByRole = new Map<PlayerRole, Player>(starters.map((s) => [s.role, s]));
+    const ownIgns = new Set(buyerRoster.map((p) => p.ign.trim().toLowerCase()));
 
-    const res = moveSingleTeam({
-      team: buyer,
-      allLeagueTeams: serieBList,
-      pool,
-      region,
-      career,
-      game,
-      isSerieB: true,
-      externalLeagues: leagueSources,
-      usedIgns,
-      lockedIgns,
-    });
+    // Escolhe a rota mais fraca que ainda não foi reforçada nesta doação
+    const candidateRoles = allRoles
+      .filter((r) => !upgradedRoles.has(r))
+      .sort((a, b) => {
+        const oa = starterByRole.get(a) ? playerOverall(starterByRole.get(a)!) : 0;
+        const ob = starterByRole.get(b) ? playerOverall(starterByRole.get(b)!) : 0;
+        return oa - ob;
+      });
+    const targetRole = candidateRoles[0];
+    if (!targetRole) break;
 
-    if (!res.newsItem || res.newsItem.kind === "release") break;
+    const currentStarter = starterByRole.get(targetRole);
+    const currentOvr = currentStarter ? playerOverall(currentStarter) : 0;
 
-    const cost = Math.max(0, Math.round(res.newsItem.value ?? 0));
-    totalSpentK += cost;
-    signedNames.push(`${res.newsItem.playerIgn} (${res.newsItem.role.toUpperCase()})`);
-    news.push(res.newsItem);
+    // Busca o MELHOR reforço real para `targetRole` dentro do orçamento (sem sorteio que pula!)
+    type Pick =
+      | {
+          source: "league";
+          extLeague: MutableExternalLeague;
+          isSellerSerieB: boolean;
+          seller: Team;
+          player: Player;
+          ovr: number;
+          cost: number;
+        }
+      | {
+          source: "pool";
+          poolIdx: number;
+          player: Player;
+          ovr: number;
+          cost: number;
+        };
 
-    // Desconta o gasto real do orçamento do comprador (sem deixar abaixo do piso da Série B)
-    serieBList = res.updatedAllTeams.map((t) => {
-      if (t.name.trim().toLowerCase() !== targetKey) return t;
-      const curB = t.budget ?? getTeamBaseBudget(t, region, false, true, career, game);
-      return {
-        ...t,
-        budget: Math.max(600, curB - cost),
-        players: (t.roster ?? []).filter((p) => !p.sub).map((p) => p.ign),
-      };
-    });
+    let bestPick: Pick | null = null;
+    const maxSpendThisSlot = Math.max(
+      remainingBudget * (amountK >= 10000 ? 0.65 : 0.58),
+      remainingBudget / Math.max(1, targetSignings - step),
+    );
 
-    for (const extUpd of res.externalUpdates) {
-      if (extUpd.championshipId !== hostChamp.id) {
-        externalUpdates.push(extUpd);
+    // 1) Procura em ligas globais + Série A doméstica
+    for (const ext of leagueSources) {
+      const groups: Array<{ teams: Team[]; isSerieB: boolean }> = [
+        { teams: ext.teams, isSerieB: false },
+        ...(ext.serieBTeams.length > 0 ? [{ teams: ext.serieBTeams, isSerieB: true }] : []),
+      ];
+      for (const grp of groups) {
+        for (const seller of grp.teams) {
+          if (seller.id === buyer.id || seller.name.trim().toLowerCase() === targetKey) continue;
+          const sellerRoster = ensureRoster(seller) ?? [];
+          const sellerStarters = pickStarters(sellerRoster);
+          for (const p of sellerRoster) {
+            if (p.role !== targetRole) continue;
+            const pKey = p.ign.trim().toLowerCase();
+            if (ownIgns.has(pKey) || lockedIgns.has(pKey)) continue;
+            const pOvr = playerOverall(p);
+            if (pOvr <= currentOvr + 1) continue;
+            const salary = getPlayerSalary(p, region, career, game);
+            const buyout = getPlayerBuyout(p, ext.region, career, game);
+            const totalCost = salary + buyout;
+            if (totalCost > maxSpendThisSlot || totalCost > remainingBudget) continue;
+
+            const interest = evaluatePlayerTransferInterest({
+              player: p,
+              targetTeam: { ...buyer, budget: remainingBudget },
+              targetStarters: starters,
+              replacedStarter: currentStarter,
+              fromTeam: seller,
+              fromStarters: sellerStarters,
+              fromRegion: ext.region,
+              isImport: isPlayerImport(p, region),
+              isSerieB: true,
+              career,
+              game,
+            });
+            if (!interest.accepts) continue;
+
+            if (!bestPick || pOvr > bestPick.ovr) {
+              bestPick = {
+                source: "league",
+                extLeague: ext,
+                isSellerSerieB: grp.isSerieB,
+                seller,
+                player: p,
+                ovr: pOvr,
+                cost: totalCost,
+              };
+            }
+          }
+        }
       }
     }
+
+    // 2) Procura no pool de agentes livres + scouts de alto nível
+    for (let i = 0; i < pool.length; i++) {
+      const fa = pool[i];
+      if (fa.role !== targetRole) continue;
+      const pKey = fa.ign.trim().toLowerCase();
+      if (ownIgns.has(pKey) || lockedIgns.has(pKey)) continue;
+      const pOvr = playerOverall(fa);
+      if (pOvr <= currentOvr) continue;
+      const salary = getPlayerSalary(fa, region, career, game);
+      if (salary > maxSpendThisSlot || salary > remainingBudget) continue;
+
+      if (!bestPick || pOvr > bestPick.ovr) {
+        bestPick = {
+          source: "pool",
+          poolIdx: i,
+          player: fa,
+          ovr: pOvr,
+          cost: salary,
+        };
+      }
+    }
+
+    upgradedRoles.add(targetRole);
+    if (!bestPick) continue;
+
+    const chosen = bestPick.player;
+    const chosenKey = chosen.ign.trim().toLowerCase();
+    lockedIgns.add(chosenKey);
+    usedIgns.add(chosenKey);
+
+    const bought: Player = {
+      ...chosen,
+      id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      sub: false,
+      contractSplits: bestPick.ovr >= 82 ? 3 : 2,
+    };
+
+    if (currentStarter) {
+      buyerRoster = buyerRoster.filter((p) => p.id !== currentStarter.id).concat(bought);
+      pool.push({ ...currentStarter, sub: false });
+    } else {
+      buyerRoster = buyerRoster.concat(bought);
+    }
+
+    remainingBudget = Math.max(600, remainingBudget - bestPick.cost);
+    totalSpentK += bestPick.cost;
+    signedNames.push(`${bought.ign} (${bought.role.toUpperCase()} · OVR ${Math.round(bestPick.ovr)})`);
+
+    if (bestPick.source === "league") {
+      const { extLeague, isSellerSerieB, seller } = bestPick;
+      const { updatedSeller, replacementNews } = replenishSellerTeam({
+        seller,
+        soldPlayer: chosen,
+        sellerRegion: extLeague.region,
+        isSerieB: isSellerSerieB,
+        pool,
+        usedIgns,
+        career,
+        game,
+      });
+      const safeSeller = ensureFullFiveStarters(
+        updatedSeller,
+        extLeague.region,
+        usedIgns,
+        `donSeller:${extLeague.champ.id}`,
+      );
+      if (isSellerSerieB) {
+        extLeague.serieBTeams = extLeague.serieBTeams.map((t) =>
+          t.id === seller.id ? safeSeller : t,
+        );
+      } else {
+        extLeague.teams = extLeague.teams.map((t) => (t.id === seller.id ? safeSeller : t));
+      }
+      if (extLeague.champ.id !== hostChamp.id) {
+        externalUpdates.push({
+          championshipId: extLeague.champ.id,
+          teamId: seller.id,
+          isSerieB: isSellerSerieB,
+          updatedTeam: safeSeller,
+          newsItem: replacementNews,
+        });
+      }
+      news.push({
+        id: uid(),
+        headline: `💥 REFORMA NA SÉRIE B: ${buyer.name} contratou ${bought.ign} (OVR ${Math.round(bestPick.ovr)}, ex-${seller.name}) por $${bestPick.cost.toLocaleString("pt-BR")}k!`,
+        fromTeam: seller.name,
+        toTeam: buyer.name,
+        playerIgn: bought.ign,
+        role: bought.role,
+        kind: "signing",
+        value: bestPick.cost,
+        date: new Date().toISOString(),
+      });
+    } else {
+      pool.splice(bestPick.poolIdx, 1);
+      news.push({
+        id: uid(),
+        headline: `💥 REFORMA NA SÉRIE B: ${buyer.name} fechou com ${bought.ign} [${bought.country || "INT"}] (OVR ${Math.round(bestPick.ovr)}) por $${bestPick.cost.toLocaleString("pt-BR")}k!`,
+        fromTeam: "Mercado Global",
+        toTeam: buyer.name,
+        playerIgn: bought.ign,
+        role: bought.role,
+        kind: "signing",
+        value: bestPick.cost,
+        date: new Date().toISOString(),
+      });
+    }
+
+    buyer = {
+      ...buyer,
+      roster: buyerRoster,
+      manualRoster: true,
+      budget: remainingBudget,
+      players: buyerRoster.filter((p) => !p.sub).map((p) => p.ign),
+      synergy: Math.max(0, (buyer.synergy ?? 10) - 5),
+    };
   }
 
   if (signedNames.length === 0) {
     return { updatedChampionships: championships, signedNames: [], totalSpentK: 0 };
   }
 
-  // Mescla atualizações da Série A doméstica (preservando o clube controlado intacto)
+  serieBList = serieBList.map((t, idx) =>
+    idx === buyerIdx
+      ? ensureFullFiveStarters(buyer, region, usedIgns, `donBuyer:${hostChamp.id}`)
+      : controlledKey && t.name.trim().toLowerCase() === controlledKey
+        ? t
+        : ensureFullFiveStarters(t, region, usedIgns, `donB:${hostChamp.id}`),
+  );
+
   const domAById = new Map(domesticSerieAEntry.teams.map((t) => [t.id, t]));
   const nextHostTeamsA = hostChamp.teams.map((t) => {
     const updated = domAById.get(t.id);
     if (!updated) return t;
     return ensureFullFiveStarters(updated, region, usedIgns, `donA:${hostChamp.id}`);
   });
-  const nextHostTeamsB = serieBList.map((t) =>
-    controlledKey && t.name.trim().toLowerCase() === controlledKey
-      ? t
-      : ensureFullFiveStarters(t, region, usedIgns, `donB:${hostChamp.id}`),
-  );
 
   let nextChamps = championships.map((c) => {
     if (c.id !== hostChamp.id) return c;
     return {
       ...c,
       teams: nextHostTeamsA,
-      serieB: c.serieB ? { ...c.serieB, teams: nextHostTeamsB } : c.serieB,
+      serieB: c.serieB ? { ...c.serieB, teams: serieBList } : c.serieB,
       transferHistory: [...news, ...(c.transferHistory ?? [])].slice(0, 40),
       updatedAt: Date.now(),
     };

@@ -1205,7 +1205,12 @@ interface StoreCtx {
   releaseControlledClub: () => void;
   adjustControlledCash: (delta: number, label: string) => void;
   /** Doa dinheiro ($k) do caixa do clube controlado para qualquer clube da Série B. */
-  donateToSerieBTeam: (params: { targetTeamName: string; amountK: number; game?: GameId }) => boolean;
+  donateToSerieBTeam: (params: {
+    targetTeamName: string;
+    amountK: number;
+    game?: GameId;
+    championshipId?: string;
+  }) => boolean;
   applyClubDilemmaEffect: (params: {
     championshipId: string;
     teamId: string;
@@ -1767,7 +1772,7 @@ function fillMissingStarterRoles(
       usedIgns,
     });
     usedIgns.add(normKey(rookie.ign));
-    next.push(rookie);
+    next.push({ ...rookie, sub: false });
     changed = true;
   }
 
@@ -1775,6 +1780,7 @@ function fillMissingStarterRoles(
   return {
     ...t,
     roster: next,
+    manualRoster: true,
     players: next.filter((p) => !p.sub).map((p) => p.ign),
   };
 }
@@ -2274,6 +2280,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ),
         );
       }
+    } catch {
+      /* ignore */
+    }
+    try {
       const controlledName = loadCareer().controlledClub?.teamName;
       next = next.map((c) => ensureCompleteChampionshipRosters(c, controlledName));
     } catch {
@@ -3554,7 +3564,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const donateToSerieBTeam = useCallback<StoreCtx["donateToSerieBTeam"]>(
-    ({ targetTeamName, amountK, game }) => {
+    ({ targetTeamName, amountK, game, championshipId }) => {
       const club = careerRef.current.controlledClub;
       const amount = Math.round(amountK);
       if (!club || !Number.isFinite(amount) || amount <= 0) return false;
@@ -3637,6 +3647,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       const rebuild = runImmediateDonationRebuild({
         championships: credited,
+        championshipId,
         targetTeamName: resolvedName,
         amountK: amount,
         game: targetGame,

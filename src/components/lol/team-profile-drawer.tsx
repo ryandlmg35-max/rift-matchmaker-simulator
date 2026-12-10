@@ -151,11 +151,26 @@ export function TeamProfileDrawer({
   const anotherClubControlled = !!controlledClub && !isMyClub;
   const isEffectiveManage = isMyClub || manageMode;
 
+  const liveChamp = useMemo(
+    () =>
+      (championship
+        ? storeChampionships.find((c) => c.id === championship.id)
+        : undefined) ?? championship,
+    [championship, storeChampionships],
+  );
+
   const liveTeam =
-    storeChampionships
+    (liveChamp
+      ? [...liveChamp.teams, ...(liveChamp.serieB?.teams ?? [])].find(
+          (t) => t.name.trim().toLowerCase() === normKey,
+        )
+      : undefined) ??
+    [...storeChampionships]
       .filter((c) => (c.game ?? "lol") === activeGame)
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
       .flatMap((c) => [...c.teams, ...(c.serieB?.teams ?? [])])
-      .find((t) => t.name.trim().toLowerCase() === normKey) ?? team;
+      .find((t) => t.name.trim().toLowerCase() === normKey) ??
+    team;
 
   const roster = liveTeam.roster && liveTeam.roster.length > 0
     ? liveTeam.roster
@@ -1362,29 +1377,39 @@ export function TeamProfileDrawer({
                 ) : null}
               </div>
 
-              {!isMyClub && isSerieB && controlledClub && controlledClub.game === activeGame && (
+              {!isMyClub && isSerieB && (
                 <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-3 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
                     <div>
-                      <span className="text-muted-foreground">Apoiar clube da Série B · </span>
-                      <span className="text-foreground">
-                        Caixa da <strong>{controlledClub.teamName}</strong>:{" "}
-                        <strong className="text-emerald-300">${controlledClub.cash.toLocaleString("pt-BR")}k</strong>
-                      </span>
+                      <span className="text-muted-foreground">Orçamento de mercado: </span>
+                      <strong className="text-gold">${teamBudget.toLocaleString("pt-BR")}k</strong>
+                      {controlledClub && controlledClub.game === activeGame && (
+                        <>
+                          <span className="mx-2 text-border">|</span>
+                          <span className="text-foreground">
+                            Caixa da <strong>{controlledClub.teamName}</strong>:{" "}
+                            <strong className="text-emerald-300">
+                              ${controlledClub.cash.toLocaleString("pt-BR")}k
+                            </strong>
+                          </span>
+                        </>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowDonatePanel((v) => !v)}
-                      className="rounded border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/25 transition-colors"
-                    >
-                      {showDonatePanel ? "Fechar" : `💸 Doar p/ ${liveTeam.name}`}
-                    </button>
+                    {controlledClub && controlledClub.game === activeGame && (
+                      <button
+                        type="button"
+                        onClick={() => setShowDonatePanel((v) => !v)}
+                        className="rounded border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/25 transition-colors"
+                      >
+                        {showDonatePanel ? "Fechar" : `💸 Doar p/ ${liveTeam.name}`}
+                      </button>
+                    )}
                   </div>
 
-                  {showDonatePanel && (
+                  {showDonatePanel && controlledClub && controlledClub.game === activeGame && (
                     <div className="space-y-2 border-t border-emerald-500/20 pt-2 text-[11px] font-mono">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {[250, 500, 1000, 5000].map((preset) => (
+                        {[500, 2000, 10000, 50000].map((preset) => (
                           <button
                             key={preset}
                             type="button"
@@ -1416,6 +1441,7 @@ export function TeamProfileDrawer({
                                 targetTeamName: liveTeam.name,
                                 amountK: donateAmountK,
                                 game: activeGame,
+                                championshipId: liveChamp?.id,
                               })
                             ) {
                               setShowDonatePanel(false);
@@ -1428,6 +1454,29 @@ export function TeamProfileDrawer({
                       </div>
                     </div>
                   )}
+
+                  {(() => {
+                    const recentMoves = (liveChamp?.transferHistory ?? [])
+                      .filter(
+                        (n) =>
+                          (n.toTeam ?? "").trim().toLowerCase() === normKey ||
+                          (n.fromTeam ?? "").trim().toLowerCase() === normKey,
+                      )
+                      .slice(0, 3);
+                    if (recentMoves.length === 0) return null;
+                    return (
+                      <div className="space-y-1 border-t border-emerald-500/20 pt-2 text-[10px] font-mono text-muted-foreground">
+                        <span className="block font-bold uppercase tracking-wider text-gold/90">
+                          Últimas movimentações do clube:
+                        </span>
+                        {recentMoves.map((mv) => (
+                          <p key={mv.id} className="leading-snug text-foreground/85">
+                            • {mv.headline}
+                          </p>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -1548,6 +1597,7 @@ export function TeamProfileDrawer({
                                   targetTeamName: effectiveDonateTarget,
                                   amountK: donateAmountK,
                                   game: activeGame,
+                                  championshipId: liveChamp?.id,
                                 })
                               ) {
                                 setShowDonatePanel(false);
