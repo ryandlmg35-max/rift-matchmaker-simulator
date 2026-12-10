@@ -36,6 +36,7 @@ import {
   getPlayerContractSplits,
   getPlayerSalary,
   getTeamBaseBudget,
+  getEffectiveImportCap,
   isPlayerImport,
 } from "@/lib/lol/transfers";
 import { uid } from "@/lib/lol/generate";
@@ -698,9 +699,9 @@ export function TeamProfileDrawer({
       const replacingIsImp = replacingStarter ? isPlayerImport(replacingStarter, teamRegionEff) : false;
       const projectedImports =
         currentStarterImports + (isImp && !replacingIsImp ? 1 : 0);
-      const riotImportCap = storeCareer.riotGlobal?.importCap ?? null;
+      const effectiveImportCap = getEffectiveImportCap(storeCareer);
       const violatesRiotImportCap =
-        riotImportCap !== null && isImp && projectedImports > riotImportCap;
+        isImp && projectedImports > effectiveImportCap;
       const myBanReason =
         storeCareer.riotGlobal?.bannedClubs?.[liveTeam.name.trim().toLowerCase()];
 
@@ -710,7 +711,7 @@ export function TeamProfileDrawer({
       if (myBanReason) {
         uninterestedReason = `⛔ Embargo de Transferências pela Riot Global (${myBanReason})`;
       } else if (violatesRiotImportCap) {
-        uninterestedReason = `⚖️ Bloqueado pela Riot Global (limite atual: máx ${riotImportCap} imports)`;
+        uninterestedReason = `⚖️ Limite oficial de estrangeiros: máx ${effectiveImportCap} imports titulares`;
       } else {
         const evalRes = evaluatePlayerTransferInterest({
           player,

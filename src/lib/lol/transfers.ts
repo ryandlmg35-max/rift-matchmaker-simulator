@@ -188,6 +188,12 @@ export function getNativeCountryForRegion(regionRaw?: string): string {
 }
 
 /** Verifica se um jogador é considerado estrangeiro (import) naquela liga */
+/** Limite oficial de estrangeiros (imports) titulares por time: padrão 2 (ou decreto da Riot Global). */
+export function getEffectiveImportCap(career?: CareerLedger): number {
+  const cap = career?.riotGlobal?.importCap;
+  return typeof cap === "number" && cap >= 0 ? cap : 2;
+}
+
 export function isPlayerImport(player: Player, teamRegionRaw?: string): boolean {
   const native = getNativeCountryForRegion(teamRegionRaw);
   const pCountry = (player.country ?? "").toUpperCase();
@@ -1189,13 +1195,14 @@ function replenishSellerTeam(params: {
   // 2. Busca o melhor Agente Livre disponível para a rota dentro do orçamento e limite de imports
   const sellerBudget = getTeamBaseBudget(seller, sellerRegion, false, isSerieB, career, game);
   const currentImports = currentStarters.filter((p) => isPlayerImport(p, sellerRegion)).length;
+  const importCap = getEffectiveImportCap(career);
   let bestIdx = -1;
   let bestOvr = -1;
   for (let i = 0; i < pool.length; i++) {
     const fa = pool[i];
     if (fa.role !== soldPlayer.role) continue;
     if (usedIgns.has(fa.ign.trim().toLowerCase())) continue;
-    // Limite de imports removido — contratação livre de estrangeiros
+    if (isPlayerImport(fa, sellerRegion) && currentImports >= importCap) continue;
     const salary = getPlayerSalary(fa, sellerRegion, career, game);
     if (salary > sellerBudget * 0.55) continue;
     const ovr = playerOverall(fa);
@@ -1336,6 +1343,7 @@ function moveSingleTeam(params: {
 
   const budget = getTeamBaseBudget(team, region, false, isSerieB, career, game);
   const currentImports = starters.filter((p) => isPlayerImport(p, region)).length;
+  const importCap = getEffectiveImportCap(career);
   const ownIgns = new Set(roster.map((p) => p.ign.trim().toLowerCase()));
   const leagueIgns = new Set(
     allLeagueTeams.flatMap((t) => (ensureRoster(t) ?? []).map((p) => p.ign.trim().toLowerCase())),
@@ -1395,7 +1403,8 @@ function moveSingleTeam(params: {
         if (candOvr <= target.ovr + (buyout > 0 ? 4 : 2)) continue;
 
         const isImp = isPlayerImport(p, region);
-        void isImp; // Limite de imports removido
+        const targetIsImp = isPlayerImport(target.player, region);
+        if (isImp && !targetIsImp && currentImports >= importCap) continue;
 
         const salary = getPlayerSalary(p, region, career, game);
         const maxShare = isSerieB ? 0.58 : candOvr >= 82 ? 0.55 : 0.46;
@@ -1536,7 +1545,8 @@ function moveSingleTeam(params: {
             if (candOvr <= target.ovr + (buyout > 0 ? 4 : 2)) continue;
 
             const isImp = isPlayerImport(p, region);
-            void isImp; // Limite de imports removido
+            const targetIsImp = isPlayerImport(target.player, region);
+            if (isImp && !targetIsImp && currentImports >= importCap) continue;
 
             const salary = getPlayerSalary(p, region, career, game);
             const maxShare = isSerieB ? 0.58 : candOvr >= 82 ? 0.56 : 0.47;
@@ -1706,7 +1716,8 @@ function moveSingleTeam(params: {
     if (candOvr <= target.ovr + minJump) continue;
 
     const isImp = isPlayerImport(fa, region);
-    void isImp; // Limite de imports removido
+    const targetIsImp = isPlayerImport(target.player, region);
+    if (isImp && !targetIsImp && currentImports >= importCap) continue;
 
     const salary = getPlayerSalary(fa, region, career, game);
     // Para estrelas (OVR 82+) ou Série B investindo cota de receita, aceita alocar até 58%
@@ -2340,13 +2351,16 @@ export function processRelegationMarketReactions(params: {
         repOrigin = `${absorbedByA?.name ?? "Série A"}`;
       }
 
-      // b) Busca no pool global (Europa, Coreia, China, Américas, Brasil) compatível com a rota
+      // b) Busca no pool global (Europa, Coreia, China, Américas, Brasil) compatível com a rota e limite de 2 imports
       if (!replacement) {
+        const importCapRel = getEffectiveImportCap(career);
+        const curImportsRel = pickStarters(roster).filter((p) => isPlayerImport(p, region)).length;
         const candidates = freePool
           .filter(
             (p) =>
               p.role === star.role &&
               !usedIgns.has(p.ign.trim().toLowerCase()) &&
+              !(isPlayerImport(p, region) && curImportsRel >= importCapRel) &&
               playerOverall(p) <= Math.max(76, starOvr - 2) &&
               playerOverall(p) >= 64,
           )
@@ -2512,18 +2526,16 @@ export function runImmediateDonationRebuild(params: {
   })).filter((p) => !usedIgns.has(p.ign.trim().toLowerCase()));
 
   const allRoles: PlayerRole[] = ["top", "jungle", "mid", "adc", "support"];
-  const scoutRegions =
-    amountK >= 10000
-      ? ["LCK", "LPL", "LEC", "LCS", region]
-      : ["LCK", "LEC", region, region, "LCS"];
   const minScoutOvr =
     amountK >= 30000 ? 80 : amountK >= 10000 ? 77 : amountK >= 3000 ? 73 : 69;
   const maxScoutOvr =
     amountK >= 30000 ? 88 : amountK >= 10000 ? 84 : amountK >= 3000 ? 80 : 75;
   const batchId = `${hostChamp.id}-${Date.now()}`;
+  // Garante 10 scouts NACIONAIS (2 por rota) + 5 scouts estrangeiros (respeitando o limite de 2 imports!)
+  const intlScoutRegions = ["LCK", "LPL", "LEC", "LCS", "LCK"];
   for (let i = 0; i < 15; i++) {
     const role = allRoles[i % allRoles.length];
-    const scoutReg = scoutRegions[i % scoutRegions.length];
+    const scoutReg = i < 10 ? region : intlScoutRegions[i - 10];
     const baseOvr =
       minScoutOvr + Math.floor(Math.random() * Math.max(1, maxScoutOvr - minScoutOvr + 1));
     const prospect = generateAcademyRookie({
@@ -2573,6 +2585,9 @@ export function runImmediateDonationRebuild(params: {
 
     const currentStarter = starterByRole.get(targetRole);
     const currentOvr = currentStarter ? playerOverall(currentStarter) : 0;
+    const importCap = getEffectiveImportCap(career);
+    const currentImports = starters.filter((p) => isPlayerImport(p, region)).length;
+    const currentIsImp = currentStarter ? isPlayerImport(currentStarter, region) : false;
 
     // Busca o MELHOR reforço real para `targetRole` dentro do orçamento (sem sorteio que pula!)
     type Pick =
@@ -2614,6 +2629,8 @@ export function runImmediateDonationRebuild(params: {
             if (p.role !== targetRole) continue;
             const pKey = p.ign.trim().toLowerCase();
             if (ownIgns.has(pKey) || lockedIgns.has(pKey)) continue;
+            const candIsImp = isPlayerImport(p, region);
+            if (candIsImp && !currentIsImp && currentImports >= importCap) continue;
             const pOvr = playerOverall(p);
             if (pOvr <= currentOvr + 1) continue;
             const salary = getPlayerSalary(p, region, career, game);
@@ -2658,6 +2675,8 @@ export function runImmediateDonationRebuild(params: {
       if (fa.role !== targetRole) continue;
       const pKey = fa.ign.trim().toLowerCase();
       if (ownIgns.has(pKey) || lockedIgns.has(pKey)) continue;
+      const candIsImp = isPlayerImport(fa, region);
+      if (candIsImp && !currentIsImp && currentImports >= importCap) continue;
       const pOvr = playerOverall(fa);
       if (pOvr <= currentOvr) continue;
       const salary = getPlayerSalary(fa, region, career, game);
