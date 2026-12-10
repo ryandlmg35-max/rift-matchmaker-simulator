@@ -961,15 +961,25 @@ export function evaluatePlayerTransferInterest(params: {
     game,
   });
 
+  const warChest = targetTeam.budget ?? 0;
+  const isMegaProject = warChest >= 10000; // $10M+ (projeto milionário)
+  const isRichProject = warChest >= 3000;  // $3M+ (caixa reforçado)
+
   // 1. Vontade de ser CAMPEÃO (especialmente estrelas e veteranos 24+)
   if (pOvr >= 82 || age >= 25) {
-    // Na Série B: agentes livres, reservas ou insatisfeitos aceitam até OVR 81;
-    // apenas superestrelas (82+) ou titulares satisfeitos de Série A (79+) recusam.
-    const serieBMaxOvr = !fromTeam || player.sub || departure.wantsToLeave ? 82 : 79;
+    // Na Série B: projetos milionários convencem estrelas pelo salário;
+    // clubes comuns atraem livres/reservas até OVR 81 e titulares até 78.
+    const serieBMaxOvr = isMegaProject
+      ? 96
+      : isRichProject
+        ? 87
+        : !fromTeam || player.sub || departure.wantsToLeave
+          ? 82
+          : 79;
     if (isSerieB && pOvr >= serieBMaxOvr && !departure.benchedInMajor) {
       return { accepts: false, rejectionReason: "Não aceita jogar a Série B" };
     }
-    if (pOvr >= 82 && culture < 38 && !hasTitles) {
+    if (pOvr >= 82 && culture < 38 && !hasTitles && !isMegaProject) {
       return { accepts: false, rejectionReason: "Vestiário em crise para o nível dele" };
     }
     const minTeamLevel = departure.wantsToLeave
@@ -977,7 +987,7 @@ export function evaluatePlayerTransferInterest(params: {
       : pOvr >= 86
         ? pOvr - 11
         : pOvr - 13;
-    if (!isSerieB && projectedAvgOvr < minTeamLevel && teamPrestige < 56 && !hasTitles) {
+    if (!isSerieB && !isMegaProject && projectedAvgOvr < minTeamLevel && teamPrestige < 56 && !hasTitles) {
       return { accepts: false, rejectionReason: "Exige elenco/prestígio para brigar por título" };
     }
   }
@@ -1006,6 +1016,8 @@ export function evaluatePlayerTransferInterest(params: {
       (projectedAvgOvr >= 68 || teamPrestige >= 52 || hasTitles || culture >= 55);
 
     const betterProject =
+      isMegaProject ||
+      (isRichProject && pOvr <= 86) ||
       escapedToContender ||
       projectedAvgOvr >= fromAvgOvr - 1.5 ||
       teamPrestige >= fromPrestige + 4 ||
@@ -1021,13 +1033,15 @@ export function evaluatePlayerTransferInterest(params: {
   }
 
   // 4. Gringo de alto nível (import) só atravessa o oceano por projeto sólido —
-  // mas aceita se estiver preso em time ruim / reserva de liga Major buscando Mundial!
+  // mas aceita se estiver preso em time ruim / reserva de liga Major buscando Mundial,
+  // ou se o clube oferecer projeto milionário!
   if (isImport && pOvr >= 80) {
-    if (isSerieB && pOvr >= 83) {
+    const serieBImportMax = isMegaProject ? 96 : isRichProject ? 87 : 83;
+    if (isSerieB && pOvr >= serieBImportMax) {
       return { accepts: false, rejectionReason: "Import de elite não joga a Série B" };
     }
     const minAvg = departure.wantsToLeave ? 68 : 73;
-    if (!isSerieB && projectedAvgOvr < minAvg && teamPrestige < 54 && culture < 52 && !hasTitles) {
+    if (!isSerieB && !isMegaProject && projectedAvgOvr < minAvg && teamPrestige < 54 && culture < 52 && !hasTitles) {
       return { accepts: false, rejectionReason: "Import de elite exige projeto mais forte" };
     }
   }
@@ -1887,10 +1901,11 @@ export function runAutonomousMarket(params: {
     // Embaralha a ordem para que toda a divisão tenha vez de contratar, não só os primeiros da lista
     const shuffledOrder = [...teams].sort(() => Math.random() - 0.5);
     for (const original of shuffledOrder) {
-      if (movesCount >= maxMoves) break;
-      if (Math.random() > moveChance) continue;
       const liveTeam = current.find((t) => t.id === original.id);
       if (!liveTeam) continue;
+      const isRichSerieB = isSerieB && (liveTeam.budget ?? 0) >= 2500;
+      if (!isRichSerieB && movesCount >= maxMoves) break;
+      if (!isRichSerieB && Math.random() > moveChance) continue;
       const res = moveSingleTeam({
         team: liveTeam,
         allLeagueTeams: current,
@@ -2398,4 +2413,192 @@ export function processRelegationMarketReactions(params: {
     );
 
   return { teamsA: ensureAll(nextA, "relA"), teamsB: ensureAll(nextB, "relB"), news };
+}
+
+/**
+ * Reforma IMEDIATA de elenco quando um clube da Série B recebe uma doação relevante:
+ * o time sai às compras na hora (1 a 5 reforços conforme o valor doado), buscando
+ * jogadores no mercado global, na Série A doméstica (sem mexer no clube do usuário)
+ * e em scouts/agentes livres compatíveis com o novo poder financeiro.
+ */
+export function runImmediateDonationRebuild(params: {
+  championships: Championship[];
+  targetTeamName: string;
+  amountK: number;
+  game: GameId;
+  career?: CareerLedger;
+  controlledTeamName?: string;
+}): {
+  updatedChampionships: Championship[];
+  signedNames: string[];
+  totalSpentK: number;
+} {
+  const { championships, targetTeamName, amountK, game, career, controlledTeamName } = params;
+  const targetSignings =
+    amountK >= 30000
+      ? 5
+      : amountK >= 15000
+        ? 4
+        : amountK >= 5000
+          ? 3
+          : amountK >= 1500
+            ? 2
+            : amountK >= 300
+              ? 1
+              : 0;
+
+  if (targetSignings === 0) {
+    return { updatedChampionships: championships, signedNames: [], totalSpentK: 0 };
+  }
+
+  const targetKey = targetTeamName.trim().toLowerCase();
+  const controlledKey = (controlledTeamName ?? "").trim().toLowerCase();
+  const hostChamp = championships.find(
+    (c) =>
+      (c.game ?? "lol") === game &&
+      c.serieB?.teams.some((t) => t.name.trim().toLowerCase() === targetKey),
+  );
+  if (!hostChamp || !hostChamp.serieB) {
+    return { updatedChampionships: championships, signedNames: [], totalSpentK: 0 };
+  }
+
+  const region = hostChamp.region || "CBLOL";
+  const allGlobalTeams: Team[] = championships.flatMap((c) => [
+    ...c.teams,
+    ...(c.serieB?.teams ?? []),
+  ]);
+  const usedIgns = collectUsedIgns(allGlobalTeams);
+  const lockedIgns = new Set<string>();
+
+  // Exclui o clube controlado pelo usuário de todas as fontes vendedoras
+  const externalLeagues = buildExternalLeagues(hostChamp, championships, game).map((ext) => ({
+    ...ext,
+    teams: ext.teams.filter((t) => !controlledKey || t.name.trim().toLowerCase() !== controlledKey),
+    serieBTeams: ext.serieBTeams.filter(
+      (t) => !controlledKey || t.name.trim().toLowerCase() !== controlledKey,
+    ),
+  }));
+
+  const domesticSerieAEntry: MutableExternalLeague = {
+    champ: hostChamp,
+    region,
+    teams: hostChamp.teams
+      .filter((t) => !controlledKey || t.name.trim().toLowerCase() !== controlledKey)
+      .map((t) => ({ ...t, roster: ensureRoster(t) })),
+    serieBTeams: [],
+  };
+  const leagueSources: MutableExternalLeague[] = [domesticSerieAEntry, ...externalLeagues];
+
+  // Pool de agentes livres + scouts proporcionais ao tamanho da doação
+  const pool: Player[] = GLOBAL_FREE_AGENT_POOL.map((fa, i) => ({
+    ...fa,
+    id: `fa_don_${i + 1}_${Date.now()}`,
+  })).filter((p) => !usedIgns.has(p.ign.trim().toLowerCase()));
+
+  const roles: PlayerRole[] = ["top", "jungle", "mid", "adc", "support"];
+  const scoutRegions =
+    amountK >= 10000
+      ? ["LCK", "LPL", "LEC", "LCS", region]
+      : ["LCK", "LEC", region, region, "LCS"];
+  const minScoutOvr = amountK >= 20000 ? 78 : amountK >= 5000 ? 74 : 70;
+  const maxScoutOvr = amountK >= 20000 ? 86 : amountK >= 5000 ? 82 : 77;
+  const batchId = `${hostChamp.id}-${Date.now()}`;
+  for (let i = 0; i < 15; i++) {
+    const role = roles[i % roles.length];
+    const scoutReg = scoutRegions[i % scoutRegions.length];
+    const baseOvr =
+      minScoutOvr + Math.floor(Math.random() * Math.max(1, maxScoutOvr - minScoutOvr + 1));
+    const prospect = generateAcademyRookie({
+      role,
+      region: scoutReg,
+      seedKey: `don-scout-${batchId}-${i}`,
+      baseOverall: baseOvr,
+      usedIgns,
+    });
+    usedIgns.add(prospect.ign.trim().toLowerCase());
+    pool.push(prospect);
+  }
+  pool.sort(() => Math.random() - 0.5);
+
+  let serieBList: Team[] = hostChamp.serieB.teams.map((t) => ({ ...t, roster: ensureRoster(t) }));
+  const news: TransferNews[] = [];
+  const externalUpdates: ExternalLeagueUpdate[] = [];
+  const signedNames: string[] = [];
+  let totalSpentK = 0;
+
+  for (let step = 0; step < targetSignings; step++) {
+    const buyer = serieBList.find((t) => t.name.trim().toLowerCase() === targetKey);
+    if (!buyer) break;
+
+    const res = moveSingleTeam({
+      team: buyer,
+      allLeagueTeams: serieBList,
+      pool,
+      region,
+      career,
+      game,
+      isSerieB: true,
+      externalLeagues: leagueSources,
+      usedIgns,
+      lockedIgns,
+    });
+
+    if (!res.newsItem || res.newsItem.kind === "release") break;
+
+    const cost = Math.max(0, Math.round(res.newsItem.value ?? 0));
+    totalSpentK += cost;
+    signedNames.push(`${res.newsItem.playerIgn} (${res.newsItem.role.toUpperCase()})`);
+    news.push(res.newsItem);
+
+    // Desconta o gasto real do orçamento do comprador (sem deixar abaixo do piso da Série B)
+    serieBList = res.updatedAllTeams.map((t) => {
+      if (t.name.trim().toLowerCase() !== targetKey) return t;
+      const curB = t.budget ?? getTeamBaseBudget(t, region, false, true, career, game);
+      return {
+        ...t,
+        budget: Math.max(600, curB - cost),
+        players: (t.roster ?? []).filter((p) => !p.sub).map((p) => p.ign),
+      };
+    });
+
+    for (const extUpd of res.externalUpdates) {
+      if (extUpd.championshipId !== hostChamp.id) {
+        externalUpdates.push(extUpd);
+      }
+    }
+  }
+
+  if (signedNames.length === 0) {
+    return { updatedChampionships: championships, signedNames: [], totalSpentK: 0 };
+  }
+
+  // Mescla atualizações da Série A doméstica (preservando o clube controlado intacto)
+  const domAById = new Map(domesticSerieAEntry.teams.map((t) => [t.id, t]));
+  const nextHostTeamsA = hostChamp.teams.map((t) => {
+    const updated = domAById.get(t.id);
+    if (!updated) return t;
+    return ensureFullFiveStarters(updated, region, usedIgns, `donA:${hostChamp.id}`);
+  });
+  const nextHostTeamsB = serieBList.map((t) =>
+    controlledKey && t.name.trim().toLowerCase() === controlledKey
+      ? t
+      : ensureFullFiveStarters(t, region, usedIgns, `donB:${hostChamp.id}`),
+  );
+
+  let nextChamps = championships.map((c) => {
+    if (c.id !== hostChamp.id) return c;
+    return {
+      ...c,
+      teams: nextHostTeamsA,
+      serieB: c.serieB ? { ...c.serieB, teams: nextHostTeamsB } : c.serieB,
+      transferHistory: [...news, ...(c.transferHistory ?? [])].slice(0, 40),
+      updatedAt: Date.now(),
+    };
+  });
+
+  if (externalUpdates.length > 0) {
+    nextChamps = applyExternalUpdatesToChampionships(nextChamps, externalUpdates);
+  }
+
+  return { updatedChampionships: nextChamps, signedNames, totalSpentK };
 }

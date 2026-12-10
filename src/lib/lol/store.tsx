@@ -132,6 +132,7 @@ import {
   isLegacyClonedPlayer,
   processRelegationMarketReactions,
   runGlobalTransferWindow as executeGlobalTransferWindow,
+  runImmediateDonationRebuild,
   runMidSplitMarketTick,
   type ExternalLeagueUpdate,
 } from "./transfers";
@@ -3595,50 +3596,65 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         };
       });
 
-      setChampionships((prev) =>
-        prev.map((c) => {
-          if ((c.game ?? "lol") !== targetGame || !c.serieB) return c;
-          const hasTarget = c.serieB.teams.some((t) => normClubKey(t.name) === targetKey);
-          if (!hasTarget) return c;
-          const nextSerieBTeams = c.serieB.teams.map((t) => {
-            if (normClubKey(t.name) !== targetKey) return t;
-            const currentBudget = getTeamBaseBudget(
-              t,
-              c.region,
-              false,
-              true,
-              careerRef.current,
-              targetGame,
-            );
-            return {
-              ...t,
-              budget: currentBudget + amount,
-              culture: Math.min(95, (t.culture ?? 50) + 3),
-            };
-          });
-          const donationNews = {
-            id: uid(),
-            headline: `💸 APORTE SOLIDÁRIO: ${club.teamName} doou $${amount.toLocaleString("pt-BR")}k para o orçamento de contratações da ${resolvedName} (Série B)!`,
-            fromTeam: club.teamName,
-            toTeam: resolvedName,
-            playerIgn: "Aporte Financeiro",
-            role: "mid" as const,
-            kind: "signing" as const,
-            value: amount,
-            date: new Date().toISOString(),
-          };
+      const credited = championshipsRef.current.map((c) => {
+        if ((c.game ?? "lol") !== targetGame || !c.serieB) return c;
+        const hasTarget = c.serieB.teams.some((t) => normClubKey(t.name) === targetKey);
+        if (!hasTarget) return c;
+        const nextSerieBTeams = c.serieB.teams.map((t) => {
+          if (normClubKey(t.name) !== targetKey) return t;
+          const currentBudget = getTeamBaseBudget(
+            t,
+            c.region,
+            false,
+            true,
+            careerRef.current,
+            targetGame,
+          );
           return {
-            ...c,
-            serieB: { ...c.serieB, teams: nextSerieBTeams },
-            transferHistory: [donationNews, ...(c.transferHistory ?? [])].slice(0, 40),
-            updatedAt: Date.now(),
+            ...t,
+            budget: currentBudget + amount,
+            culture: Math.min(95, (t.culture ?? 50) + 3),
           };
-        }),
+        });
+        const donationNews = {
+          id: uid(),
+          headline: `💸 APORTE SOLIDÁRIO: ${club.teamName} doou $${amount.toLocaleString("pt-BR")}k para o orçamento de contratações da ${resolvedName} (Série B)!`,
+          fromTeam: club.teamName,
+          toTeam: resolvedName,
+          playerIgn: "Aporte Financeiro",
+          role: "mid" as const,
+          kind: "signing" as const,
+          value: amount,
+          date: new Date().toISOString(),
+        };
+        return {
+          ...c,
+          serieB: { ...c.serieB, teams: nextSerieBTeams },
+          transferHistory: [donationNews, ...(c.transferHistory ?? [])].slice(0, 40),
+          updatedAt: Date.now(),
+        };
+      });
+
+      const rebuild = runImmediateDonationRebuild({
+        championships: credited,
+        targetTeamName: resolvedName,
+        amountK: amount,
+        game: targetGame,
+        career: careerRef.current,
+        controlledTeamName: club.teamName,
+      });
+      const finalChamps = rebuild.updatedChampionships.map((item) =>
+        ensureCompleteChampionshipRosters(item, club.teamName),
       );
+      championshipsRef.current = finalChamps;
+      setChampionships(finalChamps);
 
       toast.success(`💸 Doação enviada para ${resolvedName}!`, {
-        description: `$${amount.toLocaleString("pt-BR")}k transferidos do caixa da ${club.teamName} para o orçamento de mercado da ${resolvedName} na Série B.`,
-        duration: 5000,
+        description:
+          rebuild.signedNames.length > 0
+            ? `$${amount.toLocaleString("pt-BR")}k transferidos · Reforma imediata: ${rebuild.signedNames.join(", ")}.`
+            : `$${amount.toLocaleString("pt-BR")}k transferidos do caixa da ${club.teamName} para o orçamento de mercado da ${resolvedName} na Série B.`,
+        duration: 6500,
       });
       return true;
     },
