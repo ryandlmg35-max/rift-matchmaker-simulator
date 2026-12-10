@@ -1744,9 +1744,9 @@ function fillMissingStarterRoles(
   usedIgns: Set<string>,
   seedPrefix: string,
 ): Team {
-  if (!t.roster || t.roster.length === 0) return t;
-  const next = [...t.roster];
-  let changed = false;
+  const base = t.roster && t.roster.length > 0 ? t.roster : (ensureRoster(t) ?? []);
+  const next = [...base];
+  let changed = !t.roster || t.roster.length === 0;
 
   for (const role of ALL_STARTER_ROLES) {
     const hasStarter = next.some((p) => !p.sub && p.role === role);
@@ -2273,6 +2273,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ),
         );
       }
+      const controlledName = loadCareer().controlledClub?.teamName;
+      next = next.map((c) => ensureCompleteChampionshipRosters(c, controlledName));
     } catch {
       /* ignore */
     }
@@ -4327,7 +4329,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (externalUpdates.length > 0) {
         nextList = applyExternalUpdatesToChampionships(nextList, externalUpdates);
       }
-      return syncTeamRostersAcrossChampionships(nextList, next);
+      return syncTeamRostersAcrossChampionships(nextList, next).map((item) =>
+        ensureCompleteChampionshipRosters(item, careerRef.current.controlledClub?.teamName),
+      );
     });
     if (ok) {
       const targetChamp = championshipsRef.current.find((x) => x.id === championshipId);
@@ -4345,7 +4349,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       game,
       career: careerRef.current,
     });
-    setChampionships(res.updatedChampionships);
+    const controlledName = careerRef.current.controlledClub?.teamName;
+    setChampionships(
+      res.updatedChampionships.map((item) =>
+        ensureCompleteChampionshipRosters(item, controlledName),
+      ),
+    );
     return res.totalMoves;
   }, [championships]);
 

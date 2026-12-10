@@ -1079,6 +1079,43 @@ function buildExternalLeagues(
     }));
 }
 
+function ensureFullFiveStarters(
+  team: Team,
+  fallbackRegion: string,
+  usedIgns: Set<string>,
+  seedPrefix: string,
+): Team {
+  const roles: PlayerRole[] = ["top", "jungle", "mid", "adc", "support"];
+  const base = team.roster && team.roster.length > 0 ? [...team.roster] : [...(ensureRoster(team) ?? [])];
+  let changed = !team.roster || team.roster.length === 0;
+
+  for (const role of roles) {
+    if (base.some((p) => !p.sub && p.role === role)) continue;
+    const subIdx = base.findIndex((p) => p.sub && p.role === role);
+    if (subIdx >= 0) {
+      base[subIdx] = { ...base[subIdx], sub: false };
+      changed = true;
+      continue;
+    }
+    const rookie = generateAcademyRookie({
+      role,
+      region: team.region || fallbackRegion,
+      seedKey: `${seedPrefix}:${team.id}:${role}`,
+      usedIgns,
+    });
+    usedIgns.add(rookie.ign.trim().toLowerCase());
+    base.push({ ...rookie, sub: false });
+    changed = true;
+  }
+
+  if (!changed) return team;
+  return {
+    ...team,
+    roster: base,
+    players: base.filter((p) => !p.sub).map((p) => p.ign),
+  };
+}
+
 /**
  * Repõe automaticamente o elenco de um time de outra liga que perdeu um jogador
  * (mesmo se a liga ainda não tiver sido simulada).
@@ -1955,9 +1992,17 @@ export function runAutonomousMarket(params: {
     updatedTeamsA = domesticSerieAEntry.teams;
   }
 
+  const controlledNorm = career?.controlledClub?.teamName.trim().toLowerCase() ?? "";
+  const finalizeTeams = (list: Team[], tag: string) =>
+    list.map((t) =>
+      controlledNorm && t.name.trim().toLowerCase() === controlledNorm
+        ? t
+        : ensureFullFiveStarters(t, region, usedIgns, `${tag}:${championship.id}`),
+    );
+
   return {
-    updatedTeams: updatedTeamsA,
-    updatedSerieBTeams: updatedTeamsB,
+    updatedTeams: finalizeTeams(updatedTeamsA, "mktA"),
+    updatedSerieBTeams: updatedTeamsB ? finalizeTeams(updatedTeamsB, "mktB") : undefined,
     news,
     remainingFreeAgents: pool,
     externalUpdates,
@@ -2345,5 +2390,12 @@ export function processRelegationMarketReactions(params: {
     }
   }
 
-  return { teamsA: nextA, teamsB: nextB, news };
+  const ensureAll = (list: Team[], tag: string) =>
+    list.map((t) =>
+      controlledNorm && t.name.trim().toLowerCase() === controlledNorm
+        ? t
+        : ensureFullFiveStarters(t, region, usedIgns, tag),
+    );
+
+  return { teamsA: ensureAll(nextA, "relA"), teamsB: ensureAll(nextB, "relB"), news };
 }
