@@ -71,15 +71,15 @@ export function getTeamBaseBudget(
   // Penalidade de 2ª divisão
   if (isSerieB) base = Math.round(base * 0.72);
   // Impacto real da receita mensal fixa:
-  // Série A (200M) tem poder total; paraquedas (15M, 1 split) dá vantagem real;
-  // cota mínima da Série B (6M) garante poder de compra efetivo na janela.
+  // Série A (200M/mês) tem forte superioridade financeira (1.65x);
+  // paraquedas (15M, 1 split) dá 1.30x; cota mínima da Série B (6M) dá 1.15x.
   if (typeof team.monthlyRevenueM === "number") {
     if (team.monthlyRevenueM >= 150) {
-      base = Math.round(base * 1.35);
+      base = Math.round(base * 1.65);
     } else if (team.monthlyRevenueM >= 12 && isSerieB) {
-      base = Math.round(base * 1.32);
+      base = Math.round(base * 1.30);
     } else if (team.monthlyRevenueM >= 5 && isSerieB) {
-      base = Math.round(base * 1.18);
+      base = Math.round(base * 1.15);
     }
   }
 
@@ -968,24 +968,29 @@ export function evaluatePlayerTransferInterest(params: {
   });
 
   const warChest = targetTeam.budget ?? 0;
-  const isMegaProject = warChest >= 10000; // $10M+ (projeto milionário)
-  const isRichProject = warChest >= 3000;  // $3M+ (caixa reforçado)
+  const isRichProject = warChest >= 3000; // $3M+ (caixa reforçado dentro do FFP)
+
+  // Escudo de Elite da Série A (Decreto Riot Global #3):
+  // Estrelas OVR 83+ NÃO aceitam jogar a Série B, mesmo com caixa alto.
+  if (isSerieB && pOvr >= 83) {
+    return {
+      accepts: false,
+      rejectionReason: "Estrela OVR 83+ prioriza a Série A / Tier 1",
+    };
+  }
 
   // 1. Vontade de ser CAMPEÃO (especialmente estrelas e veteranos 24+)
   if (pOvr >= 82 || age >= 25) {
-    // Na Série B: projetos milionários convencem estrelas pelo salário;
-    // clubes comuns atraem livres/reservas até OVR 81 e titulares até 78.
-    const serieBMaxOvr = isMegaProject
-      ? 96
-      : isRichProject
-        ? 87
-        : !fromTeam || player.sub || departure.wantsToLeave
-          ? 82
-          : 79;
+    // Na Série B: projetos reforçados atraem até OVR 82; clubes comuns atraem livres/reservas até 81 e titulares até 78.
+    const serieBMaxOvr = isRichProject
+      ? 83
+      : !fromTeam || player.sub || departure.wantsToLeave
+        ? 82
+        : 79;
     if (isSerieB && pOvr >= serieBMaxOvr && !departure.benchedInMajor) {
       return { accepts: false, rejectionReason: "Não aceita jogar a Série B" };
     }
-    if (pOvr >= 82 && culture < 38 && !hasTitles && !isMegaProject) {
+    if (pOvr >= 82 && culture < 38 && !hasTitles) {
       return { accepts: false, rejectionReason: "Vestiário em crise para o nível dele" };
     }
     const minTeamLevel = departure.wantsToLeave
@@ -993,7 +998,7 @@ export function evaluatePlayerTransferInterest(params: {
       : pOvr >= 86
         ? pOvr - 11
         : pOvr - 13;
-    if (!isSerieB && !isMegaProject && projectedAvgOvr < minTeamLevel && teamPrestige < 56 && !hasTitles) {
+    if (!isSerieB && projectedAvgOvr < minTeamLevel && teamPrestige < 56 && !hasTitles) {
       return { accepts: false, rejectionReason: "Exige elenco/prestígio para brigar por título" };
     }
   }
@@ -1022,8 +1027,7 @@ export function evaluatePlayerTransferInterest(params: {
       (projectedAvgOvr >= 68 || teamPrestige >= 52 || hasTitles || culture >= 55);
 
     const betterProject =
-      isMegaProject ||
-      (isRichProject && pOvr <= 86) ||
+      (isRichProject && pOvr <= 81) ||
       escapedToContender ||
       projectedAvgOvr >= fromAvgOvr - 1.5 ||
       teamPrestige >= fromPrestige + 4 ||
@@ -1039,15 +1043,14 @@ export function evaluatePlayerTransferInterest(params: {
   }
 
   // 4. Gringo de alto nível (import) só atravessa o oceano por projeto sólido —
-  // mas aceita se estiver preso em time ruim / reserva de liga Major buscando Mundial,
-  // ou se o clube oferecer projeto milionário!
+  // mas aceita se estiver preso em time ruim / reserva de liga Major buscando Mundial!
+  // Na Série B, o escudo OVR 83+ impede imports de super-elite de descerem de divisão.
   if (isImport && pOvr >= 80) {
-    const serieBImportMax = isMegaProject ? 96 : isRichProject ? 87 : 83;
-    if (isSerieB && pOvr >= serieBImportMax) {
-      return { accepts: false, rejectionReason: "Import de elite não joga a Série B" };
+    if (isSerieB && pOvr >= 83) {
+      return { accepts: false, rejectionReason: "Import OVR 83+ prioriza a Série A / Tier 1" };
     }
     const minAvg = departure.wantsToLeave ? 68 : 73;
-    if (!isSerieB && !isMegaProject && projectedAvgOvr < minAvg && teamPrestige < 54 && culture < 52 && !hasTitles) {
+    if (!isSerieB && projectedAvgOvr < minAvg && teamPrestige < 54 && culture < 52 && !hasTitles) {
       return { accepts: false, rejectionReason: "Import de elite exige projeto mais forte" };
     }
   }
@@ -1903,10 +1906,12 @@ export function runAutonomousMarket(params: {
     leagueSources: MutableExternalLeague[] = externalLeagues,
   ): Team[] => {
     let current = [...teams];
-    const moveChance = isSerieB ? 0.72 : intensity === "aggressive" ? 0.42 : 0.30;
+    // Série A com 200M/mês atua com mais força na janela para proteger a elite;
+    // Série B mantém atividade alta dentro do teto de Fair Play Financeiro.
+    const moveChance = isSerieB ? 0.65 : intensity === "aggressive" ? 0.52 : 0.45;
     const maxMoves = isSerieB
-      ? Math.max(4, Math.ceil(teams.length * 0.75))
-      : Math.max(2, Math.ceil(teams.length * 0.35));
+      ? Math.max(4, Math.ceil(teams.length * 0.70))
+      : Math.max(3, Math.ceil(teams.length * 0.50));
     let movesCount = 0;
 
     // Embaralha a ordem para que toda a divisão tenha vez de contratar, não só os primeiros da lista
@@ -2429,11 +2434,13 @@ export function processRelegationMarketReactions(params: {
   return { teamsA: ensureAll(nextA, "relA"), teamsB: ensureAll(nextB, "relB"), news };
 }
 
+/** Teto oficial de Fair Play Financeiro (FFP) por aporte/doação na Série B: $5.000k ($5M). */
+export const SERIE_B_FFP_CAP_K = 5000;
+
 /**
  * Reforma IMEDIATA e DETERMINÍSTICA de elenco quando um clube da Série B recebe uma doação:
- * o time analisa as rotas mais fracas (ou faltantes) e contrata na hora de 1 a 5 reforços
- * proporcionais ao valor doado, buscando no mercado global, na Série A doméstica (sem mexer
- * no clube do usuário) e em scouts/agentes livres compatíveis com o novo orçamento.
+ * respeita o teto de Fair Play Financeiro ($5M efetivos) e o Escudo OVR 83+ da Série A,
+ * contratando na hora de 1 a 3 reforços proporcionais ao valor efetivo pós-FFP.
  */
 export function runImmediateDonationRebuild(params: {
   championships: Championship[];
@@ -2450,18 +2457,15 @@ export function runImmediateDonationRebuild(params: {
 } {
   const { championships, championshipId, targetTeamName, amountK, game, career, controlledTeamName } =
     params;
+  const effectiveAmountK = Math.min(amountK, SERIE_B_FFP_CAP_K);
   const targetSignings =
-    amountK >= 30000
-      ? 5
-      : amountK >= 15000
-        ? 4
-        : amountK >= 5000
-          ? 3
-          : amountK >= 1500
-            ? 2
-            : amountK >= 300
-              ? 1
-              : 0;
+    effectiveAmountK >= 4000
+      ? 3
+      : effectiveAmountK >= 1500
+        ? 2
+        : effectiveAmountK >= 300
+          ? 1
+          : 0;
 
   if (targetSignings === 0) {
     return { updatedChampionships: championships, signedNames: [], totalSpentK: 0 };
@@ -2526,10 +2530,9 @@ export function runImmediateDonationRebuild(params: {
   })).filter((p) => !usedIgns.has(p.ign.trim().toLowerCase()));
 
   const allRoles: PlayerRole[] = ["top", "jungle", "mid", "adc", "support"];
-  const minScoutOvr =
-    amountK >= 30000 ? 80 : amountK >= 10000 ? 77 : amountK >= 3000 ? 73 : 69;
-  const maxScoutOvr =
-    amountK >= 30000 ? 88 : amountK >= 10000 ? 84 : amountK >= 3000 ? 80 : 75;
+  // Scouts pós-FFP limitados abaixo do Escudo OVR 83+ da Série A (máx OVR 80 na Série B)
+  const minScoutOvr = effectiveAmountK >= 3500 ? 73 : effectiveAmountK >= 1500 ? 71 : 68;
+  const maxScoutOvr = effectiveAmountK >= 3500 ? 80 : effectiveAmountK >= 1500 ? 77 : 74;
   const batchId = `${hostChamp.id}-${Date.now()}`;
   // Garante 10 scouts NACIONAIS (2 por rota) + 5 scouts estrangeiros (respeitando o limite de 2 imports!)
   const intlScoutRegions = ["LCK", "LPL", "LEC", "LCS", "LCK"];
@@ -2678,6 +2681,8 @@ export function runImmediateDonationRebuild(params: {
       const candIsImp = isPlayerImport(fa, region);
       if (candIsImp && !currentIsImp && currentImports >= importCap) continue;
       const pOvr = playerOverall(fa);
+      // Escudo OVR 83+ da Série A também vale para agentes livres/scouts na Série B
+      if (pOvr >= 83) continue;
       if (pOvr <= currentOvr) continue;
       const salary = getPlayerSalary(fa, region, career, game);
       if (salary > maxSpendThisSlot || salary > remainingBudget) continue;

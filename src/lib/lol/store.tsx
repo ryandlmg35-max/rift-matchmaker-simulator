@@ -135,6 +135,7 @@ import {
   runGlobalTransferWindow as executeGlobalTransferWindow,
   runImmediateDonationRebuild,
   runMidSplitMarketTick,
+  SERIE_B_FFP_CAP_K,
   type ExternalLeagueUpdate,
 } from "./transfers";
 
@@ -3610,10 +3611,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         };
       });
 
+      // Fair Play Financeiro (FFP — Decreto Riot Global #2):
+      // Aporte efetivo na Série B limitado a $5.000k ($5M); 50% do excedente vira
+      // Fundo de Solidariedade distribuído igualmente entre os clubes da Série A da liga.
+      const serieBCreditK = Math.min(amount, SERIE_B_FFP_CAP_K);
+      const ffpExcessK = Math.max(0, amount - SERIE_B_FFP_CAP_K);
+      const solidarityPoolK = Math.round(ffpExcessK * 0.5);
+      const donorKey = normClubKey(club.teamName);
+      let solidarityPerSerieAK = 0;
+
       const credited = championshipsRef.current.map((c) => {
         if ((c.game ?? "lol") !== targetGame || !c.serieB) return c;
         const hasTarget = c.serieB.teams.some((t) => normClubKey(t.name) === targetKey);
         if (!hasTarget) return c;
+
         const nextSerieBTeams = c.serieB.teams.map((t) => {
           if (normClubKey(t.name) !== targetKey) return t;
           const currentBudget = getTeamBaseBudget(
@@ -3626,25 +3637,63 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           );
           return {
             ...t,
-            budget: currentBudget + amount,
+            budget: currentBudget + serieBCreditK,
             culture: Math.min(95, (t.culture ?? 50) + 3),
           };
         });
+
+        let nextSerieATeams = c.teams;
+        const extraNews = [];
+        if (solidarityPoolK > 0) {
+          const eligibleA = c.teams.filter((t) => normClubKey(t.name) !== donorKey);
+          if (eligibleA.length > 0) {
+            const share = Math.max(1, Math.round(solidarityPoolK / eligibleA.length));
+            solidarityPerSerieAK = share;
+            nextSerieATeams = c.teams.map((t) => {
+              if (normClubKey(t.name) === donorKey) return t;
+              const curBudgetA = getTeamBaseBudget(
+                t,
+                c.region,
+                false,
+                false,
+                careerRef.current,
+                targetGame,
+              );
+              return { ...t, budget: curBudgetA + share };
+            });
+            extraNews.push({
+              id: uid(),
+              headline: `⚖️ FAIR PLAY FINANCEIRO (FFP): Aporte de $${amount.toLocaleString("pt-BR")}k passou do teto de $${SERIE_B_FFP_CAP_K.toLocaleString("pt-BR")}k na Série B — cada clube da Série A recebeu +$${share.toLocaleString("pt-BR")}k de Fundo de Solidariedade!`,
+              fromTeam: "Riot Global (FFP)",
+              toTeam: "Clubes da Série A",
+              playerIgn: "Fundo FFP",
+              role: "mid" as const,
+              kind: "signing" as const,
+              value: solidarityPoolK,
+              date: new Date().toISOString(),
+            });
+          }
+        }
+
         const donationNews = {
           id: uid(),
-          headline: `💸 APORTE SOLIDÁRIO: ${club.teamName} doou $${amount.toLocaleString("pt-BR")}k para o orçamento de contratações da ${resolvedName} (Série B)!`,
+          headline:
+            ffpExcessK > 0
+              ? `💸 APORTE SOLIDÁRIO (FFP): ${club.teamName} doou $${amount.toLocaleString("pt-BR")}k — ${resolvedName} (Série B) recebeu o teto de $${serieBCreditK.toLocaleString("pt-BR")}k.`
+              : `💸 APORTE SOLIDÁRIO: ${club.teamName} doou $${serieBCreditK.toLocaleString("pt-BR")}k para o orçamento de contratações da ${resolvedName} (Série B)!`,
           fromTeam: club.teamName,
           toTeam: resolvedName,
           playerIgn: "Aporte Financeiro",
           role: "mid" as const,
           kind: "signing" as const,
-          value: amount,
+          value: serieBCreditK,
           date: new Date().toISOString(),
         };
         return {
           ...c,
+          teams: nextSerieATeams,
           serieB: { ...c.serieB, teams: nextSerieBTeams },
-          transferHistory: [donationNews, ...(c.transferHistory ?? [])].slice(0, 40),
+          transferHistory: [donationNews, ...extraNews, ...(c.transferHistory ?? [])].slice(0, 40),
           updatedAt: Date.now(),
         };
       });
@@ -3653,7 +3702,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         championships: credited,
         championshipId,
         targetTeamName: resolvedName,
-        amountK: amount,
+        amountK: serieBCreditK,
         game: targetGame,
         career: careerRef.current,
         controlledTeamName: club.teamName,
@@ -3664,12 +3713,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       championshipsRef.current = finalChamps;
       setChampionships(finalChamps);
 
+      const ffpNote =
+        solidarityPerSerieAK > 0
+          ? ` (FFP: teto $${serieBCreditK.toLocaleString("pt-BR")}k na B · +$${solidarityPerSerieAK.toLocaleString("pt-BR")}k p/ cada clube da Série A)`
+          : "";
+
       toast.success(`💸 Doação enviada para ${resolvedName}!`, {
         description:
           rebuild.signedNames.length > 0
-            ? `$${amount.toLocaleString("pt-BR")}k transferidos · Reforma imediata: ${rebuild.signedNames.join(", ")}.`
-            : `$${amount.toLocaleString("pt-BR")}k transferidos do caixa da ${club.teamName} para o orçamento de mercado da ${resolvedName} na Série B.`,
-        duration: 6500,
+            ? `$${amount.toLocaleString("pt-BR")}k enviados${ffpNote} · Reforma: ${rebuild.signedNames.join(", ")}.`
+            : `$${serieBCreditK.toLocaleString("pt-BR")}k creditados na ${resolvedName}${ffpNote}.`,
+        duration: 7000,
       });
       return true;
     },
