@@ -1,5 +1,5 @@
 /** Painel lateral da Janela de Transferências — mostra todas as movimentações autônomas da liga local. */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowRight, ArrowRightLeft, Lock, Sparkles, UserMinus, UserPlus, X } from "lucide-react";
 import type { Championship, TransferNews } from "@/lib/lol/types";
 
@@ -37,13 +37,6 @@ export function TransferWindowFeed({
 }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<FilterKind>("all");
-
-  // Abre automaticamente em telas largas (mesmo padrão da antiga barra lateral).
-  useEffect(() => {
-    if (typeof window !== "undefined" && window.innerWidth >= 1440) {
-      setOpen(true);
-    }
-  }, []);
 
   const history = championship.transferHistory ?? [];
 
