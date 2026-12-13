@@ -8,7 +8,13 @@ import { TeamLogo } from "./team-logo";
 import { TeamRosterInline } from "./team-roster-inline";
 
 function computeStandings(phase: Phase, group: Group): StandingsRow[] {
-  const groupMatches = phase.matches.filter((m) => m.groupId === group.id);
+  const teamSet = new Set(group.teamIds);
+  const groupMatches = phase.matches.filter(
+    (m) =>
+      m.groupId === group.id ||
+      (m.groupId === "cross-conference" &&
+        ((m.teamAId && teamSet.has(m.teamAId)) || (m.teamBId && teamSet.has(m.teamBId)))),
+  );
   return rankGroupStandings(group.teamIds, groupMatches);
 }
 

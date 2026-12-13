@@ -899,31 +899,36 @@ export function rankGroupStandings(teamIds: string[], matches: Match[]): Standin
 
   for (const m of matches) {
     if (!m.winnerId || !m.teamAId || !m.teamBId || m.bye) continue;
-    if (!allowed.has(m.teamAId) || !allowed.has(m.teamBId)) continue;
-    const winnerId = m.winnerId;
-    const loserId = winnerId === m.teamAId ? m.teamBId : m.teamAId;
-    const wRow = rows.get(winnerId);
-    const lRow = rows.get(loserId);
-    if (!wRow || !lRow) continue;
-
-    wRow.w += 1;
-    wRow.played += 1;
-    lRow.l += 1;
-    lRow.played += 1;
+    const wId = m.winnerId;
+    const lId = wId === m.teamAId ? m.teamBId : m.teamAId;
+    const wRow = rows.get(wId);
+    const lRow = rows.get(lId);
+    if (!wRow && !lRow) continue;
 
     const hasScore =
       typeof m.scoreA === "number" &&
       typeof m.scoreB === "number" &&
       (m.scoreA > 0 || m.scoreB > 0);
     const diff = hasScore ? Math.max(1, Math.abs((m.scoreA ?? 0) - (m.scoreB ?? 0))) : 1;
-    wRow.gameDiff += diff;
-    lRow.gameDiff -= diff;
 
-    const key = `${winnerId}|${loserId}`;
-    h2hWins.set(key, (h2hWins.get(key) ?? 0) + 1);
-    const list = defeatedBy.get(winnerId) ?? [];
-    list.push(loserId);
-    defeatedBy.set(winnerId, list);
+    if (wRow) {
+      wRow.w += 1;
+      wRow.played += 1;
+      wRow.gameDiff += diff;
+    }
+    if (lRow) {
+      lRow.l += 1;
+      lRow.played += 1;
+      lRow.gameDiff -= diff;
+    }
+
+    if (wRow && lRow) {
+      const key = `${wId}|${lId}`;
+      h2hWins.set(key, (h2hWins.get(key) ?? 0) + 1);
+      const list = defeatedBy.get(wId) ?? [];
+      list.push(lId);
+      defeatedBy.set(wId, list);
+    }
   }
 
   for (const r of rows.values()) {
@@ -1007,11 +1012,28 @@ export function getQualifiers(phase: Phase, limit?: number): string[] {
       return limitIds(out, limit);
     }
     const perGroup: string[][] = phase.groups.map((g) => {
-      const groupMatches = phase.matches.filter((m) => m.groupId === g.id);
+      const teamSet = new Set(g.teamIds);
+      const groupMatches = phase.matches.filter(
+        (m) =>
+          m.groupId === g.id ||
+          (m.groupId === "cross-conference" &&
+            ((m.teamAId && teamSet.has(m.teamAId)) || (m.teamBId && teamSet.has(m.teamBId)))),
+      );
       return rankGroupStandings(g.teamIds, groupMatches)
         .map((r) => r.teamId)
         .slice(0, cfg.qualifiersPerGroup);
     });
+    // Formato NFL (Conferência Norte × Conferência Sul):
+    // Separa os playoffs por conferência para que a Grande Final seja sempre Campeão Norte × Campeão Sul!
+    const isNflConferences =
+      phase.groups.length === 2 && phase.groups.some((g) => /conferência/i.test(g.name));
+    if (isNflConferences) {
+      const n = perGroup[0] ?? [];
+      const s = perGroup[1] ?? [];
+      const orderConf = (arr: string[]) =>
+        arr.length >= 4 ? [arr[0], arr[3], arr[1], arr[2]] : arr;
+      return limitIds([...orderConf(n), ...orderConf(s)], limit);
+    }
     // Interleave: all 1st places, then 2nd places, etc.
     const out: string[] = [];
     const maxLen = Math.max(0, ...perGroup.map((x) => x.length));

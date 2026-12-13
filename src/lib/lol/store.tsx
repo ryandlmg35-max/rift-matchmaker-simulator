@@ -5017,13 +5017,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             { id: uid(), name: "Conferência Norte", teamIds: northIds },
             { id: uid(), name: "Conferência Sul", teamIds: southIds },
           ];
+          const intraMatches = buildPhaseMatches(
+            groupsConfig,
+            unifiedTeams.map((t) => t.id),
+            confGroups,
+          );
+          // Sistema NFL: além dos jogos intra-conferência, cada time da Conferência Norte
+          // enfrenta até 4 adversários da Conferência Sul (jogos Inter-Conferência)!
+          const maxIntraRound = intraMatches.reduce((m, x) => Math.max(m, x.round ?? 0), -1);
+          const crossRounds = Math.min(4, northIds.length, southIds.length);
+          const crossMatches: Match[] = [];
+          for (let k = 0; k < crossRounds; k++) {
+            const rIdx = maxIntraRound + 1 + k;
+            const pairs = Math.min(northIds.length, southIds.length);
+            for (let i = 0; i < pairs; i++) {
+              crossMatches.push({
+                id: uid(),
+                teamAId: northIds[i],
+                teamBId: southIds[(i + k) % southIds.length],
+                winnerId: null,
+                bestOf: existingBestOf,
+                round: rIdx,
+                slot: i,
+                groupId: "cross-conference",
+                roundName: `Inter-Conferência R${k + 1}`,
+              });
+            }
+          }
+
           const groupPhase: Phase = {
             id: existingGroupPhase?.id ?? uid(),
-            name: "Fase de Conferências",
+            name: "Fase de Conferências (NFL)",
             kind: "groups",
             config: groupsConfig,
             groups: confGroups,
-            matches: buildPhaseMatches(groupsConfig, unifiedTeams.map((t) => t.id), confGroups),
+            matches: [...intraMatches, ...crossMatches],
             seededTeamIds: unifiedTeams.map((t) => t.id),
           };
 
