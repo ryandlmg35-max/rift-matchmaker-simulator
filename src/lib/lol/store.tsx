@@ -83,8 +83,10 @@ import {
   ANNUAL_CIRCUIT,
   advanceInternationalEdition,
   buildCopaGlobalClubCupPhases,
+  buildIntercontinentalPhases,
   ensureDefaultLoLInternationalChampionships,
   isCopaGlobalChampName,
+  isIntercontinentalChampName,
   pickInternationalTeams,
 } from "./circuit";
 import { compressExistingLogo, deepCompressLogos, getStorageUsage } from "./image";
@@ -1301,6 +1303,8 @@ interface StoreCtx {
   advanceInternationalEdition: (championshipId: string) => boolean;
   /** Puxa o Top 32 do Ranking Global de Clubes para a Copa Global de Clubes (3 Stages Suíços + Playoffs). */
   seedCopaGlobalFromRanking: (championshipId: string) => number;
+  /** Puxa os 6 campeões continentais (LCK, LPL, LCP, CBLOL, LCS, LEC) para a Copa Intercontinental. */
+  seedIntercontinentalFromChampions: (championshipId: string) => number;
   /** Aplica um decreto oficial da Riot Global (regras de import, patch de meta, taxa de luxo ou multa em clube). */
   applyRiotDecree: (
     decree: Omit<RiotDecree, "id" | "createdAt">,
@@ -4871,6 +4875,79 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const seedIntercontinentalFromChampions = useCallback<StoreCtx["seedIntercontinentalFromChampions"]>(
+    (championshipId) => {
+      const targetRegions = ["LCK", "LPL", "LCP", "CBLOL", "LCS", "LEC"] as const;
+      const lolLocalChamps = championshipsRef.current.filter(
+        (c) => (c.game ?? "lol") === "lol" && !isInternationalChamp(c) && c.teams.length > 0,
+      );
+      const careerTable = careerRef.current.lol ?? {};
+      const qualified: Team[] = [];
+      const seenNames = new Set<string>();
+
+      for (const reg of targetRegions) {
+        const league = lolLocalChamps.find(
+          (c) => normalizeRegion(c.region || c.name) === reg,
+        );
+        if (!league) continue;
+
+        let champTeam: Team | undefined;
+        // 1) Campeão do split atual se os playoffs já terminaram
+        const fin = seriesFinalists(league.phases);
+        if (fin?.championId) {
+          champTeam = league.teams.find((t) => t.id === fin.championId);
+        }
+        // 2) Último campeão salvo no histórico da liga
+        if (!champTeam && league.history && league.history.length > 0) {
+          const latest = league.history[league.history.length - 1];
+          const normLatest = latest.teamName.trim().toLowerCase();
+          champTeam = [...league.teams, ...(league.serieB?.teams ?? [])].find(
+            (t) => t.name.trim().toLowerCase() === normLatest,
+          );
+        }
+        // 3) Fallback: melhor time da liga no Ranking/ELO
+        if (!champTeam) {
+          champTeam = [...league.teams].sort((a, b) => {
+            const ca = careerTable[a.name.trim().toLowerCase()];
+            const cb = careerTable[b.name.trim().toLowerCase()];
+            return (cb?.points ?? 0) - (ca?.points ?? 0) || (cb?.rating ?? 50) - (ca?.rating ?? 50);
+          })[0];
+        }
+
+        if (champTeam && !seenNames.has(champTeam.name.trim().toLowerCase())) {
+          seenNames.add(champTeam.name.trim().toLowerCase());
+          qualified.push({
+            ...champTeam,
+            id: uid(),
+            region: reg,
+          });
+        }
+      }
+
+      if (qualified.length < 2) return 0;
+      const nextPhases = buildIntercontinentalPhases(qualified);
+
+      setChampionships((prev) =>
+        prev.map((c) => {
+          if (c.id !== championshipId) return c;
+          return ensureTeamLogos(
+            ensureTeamRosters({
+              ...c,
+              teams: qualified,
+              phases: nextPhases,
+              internationalLevel: "minor",
+              isInternational: true,
+              scheduledMonth: 12,
+              updatedAt: Date.now(),
+            }),
+          );
+        }),
+      );
+      return qualified.length;
+    },
+    [],
+  );
+
   const [pendingRiotAnnouncement, setPendingRiotAnnouncement] = useState<RiotDecree | null>(null);
   const riotLastRunRef = useRef<number>(0);
   const riotBusyRef = useRef<boolean>(false);
@@ -5652,6 +5729,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       advanceToNextSplit,
       advanceInternationalEdition: advanceInternationalEditionCallback,
       seedCopaGlobalFromRanking,
+      seedIntercontinentalFromChampions,
       applyRiotDecree,
       pendingRiotAnnouncement,
       dismissRiotAnnouncement,
@@ -5733,6 +5811,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       advanceToNextSplit,
       advanceInternationalEditionCallback,
       seedCopaGlobalFromRanking,
+      seedIntercontinentalFromChampions,
       applyRiotDecree,
       pendingRiotAnnouncement,
       dismissRiotAnnouncement,

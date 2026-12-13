@@ -465,7 +465,162 @@ export const ANNUAL_CIRCUIT: CircuitEventDef[] = [
       },
     ],
   },
+  {
+    id: "intercontinental",
+    name: "Copa Intercontinental",
+    shortName: "Intercontinental",
+    month: 12, // Dezembro (Fechamento do ano pós-Worlds)
+    level: "minor",
+    accentColor: "#f59e0b",
+    logo: OFFICIAL_REGION_LOGOS.SuperCup,
+    category: "minor",
+    cycle: 3,
+    qualifiesFrom: "Campeões das 6 Ligas (LCK · LPL · LCP · CBLOL · LCS · LEC)",
+    description:
+      "Mundial de Clubes de fim de ano! Ásia (LPL × LCP → LCK) e Américas (CBLOL × LCS) definem seus campeões continentais, a Europa entra direto com a campeã da LEC e os 3 continentes disputam a Grande Final Intercontinental em séries MD5.",
+    formatSummary: "Eliminatórias Continentais MD5 → Finais Continentais MD5 → Grande Final MD5",
+    matchPatterns: ["copa intercontinental"],
+    suggestedTeamCount: 6,
+    buildPhases: () => [
+      {
+        name: "Copa Intercontinental",
+        kind: "bracket",
+        config: {
+          kind: "bracket",
+          slots: 6,
+          type: "single",
+          defaultBestOf: 5,
+          finalBestOf: 5,
+          bracketReset: false,
+          mode: "auto",
+        },
+      },
+    ],
+  },
 ];
+
+export function isIntercontinentalChampName(name?: string): boolean {
+  return /copa intercontinental/i.test(name ?? "");
+}
+
+/**
+ * Monta a chave oficial de 5 séries MD5 da Copa Intercontinental:
+ * - Rodada 0 (Eliminatórias Continentais): LPL × LCP (Pré-Ásia) e CBLOL × LCS (Final das Américas)
+ * - Rodada 1 (Finais Continentais): LCK × Venc(LPL/LCP) (Final da Ásia) e LEC × Venc(CBLOL/LCS) (Europa × Américas)
+ * - Rodada 2 (Grande Final Intercontinental): Campeão da Ásia × Venc(Europa/Américas)
+ */
+export function buildIntercontinentalPhases(teams: Team[]): Phase[] {
+  const byRegion = (reg: string) =>
+    teams.find((t) => (t.region ?? "").trim().toUpperCase() === reg);
+  const used = new Set<string>();
+  const take = (reg: string): Team | undefined => {
+    const found = byRegion(reg);
+    if (found && !used.has(found.id)) {
+      used.add(found.id);
+      return found;
+    }
+    const fallback = teams.find((t) => !used.has(t.id));
+    if (fallback) {
+      used.add(fallback.id);
+      return fallback;
+    }
+    return undefined;
+  };
+
+  const lck = take("LCK");
+  const lpl = take("LPL");
+  const lcp = take("LCP");
+  const cblol = take("CBLOL");
+  const lcs = take("LCS");
+  const lec = take("LEC");
+
+  const mAsiaPreId = uid();
+  const mAmericasId = uid();
+  const mAsiaFinalId = uid();
+  const mSemiIntlId = uid();
+  const mGrandFinalId = uid();
+
+  const matches: Phase["matches"] = [
+    {
+      id: mAsiaPreId,
+      teamAId: lpl?.id ?? null,
+      teamBId: lcp?.id ?? null,
+      winnerId: null,
+      bestOf: 5,
+      round: 0,
+      slot: 0,
+      bracketSide: "upper",
+      roundName: "Eliminatórias Continentais",
+      nextMatchId: mAsiaFinalId,
+    },
+    {
+      id: mAmericasId,
+      teamAId: cblol?.id ?? null,
+      teamBId: lcs?.id ?? null,
+      winnerId: null,
+      bestOf: 5,
+      round: 0,
+      slot: 1,
+      bracketSide: "upper",
+      roundName: "Eliminatórias Continentais",
+      nextMatchId: mSemiIntlId,
+    },
+    {
+      id: mAsiaFinalId,
+      teamAId: lck?.id ?? null,
+      teamBId: null,
+      winnerId: null,
+      bestOf: 5,
+      round: 1,
+      slot: 0,
+      bracketSide: "upper",
+      roundName: "Finais Continentais",
+      nextMatchId: mGrandFinalId,
+    },
+    {
+      id: mSemiIntlId,
+      teamAId: lec?.id ?? null,
+      teamBId: null,
+      winnerId: null,
+      bestOf: 5,
+      round: 1,
+      slot: 1,
+      bracketSide: "upper",
+      roundName: "Finais Continentais",
+      nextMatchId: mGrandFinalId,
+    },
+    {
+      id: mGrandFinalId,
+      teamAId: null,
+      teamBId: null,
+      winnerId: null,
+      bestOf: 5,
+      round: 2,
+      slot: 0,
+      bracketSide: "grand",
+      roundName: "Grande Final Intercontinental",
+    },
+  ];
+
+  return [
+    {
+      id: uid(),
+      name: "Copa Intercontinental",
+      kind: "bracket",
+      config: {
+        kind: "bracket",
+        slots: 6,
+        type: "single",
+        defaultBestOf: 5,
+        finalBestOf: 5,
+        bracketReset: false,
+        mode: "auto",
+      },
+      matches,
+      seededTeamIds: [lck, lpl, lcp, cblol, lcs, lec].filter((t): t is Team => !!t).map((t) => t.id),
+    },
+  ];
+}
 
 export const MONTH_THEMES: Record<
   number,

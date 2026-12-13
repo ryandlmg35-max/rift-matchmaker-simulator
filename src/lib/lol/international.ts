@@ -419,6 +419,11 @@ export function canonicalTournamentName(rawName?: string | null): string {
     return "World Championship (Worlds)";
   }
 
+  // Copa Intercontinental (Fim de Ano)
+  if (lower.includes("copa intercontinental")) {
+    return "Copa Intercontinental";
+  }
+
   // First Stand Tournament / Kickoff
   if (lower.includes("first stand") || lower.includes("kickoff")) {
     return "First Stand Tournament";

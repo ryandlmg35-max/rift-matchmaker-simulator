@@ -48,7 +48,7 @@ import msiArena from "@/assets/msi-arena.jpg.asset.json";
 import { OffseasonMarketDialog } from "@/components/lol/offseason-market";
 import { TitleFavoritesPanel } from "@/components/lol/title-favorites-panel";
 import { LeagueMediaHub } from "@/components/lol/league-media-hub";
-import { isCopaGlobalChampName } from "@/lib/lol/circuit";
+import { isCopaGlobalChampName, isIntercontinentalChampName } from "@/lib/lol/circuit";
 import { TeamProfileDrawer } from "@/components/lol/team-profile-drawer";
 import { CountryFlag } from "@/components/lol/country-flag";
 import { PlayerAvatar } from "@/components/lol/player-avatar";
@@ -114,6 +114,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     createNextSplit,
     advanceInternationalEdition,
     seedCopaGlobalFromRanking,
+    seedIntercontinentalFromChampions,
   } = useStore();
   const isIntl = championship ? isInternationalChamp(championship) : false;
   const [activePhaseId, setActivePhaseId] = useState<string | null>(null);
@@ -1234,6 +1235,34 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                 }
               }}
             />
+
+            {isIntercontinentalChampName(championship.name) &&
+            !championship.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId))) ? (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/50 bg-amber-950/25 px-4 py-3">
+                <div>
+                  <div className="font-display text-base font-bold uppercase tracking-wider text-amber-300">
+                    🏆 Copa Intercontinental · Mundial de Clubes de Fim de Ano
+                  </div>
+                  <p className="text-[11px] font-mono text-amber-200/75">
+                    Ásia (LPL × LCP → LCK) · Américas (CBLOL × LCS) · Europa (LEC direto) → Grande Final MD5
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const count = seedIntercontinentalFromChampions(championship.id);
+                    if (count > 0) {
+                      toast.success(`🏆 ${count} campeões continentais classificados para a Copa Intercontinental!`);
+                    } else {
+                      toast.error("Nenhuma liga local encontrada para puxar os campeões.");
+                    }
+                  }}
+                  className="rounded-lg border border-amber-400 bg-amber-500/20 px-4 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-amber-200 transition-colors hover:bg-amber-500/35"
+                >
+                  Puxar 6 Campeões Continentais
+                </button>
+              </div>
+            ) : null}
 
             {isCopaGlobalChampName(championship.name) &&
             !championship.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId))) ? (
