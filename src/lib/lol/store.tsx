@@ -1305,6 +1305,16 @@ interface StoreCtx {
   seedCopaGlobalFromRanking: (championshipId: string) => number;
   /** Puxa os 6 campeões continentais (LCK, LPL, LCP, CBLOL, LCS, LEC) para a Copa Intercontinental. */
   seedIntercontinentalFromChampions: (championshipId: string) => number;
+  /** Converte o CBLOL para o formato de 2 Conferências (Norte × Sul), encerrando a Série B e o rebaixamento. */
+  convertCblolToConferences: (championshipId: string, partnerTeamNames?: string[]) => void;
+  /** Alterna um clube entre Equipe Parceira (200M/mês · vaga protegida) e Equipe Aberta. */
+  togglePartnerTeam: (championshipId: string, teamName: string) => void;
+  /** Substitui uma Equipe Aberta (não-parceira) por qualquer clube do mundo (naturalizado brasileiro com mín. 3 BR). */
+  replaceNonPartnerWithGlobalApplicant: (
+    championshipId: string,
+    outTeamId: string,
+    applicant: { name: string; tag: string; logo?: string; color?: string; roster?: Team["roster"] },
+  ) => boolean;
   /** Aplica um decreto oficial da Riot Global (regras de import, patch de meta, taxa de luxo ou multa em clube). */
   applyRiotDecree: (
     decree: Omit<RiotDecree, "id" | "createdAt">,
@@ -4948,6 +4958,220 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const convertCblolToConferences = useCallback<StoreCtx["convertCblolToConferences"]>(
+    (championshipId, partnerNamesInput) => {
+      setChampionships((prev) =>
+        prev.map((c) => {
+          if (c.id !== championshipId) return c;
+          // Unifica Série A + Série B em uma única liga (até 20 times, sem duplicatas)
+          const merged: Team[] = [];
+          const seen = new Set<string>();
+          for (const t of [...c.teams, ...(c.serieB?.teams ?? [])]) {
+            const k = t.name.trim().toLowerCase();
+            if (seen.has(k)) continue;
+            seen.add(k);
+            merged.push({ ...t, region: c.region || "CBLOL" });
+            if (merged.length >= 20) break;
+          }
+          if (merged.length < 4) return c;
+
+          const defaultPartners = (
+            partnerNamesInput && partnerNamesInput.length > 0
+              ? partnerNamesInput
+              : c.teams.slice(0, Math.min(8, c.teams.length)).map((t) => t.name)
+          ).map((n) => n.trim().toLowerCase());
+          const partnerSet = new Set(defaultPartners);
+
+          const unifiedTeams: Team[] = merged.map((t) => {
+            const isPartner = partnerSet.has(t.name.trim().toLowerCase());
+            return {
+              ...t,
+              isPartner,
+              monthlyRevenueM: isPartner ? 200 : 20,
+              parachuteActive: false,
+            };
+          });
+
+          // Divide em 2 Conferências equilibradas (Norte × Sul) via snake draft por força/ordem
+          const northIds: string[] = [];
+          const southIds: string[] = [];
+          unifiedTeams.forEach((t, idx) => {
+            const pair = Math.floor(idx / 2);
+            const goNorth = pair % 2 === 0 ? idx % 2 === 0 : idx % 2 === 1;
+            if (goNorth) northIds.push(t.id);
+            else southIds.push(t.id);
+          });
+
+          const existingGroupPhase = c.phases.find((p) => p.kind === "groups");
+          const existingBestOf =
+            existingGroupPhase?.config.kind === "groups" ? existingGroupPhase.config.bestOf : 3;
+          const groupsConfig: GroupsConfig = {
+            kind: "groups",
+            groupCount: 2,
+            doubleRoundRobin: false,
+            bestOf: existingBestOf,
+            qualifiersPerGroup: Math.min(4, Math.floor(Math.min(northIds.length, southIds.length) / 2) || 2),
+            format: "round-robin",
+          };
+          const confGroups = [
+            { id: uid(), name: "Conferência Norte", teamIds: northIds },
+            { id: uid(), name: "Conferência Sul", teamIds: southIds },
+          ];
+          const groupPhase: Phase = {
+            id: existingGroupPhase?.id ?? uid(),
+            name: "Fase de Conferências",
+            kind: "groups",
+            config: groupsConfig,
+            groups: confGroups,
+            matches: buildPhaseMatches(groupsConfig, unifiedTeams.map((t) => t.id), confGroups),
+            seededTeamIds: unifiedTeams.map((t) => t.id),
+          };
+
+          const playoffSlots = groupsConfig.qualifiersPerGroup * 2;
+          const existingPlayoffPhase = c.phases.find((p) => p.kind === "bracket");
+          const playoffConfig: PlayoffsConfig = {
+            kind: "bracket",
+            slots: playoffSlots,
+            type: "single",
+            defaultBestOf: 5,
+            finalBestOf: 5,
+            bracketReset: false,
+            mode: "auto",
+          };
+          const playoffPhase: Phase = {
+            id: existingPlayoffPhase?.id ?? uid(),
+            name: "Playoffs das Conferências",
+            kind: "bracket",
+            config: playoffConfig,
+            matches: buildPhaseMatches(playoffConfig, [], []),
+            seededTeamIds: [],
+          };
+
+          const updated: Championship = {
+            ...c,
+            teams: unifiedTeams,
+            phases: [groupPhase, playoffPhase],
+            hasSecondDivision: false,
+            serieB: undefined,
+            promotion: undefined,
+            franchise: undefined,
+            conferencesEnabled: true,
+            partnerTeamNames: Array.from(partnerSet),
+            updatedAt: Date.now(),
+          };
+          return ensureCompleteChampionshipRosters(
+            enforceImportCapOnChampionship(updated, careerRef.current, careerRef.current.controlledClub?.teamName),
+            careerRef.current.controlledClub?.teamName,
+          );
+        }),
+      );
+      toast.success("🏛️ Conferências Norte × Sul ativadas!", {
+        description: "Série B e rebaixamento encerrados. Todos os clubes unificados em 2 Conferências com Equipes Parceiras e Vagas Abertas Globais.",
+        duration: 6000,
+      });
+    },
+    [],
+  );
+
+  const togglePartnerTeam = useCallback<StoreCtx["togglePartnerTeam"]>(
+    (championshipId, teamName) => {
+      const targetKey = teamName.trim().toLowerCase();
+      setChampionships((prev) =>
+        prev.map((c) => {
+          if (c.id !== championshipId) return c;
+          const currentSet = new Set((c.partnerTeamNames ?? []).map((n) => n.trim().toLowerCase()));
+          if (currentSet.has(targetKey)) currentSet.delete(targetKey);
+          else currentSet.add(targetKey);
+          const nextPartnerNames = Array.from(currentSet);
+          return {
+            ...c,
+            partnerTeamNames: nextPartnerNames,
+            teams: c.teams.map((t) => {
+              const isP = currentSet.has(t.name.trim().toLowerCase());
+              return {
+                ...t,
+                isPartner: isP,
+                monthlyRevenueM: isP ? 200 : 20,
+              };
+            }),
+            updatedAt: Date.now(),
+          };
+        }),
+      );
+    },
+    [],
+  );
+
+  const replaceNonPartnerWithGlobalApplicant = useCallback<
+    StoreCtx["replaceNonPartnerWithGlobalApplicant"]
+  >((championshipId, outTeamId, applicant) => {
+    const champ = championshipsRef.current.find((c) => c.id === championshipId);
+    if (!champ) return false;
+    const outTeam = champ.teams.find((t) => t.id === outTeamId);
+    if (!outTeam) return false;
+    const partnerSet = new Set((champ.partnerTeamNames ?? []).map((n) => n.trim().toLowerCase()));
+    if (partnerSet.has(outTeam.name.trim().toLowerCase())) {
+      toast.error(`${outTeam.name} é Equipe Parceira e tem vaga protegida!`);
+      return false;
+    }
+
+    const newTeam: Team = {
+      id: outTeam.id, // Mantém o mesmo ID para herdar exatamente a vaga na Conferência (Norte/Sul)
+      game: champ.game ?? "lol",
+      name: applicant.name.trim(),
+      tag: applicant.tag.trim().toUpperCase(),
+      region: champ.region || "CBLOL", // Torna-se oficialmente brasileira!
+      logo: applicant.logo || getOfficialLogo(applicant.name, applicant.tag),
+      color: applicant.color || outTeam.color,
+      roster: applicant.roster ? applicant.roster.map((p) => ({ ...p })) : undefined,
+      isPartner: false,
+      monthlyRevenueM: 20,
+      parachuteActive: false,
+      culture: 55,
+      synergy: 15,
+    };
+
+    const newsItem = {
+      id: uid(),
+      headline: `🌎 INSCRIÇÃO GLOBAL CBLOL: ${newTeam.name} assumiu a vaga aberta de ${outTeam.name} e foi naturalizada brasileira (mín. 3 titulares BR)!`,
+      fromTeam: outTeam.name,
+      toTeam: newTeam.name,
+      playerIgn: "Vaga Aberta",
+      role: "mid" as const,
+      kind: "signing" as const,
+      date: new Date().toISOString(),
+    };
+
+    setChampionships((prev) =>
+      prev.map((c) => {
+        if (c.id !== championshipId) return c;
+        const nextChamp: Championship = {
+          ...c,
+          teams: c.teams.map((t) => (t.id === outTeamId ? newTeam : t)),
+          formerTeams: [...(c.formerTeams ?? []), outTeam],
+          transferHistory: [newsItem, ...(c.transferHistory ?? [])].slice(0, 40),
+          updatedAt: Date.now(),
+        };
+        const withRoster = ensureCompleteChampionshipRosters(
+          ensureTeamLogos(ensureTeamRosters(nextChamp)),
+          careerRef.current.controlledClub?.teamName,
+        );
+        // Aplica imediatamente a regra obrigatória: máx 2 imports + mín 3 brasileiros titulares!
+        return enforceImportCapOnChampionship(
+          withRoster,
+          careerRef.current,
+          careerRef.current.controlledClub?.teamName,
+        );
+      }),
+    );
+
+    toast.success(`🌎 ${newTeam.name} entrou no CBLOL!`, {
+      description: `Assumiu a vaga de ${outTeam.name}, tornou-se equipe brasileira e foi regularizada com mínimo de 3 titulares brasileiros.`,
+      duration: 6000,
+    });
+    return true;
+  }, []);
+
   const [pendingRiotAnnouncement, setPendingRiotAnnouncement] = useState<RiotDecree | null>(null);
   const riotLastRunRef = useRef<number>(0);
   const riotBusyRef = useRef<boolean>(false);
@@ -5730,6 +5954,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       advanceInternationalEdition: advanceInternationalEditionCallback,
       seedCopaGlobalFromRanking,
       seedIntercontinentalFromChampions,
+      convertCblolToConferences,
+      togglePartnerTeam,
+      replaceNonPartnerWithGlobalApplicant,
       applyRiotDecree,
       pendingRiotAnnouncement,
       dismissRiotAnnouncement,
@@ -5812,6 +6039,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       advanceInternationalEditionCallback,
       seedCopaGlobalFromRanking,
       seedIntercontinentalFromChampions,
+      convertCblolToConferences,
+      togglePartnerTeam,
+      replaceNonPartnerWithGlobalApplicant,
       applyRiotDecree,
       pendingRiotAnnouncement,
       dismissRiotAnnouncement,

@@ -78,6 +78,8 @@ export interface Team {
   monthlyRevenueM?: number;
   /** True quando o clube caiu da Série A e recebe o paraquedas de 15M/mês na Série B */
   parachuteActive?: boolean;
+  /** True quando o clube é Equipe Parceira no formato de Conferências (recebe 200M/mês e tem vaga protegida). */
+  isPartner?: boolean;
 }
 
 export interface TransferNews {
@@ -616,6 +618,10 @@ export interface Championship {
   promotion?: PromotionSeries;
   /** Sistema de Franquias / Vagas Fixas votado pelo Conselho de Clubes (ex: Riot CBLOL) */
   franchise?: FranchiseGovernance;
+  /** Formato de Conferências (Norte × Sul) sem rebaixamento, com Equipes Parceiras + Vagas Abertas Globais */
+  conferencesEnabled?: boolean;
+  /** Nomes normalizados das Equipes Parceiras (recebem 200M/mês e não perdem a vaga) */
+  partnerTeamNames?: string[];
   /** Sistema de momentum: forma por time (id do time → estado). */
   momentum?: Record<string, MomentumState>;
   /** Log de eventos narrativos de momentum (mais recentes primeiro). */

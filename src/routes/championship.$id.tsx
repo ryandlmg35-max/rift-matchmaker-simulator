@@ -48,6 +48,7 @@ import msiArena from "@/assets/msi-arena.jpg.asset.json";
 import { OffseasonMarketDialog } from "@/components/lol/offseason-market";
 import { TitleFavoritesPanel } from "@/components/lol/title-favorites-panel";
 import { LeagueMediaHub } from "@/components/lol/league-media-hub";
+import { CblolConferencesModal } from "@/components/lol/cblol-conferences-modal";
 import { isCopaGlobalChampName, isIntercontinentalChampName } from "@/lib/lol/circuit";
 import { TeamProfileDrawer } from "@/components/lol/team-profile-drawer";
 import { CountryFlag } from "@/components/lol/country-flag";
@@ -121,6 +122,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
   const [showTeamsTab, setShowTeamsTab] = useState(false);
   const [showFavoritesTab, setShowFavoritesTab] = useState(false);
   const [showMediaTab, setShowMediaTab] = useState(false);
+  const [showConferencesModal, setShowConferencesModal] = useState(false);
   const [expandedRosterTeamId, setExpandedRosterTeamId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [savingHistory, setSavingHistory] = useState(false);
@@ -697,6 +699,15 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                   <Medal className="h-3 w-3" /> Salvar no Histórico
                 </button>
               </>
+            ) : null}
+            {!isIntl ? (
+              <button
+                type="button"
+                onClick={() => setShowConferencesModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-gold/50 bg-gold/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-gold transition-colors hover:bg-gold/20"
+              >
+                🏛️ {championship.conferencesEnabled ? "Conferências & Parceiras" : "Criar Conferências"}
+              </button>
             ) : null}
             <button
               type="button"
@@ -1961,6 +1972,14 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
         <OffseasonMarketDialog
           championship={championship}
           onClose={() => setOffseasonOpen(false)}
+        />
+      ) : null}
+
+      {/* Modal de Conferências & Equipes Parceiras */}
+      {showConferencesModal ? (
+        <CblolConferencesModal
+          championship={championship}
+          onClose={() => setShowConferencesModal(false)}
         />
       ) : null}
 
