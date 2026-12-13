@@ -1313,7 +1313,15 @@ interface StoreCtx {
   replaceNonPartnerWithGlobalApplicant: (
     championshipId: string,
     outTeamId: string,
-    applicant: { name: string; tag: string; logo?: string; color?: string; roster?: Team["roster"] },
+    applicant: {
+      name: string;
+      tag: string;
+      logo?: string;
+      color?: string;
+      roster?: Team["roster"];
+      startingBudgetK?: number;
+      startingCulture?: number;
+    },
   ) => boolean;
   /** Aplica um decreto oficial da Riot Global (regras de import, patch de meta, taxa de luxo ou multa em clube). */
   applyRiotDecree: (
@@ -5155,7 +5163,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       isPartner: false,
       monthlyRevenueM: 20,
       parachuteActive: false,
-      culture: 55,
+      budget: applicant.startingBudgetK && applicant.startingBudgetK > 0 ? applicant.startingBudgetK : undefined,
+      culture: applicant.startingCulture ?? 58,
       synergy: 15,
     };
 
