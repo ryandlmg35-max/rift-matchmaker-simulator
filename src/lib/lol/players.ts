@@ -85,7 +85,11 @@ export function getResolvedAttrs(
   const upperCountry = (country ?? "").trim().toUpperCase();
   const isMajorRegion = ["KR", "CN"].includes(upperCountry);
   const isMedRegion = ["EU", "US", "CA", "DE", "FR", "ES", "DK"].includes(upperCountry);
-  const intlBase = isMajorRegion ? 55 + (h % 25) : isMedRegion ? 35 + (h % 20) : 15 + (h % 20);
+  const coreSkill = Math.round((attrs.mechanics + attrs.gameIq + attrs.clutch) / 3);
+  const regionIntlBase = isMajorRegion ? 55 + (h % 25) : isMedRegion ? 35 + (h % 20) : 15 + (h % 20);
+  // Craques de nível mundial (OVR 85+) carregam postura internacional independente do país de origem
+  const skillIntlFloor = coreSkill >= 90 ? coreSkill - 6 : coreSkill >= 82 ? coreSkill - 14 : 0;
+  const intlBase = Math.max(regionIntlBase, skillIntlFloor);
   const ageBonus = age && age >= 23 ? Math.min(20, (age - 22) * 5) : 0;
 
   const baseMentality = Math.round(attrs.clutch * 0.65 + attrs.gameIq * 0.25 + ((h >> 12) % 11) - 5);
@@ -711,12 +715,13 @@ export function effectiveRating(
   const strength = rosterStrength(roster);
   const safeSynergy = Number.isFinite(synergy) ? synergy : 0;
   const safeCulture = Number.isFinite(culture) ? culture : 50;
-  const synergyPart = Math.max(0, Math.min(50, safeSynergy)) * 0.04; // +2 máx
-  const culturePart = (Math.max(0, Math.min(100, safeCulture)) - 50) * 0.04; // ±2
-  if (strength === null) return clampAttr(base + culturePart, 15, 95);
+  const synergyPart = Math.max(0, Math.min(50, safeSynergy)) * 0.03; // +1.5 máx
+  const culturePart = (Math.max(0, Math.min(100, safeCulture)) - 50) * 0.03; // ±1.5
+  if (strength === null) return clampAttr(base + culturePart, 15, 105);
   const star = roster ? starBonus(roster) : 0;
-  // O elenco atual manda de verdade (92% força dos titulares + estrelas, apenas 8% histórico antigo do clube)
-  return clampAttr(base * 0.08 + strength * 0.92 + star + synergyPart + culturePart, 15, 95);
+  // O elenco atual manda de verdade (97% força dos titulares + estrelas, apenas 3% histórico antigo)
+  // Sem teto artificial em 95: um time 99–100 OVR mantém vantagem real sobre times de 88–92 OVR!
+  return clampAttr(base * 0.03 + strength * 0.97 + star + synergyPart + culturePart, 15, 105);
 }
 
 // ---------------------------------------------------------------------------

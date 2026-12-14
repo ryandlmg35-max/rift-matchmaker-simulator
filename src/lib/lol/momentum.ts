@@ -137,34 +137,34 @@ export function winProbability(
   const safeFormA = Number.isFinite(formA) ? formA : NEUTRAL_FORM;
   const safeFormB = Number.isFinite(formB) ? formB : NEUTRAL_FORM;
 
-  // Curva logística (Elo real): elenco superior tem constância de verdade.
-  // +4 OVR ≈ 66% | +8 OVR ≈ 79% | +15 OVR ≈ 92% (craque só perde pra time ruim em dia muito atípico).
-  const baseRosterProb = 1 / (1 + Math.pow(10, -(eloA - eloB) / 14));
+  // Curva logística (Elo real): elenco superior domina com consistência real.
+  // +5 OVR ≈ 76% | +10 OVR ≈ 91% | +15 OVR ≈ 97% | +20+ OVR ≈ 98.5% por jogo.
+  const ratingGap = eloA - eloB;
+  const baseRosterProb = 1 / (1 + Math.pow(10, -ratingGap / 10));
+  // Modificadores secundários (forma, mando, experiência) decidem confrontos parelhos,
+  // mas encolhem quando há abismo de elenco (impede time fraco de virar favorito contra 99 OVR).
+  const parityScale = Math.max(0.2, 1 - Math.abs(ratingGap) / 22);
   let prob =
     baseRosterProb +
-    (safeFormA - safeFormB) * 0.0007 + // Forma recente/moral (ajuste leve, sem esmagar o elenco)
-    (ra - rb) * 0.04; // Aproveitamento na temporada (leve)
+    ((safeFormA - safeFormB) * 0.0005 + (ra - rb) * 0.025) * parityScale;
 
   if (ctx) {
     const attrsA = rosterAverageAttrs(ctx.rosterA);
     const attrsB = rosterAverageAttrs(ctx.rosterB);
 
-    // 1. IMPACTO INTERNACIONAL (O choque de realidade fora da liga local):
-    // Em palcos internacionais (Worlds, MSI, etc.), quem tem pouca bagagem
-    // internacional sofre com a pressão do palco e a velocidade do meta estrangeiro.
+    // 1. IMPACTO INTERNACIONAL (decisivo entre times de nível próximo, sem anular um supertime):
     if (ctx.isIntl) {
       const expDiff = attrsA.intlExperience - attrsB.intlExperience;
-      prob += (expDiff / 100) * 0.14;
+      prob += (expDiff / 100) * 0.06 * parityScale;
 
-      // Penalidade de inexperiência: time com menos de 28 de exp intl
-      // contra alguém cascudo (55+) treme a mão e perde foco:
-      if (attrsA.intlExperience < 28 && attrsB.intlExperience >= 55) {
-        prob -= 0.07;
-      } else if (attrsB.intlExperience < 28 && attrsA.intlExperience >= 55) {
-        prob += 0.07;
+      if (Math.abs(ratingGap) < 10) {
+        if (attrsA.intlExperience < 28 && attrsB.intlExperience >= 55) {
+          prob -= 0.035 * parityScale;
+        } else if (attrsB.intlExperience < 28 && attrsA.intlExperience >= 55) {
+          prob += 0.035 * parityScale;
+        }
       }
 
-      // Fator sede (torcida em casa) e leve favoritismo das regiões Major:
       const regA = normalizeRegion(
         ctx.teamA?.region || inferTeamRegion(ctx.teamA?.name || ""), ctx.game ?? "lol",
       );
@@ -173,8 +173,8 @@ export function winProbability(
       );
       if (ctx.hostRegion) {
         const hostNorm = normalizeRegion(ctx.hostRegion, ctx.game ?? "lol");
-        if (regA === hostNorm && regB !== hostNorm) prob += 0.035;
-        else if (regB === hostNorm && regA !== hostNorm) prob -= 0.035;
+        if (regA === hostNorm && regB !== hostNorm) prob += 0.02 * parityScale;
+        else if (regB === hostNorm && regA !== hostNorm) prob -= 0.02 * parityScale;
       }
       const majorRegs =
         ctx.game === "cs2"
@@ -182,27 +182,25 @@ export function winProbability(
           : new Set(["LCK", "LPL", "LEC", "LCS"]);
       const aMajor = majorRegs.has(regA);
       const bMajor = majorRegs.has(regB);
-      if (aMajor && !bMajor) prob += 0.025;
-      else if (bMajor && !aMajor) prob -= 0.025;
+      if (aMajor && !bMajor) prob += 0.01 * parityScale;
+      else if (bMajor && !aMajor) prob -= 0.01 * parityScale;
     }
 
     // 2. IMPACTO DE PLAYOFF / FINAIS (Sangue frio e Mentalidade):
-    // Jogos de eliminação e finais exigem resiliência; times com baixa
-    // mentalidade entregam vantagens sob o peso da torcida.
     if (ctx.isPlayoff || ctx.isFinal) {
-      const eliteBoost = ctx.isEliteEvent ? 1.25 : 1;
-      const mult = (ctx.isFinal ? 1.6 : 1.1) * eliteBoost;
+      const eliteBoost = ctx.isEliteEvent ? 1.15 : 1;
+      const mult = (ctx.isFinal ? 1.3 : 1.0) * eliteBoost * parityScale;
       const mentDiff = attrsA.mentality - attrsB.mentality;
       const clutchDiff = attrsA.clutch - attrsB.clutch;
-      prob += ((mentDiff / 100) * 0.07 + (clutchDiff / 100) * 0.07) * mult;
+      prob += ((mentDiff / 100) * 0.045 + (clutchDiff / 100) * 0.045) * mult;
     }
 
     // 3. CONSISTÊNCIA (Redução de Zebras para times sólidos):
     const consDiff = attrsA.consistency - attrsB.consistency;
-    prob += (consDiff / 100) * 0.04;
+    prob += (consDiff / 100) * 0.03 * parityScale;
   }
 
-  return Number.isFinite(prob) ? Math.max(0.04, Math.min(0.96, prob)) : 0.5;
+  return Number.isFinite(prob) ? Math.max(0.015, Math.min(0.985, prob)) : 0.5;
 }
 
 /**
@@ -227,32 +225,28 @@ export function simulateSeriesGames(
     const gameNum = scoreA + scoreB + 1;
     let gameProbA = probA;
 
-    // ADAPTAÇÃO INTRA-SÉRIE (Jogos seguintes):
+    // ADAPTAÇÃO INTRA-SÉRIE (diferença relativa de adaptabilidade, sem dar bônus grátis ao time fraco):
     if (attrsA && attrsB && gameNum > 1) {
       const lastWinner = history[history.length - 1];
+      const adaptDiff = (attrsA.adaptability - attrsB.adaptability) / 100;
+      const closeSeriesScale = Math.max(0.15, 1 - Math.abs(probA - 0.5) * 1.9);
       if (lastWinner === "b") {
-        // A perdeu o jogo anterior: se tiver alta adaptabilidade, ajusta e responde;
-        // se tiver mentalidade baixa, tilta com a derrota.
-        const adaptBonus = (attrsA.adaptability / 100) * 0.05;
-        const tiltPenalty = attrsA.mentality < 50 ? 0.03 : 0;
-        gameProbA += adaptBonus - tiltPenalty;
+        const tiltPenalty = attrsA.mentality < 50 ? 0.02 : 0;
+        gameProbA += (adaptDiff * 0.03 - tiltPenalty) * closeSeriesScale;
       } else if (lastWinner === "a") {
-        // B perdeu o anterior: B ajusta com adaptabilidade; tilta se mentalidade for fraca.
-        const adaptBonus = (attrsB.adaptability / 100) * 0.05;
-        const tiltPenalty = attrsB.mentality < 50 ? 0.03 : 0;
-        gameProbA -= (adaptBonus - tiltPenalty);
+        const tiltPenalty = attrsB.mentality < 50 ? 0.02 : 0;
+        gameProbA += (adaptDiff * 0.03 + tiltPenalty) * closeSeriesScale;
       }
 
       // JOGO DECISIVO / SILVER SCRAPES (Ex: 2x2 em MD5 ou 1x1 em MD3):
-      // Pressão absoluta: quem tem Clutch e Mentalidade superiores cresce!
       if (scoreA === needed - 1 && scoreB === needed - 1) {
-        const clutchEdge = ((attrsA.clutch - attrsB.clutch) / 100) * 0.08;
-        const mentEdge = ((attrsA.mentality - attrsB.mentality) / 100) * 0.06;
-        gameProbA += clutchEdge + mentEdge;
+        const clutchEdge = ((attrsA.clutch - attrsB.clutch) / 100) * 0.05;
+        const mentEdge = ((attrsA.mentality - attrsB.mentality) / 100) * 0.04;
+        gameProbA += (clutchEdge + mentEdge) * closeSeriesScale;
       }
     }
 
-    gameProbA = Number.isFinite(gameProbA) ? Math.max(0.04, Math.min(0.96, gameProbA)) : 0.5;
+    gameProbA = Number.isFinite(gameProbA) ? Math.max(0.015, Math.min(0.985, gameProbA)) : 0.5;
     const aWon = Math.random() < gameProbA;
     if (aWon) {
       scoreA++;

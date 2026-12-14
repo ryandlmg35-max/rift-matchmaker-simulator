@@ -148,52 +148,61 @@ function buildMapPlan(params: {
     gameProbA += clutchEdge + mentEdge;
   }
 
-  gameProbA = Math.max(0.08, Math.min(0.92, gameProbA));
+  gameProbA = Math.max(0.02, Math.min(0.98, gameProbA));
 
   // ---------- SIMULAÇÃO DINÂMICA POR FASES DO MAPA ----------
-  // Em vez de definir tudo de forma linear, simulamos Early -> Mid -> Late.
-  // Um time pode abrir 7x2 no início e ainda assim sofrer virada no Barão/Ancião!
-  const aggroEdgeA = attrsA && attrsB ? ((attrsA.aggression - attrsB.aggression) / 100) * 0.14 : 0;
-  const iqEdgeA = attrsA && attrsB ? ((attrsA.gameIq - attrsB.gameIq) / 100) * 0.14 : 0;
-  const clutchEdgeA = attrsA && attrsB ? ((attrsA.clutch - attrsB.clutch) / 100) * 0.16 : 0;
+  // O vencedor do mapa respeita a probabilidade real do elenco (`gameProbA`);
+  // a narrativa Early -> Mid -> Late cria stomps, jogos táticos e viradas épicas
+  // sem inflar zebras irreais contra supertimes.
+  const aggroEdgeA = attrsA && attrsB ? ((attrsA.aggression - attrsB.aggression) / 100) * 0.08 : 0;
+  const iqEdgeA = attrsA && attrsB ? ((attrsA.gameIq - attrsB.gameIq) / 100) * 0.06 : 0;
+  const clutchEdgeA = attrsA && attrsB ? ((attrsA.clutch - attrsB.clutch) / 100) * 0.06 : 0;
 
-  // Fator de ritmo/script do mapa:
-  // "comeback" (~30%), "brawl" (~25%), "tactical" (~25%), "stomp" (~20%)
+  const dominance = Math.abs(gameProbA - 0.5) * 2; // 0 = equilibrado, 1 = abismo técnico
   const roll = Math.random();
   const archetype: "comeback" | "brawl" | "tactical" | "stomp" =
-    roll < 0.30 ? "comeback" : roll < 0.55 ? "brawl" : roll < 0.80 ? "tactical" : "stomp";
+    dominance >= 0.72
+      ? roll < 0.55
+        ? "stomp"
+        : roll < 0.80
+          ? "tactical"
+          : roll < 0.92
+            ? "brawl"
+            : "comeback"
+      : roll < 0.25
+        ? "comeback"
+        : roll < 0.50
+          ? "brawl"
+          : roll < 0.78
+            ? "tactical"
+            : "stomp";
 
-  const earlyProbA = clampProb(gameProbA + aggroEdgeA + (Math.random() - 0.5) * 0.22);
-  const earlyLeader: "A" | "B" = Math.random() < earlyProbA ? "A" : "B";
-  const earlyTrailer: "A" | "B" = earlyLeader === "A" ? "B" : "A";
+  // Define vencedor final respeitando a probabilidade real ajustada apenas de leve por clutch/macro em jogos parelhos
+  const parityScale = Math.max(0.15, 1 - dominance);
+  const finalProbA = Math.max(
+    0.015,
+    Math.min(0.985, gameProbA + (iqEdgeA * 0.5 + clutchEdgeA * 0.5) * parityScale),
+  );
+  const winnerSide: "A" | "B" = Math.random() < finalProbA ? "A" : "B";
+  const loserSide: "A" | "B" = winnerSide === "A" ? "B" : "A";
 
+  const earlyProbA = clampProb(gameProbA + aggroEdgeA + (Math.random() - 0.5) * 0.16);
+  let earlyLeader: "A" | "B" = Math.random() < earlyProbA ? "A" : "B";
   let midLeader: "A" | "B" = earlyLeader;
-  let winnerSide: "A" | "B";
 
   if (archetype === "stomp") {
-    // Snowball limpo do líder inicial (mas ainda com pequena chance de susto)
-    winnerSide = Math.random() < 0.9 ? earlyLeader : earlyTrailer;
+    earlyLeader = winnerSide;
+    midLeader = winnerSide;
   } else if (archetype === "comeback") {
-    // O time que saiu atrás escala melhor ou força erro no mid/late
-    const trailerIsA = earlyTrailer === "A";
-    const comebackBonus = trailerIsA
-      ? gameProbA + clutchEdgeA + iqEdgeA * 0.5
-      : 1 - gameProbA - clutchEdgeA - iqEdgeA * 0.5;
-    // Se o time que saiu atrás tem boa base/clutch, vira com frequência!
-    winnerSide = Math.random() < clampProb(0.55 + (comebackBonus - 0.5) * 0.5) ? earlyTrailer : earlyLeader;
-    midLeader = Math.random() < 0.6 ? earlyLeader : earlyTrailer;
+    // O vencedor saiu atrás no início e buscou a virada no mid/late
+    earlyLeader = loserSide;
+    midLeader = Math.random() < 0.55 ? loserSide : winnerSide;
   } else if (archetype === "brawl") {
-    // Jogo caótico e equilibrado, alternando liderança no mid
-    midLeader = Math.random() < 0.5 ? earlyTrailer : earlyLeader;
-    const lateProbA = clampProb(gameProbA + clutchEdgeA + (midLeader === "A" ? 0.05 : -0.05));
-    winnerSide = Math.random() < lateProbA ? "A" : "B";
+    midLeader = Math.random() < 0.5 ? earlyLeader : winnerSide;
   } else {
-    // Jogo tático decidido no macro e objetivos neutros
-    const midProbA = clampProb(gameProbA + iqEdgeA);
-    midLeader = Math.random() < midProbA ? "A" : "B";
-    const lateProbA = clampProb(gameProbA + iqEdgeA * 0.6 + clutchEdgeA * 0.8 + (midLeader === "A" ? 0.08 : -0.08));
-    winnerSide = Math.random() < lateProbA ? "A" : "B";
+    midLeader = Math.random() < 0.7 ? winnerSide : earlyLeader;
   }
+  const earlyTrailer: "A" | "B" = earlyLeader === "A" ? "B" : "A";
 
   const isComeback = earlyLeader !== winnerSide;
   const winnerTeam = winnerSide === "A" ? teamA : teamB;
