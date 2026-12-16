@@ -5367,7 +5367,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     const newsItem = {
       id: uid(),
-      headline: `🌎 INSCRIÇÃO GLOBAL CBLOL: ${newTeam.name} assumiu a vaga aberta de ${outTeam.name} e foi naturalizada brasileira (mín. 3 titulares BR)!`,
+      headline: `🇧🇷 NOVA ORGANIZAÇÃO NO CBLOL: ${newTeam.name} teve seu pedido aprovado e assumiu a vaga aberta de ${outTeam.name}!`,
       fromTeam: outTeam.name,
       toTeam: newTeam.name,
       playerIgn: "Vaga Aberta",
@@ -5399,8 +5399,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }),
     );
 
-    toast.success(`🌎 ${newTeam.name} entrou no CBLOL!`, {
-      description: `Assumiu a vaga de ${outTeam.name}, tornou-se equipe brasileira e foi regularizada com mínimo de 3 titulares brasileiros.`,
+    toast.success(`🇧🇷 ${newTeam.name} entrou no CBLOL!`, {
+      description: `Assumiu a vaga aberta de ${outTeam.name} e foi regularizada com mínimo de 3 titulares brasileiros.`,
       duration: 6000,
     });
     return true;
