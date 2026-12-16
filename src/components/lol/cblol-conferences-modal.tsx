@@ -154,8 +154,12 @@ export function CblolConferencesModal({
   const [selectedOutId, setSelectedOutId] = useState<string>("");
 
   const splitStorageKey = `cblol_br_rejected_${championship.id}_${championship.season ?? "default"}`;
+  const filledSlotsStorageKey = `cblol_br_filled_slots_${championship.id}_${championship.season ?? "default"}`;
   const [rejectedKeys, setRejectedKeys] = useState<Set<string>>(() =>
     loadRejectedSet(splitStorageKey),
+  );
+  const [filledSlotIds, setFilledSlotIds] = useState<Set<string>>(() =>
+    loadRejectedSet(filledSlotsStorageKey),
   );
 
   const isConferences = !!championship.conferencesEnabled;
@@ -173,9 +177,14 @@ export function CblolConferencesModal({
     return map;
   }, [championship.phases]);
 
+  // Exclui equipes parceiras E vagas que já receberam um novo clube neste split,
+  // impedindo que aceitar vários convites em sequência sobrescreva o mesmo slot!
   const openTeams = useMemo(
-    () => championship.teams.filter((t) => !partnerSet.has(t.name.trim().toLowerCase())),
-    [championship.teams, partnerSet],
+    () =>
+      championship.teams.filter(
+        (t) => !partnerSet.has(t.name.trim().toLowerCase()) && !filledSlotIds.has(t.id),
+      ),
+    [championship.teams, partnerSet, filledSlotIds],
   );
 
   const effectiveOutId =
@@ -369,10 +378,11 @@ export function CblolConferencesModal({
 
   const handleAccept = (app: BrApplication) => {
     if (!effectiveOutId) {
-      toast.error("Não há vaga aberta disponível (todas as equipes atuais são Parceiras).");
+      toast.error("Não há mais vagas abertas disponíveis neste split (todas são Parceiras ou já foram preenchidas).");
       return;
     }
-    const ok = replaceNonPartnerWithGlobalApplicant(championship.id, effectiveOutId, {
+    const targetSlotId = effectiveOutId;
+    const ok = replaceNonPartnerWithGlobalApplicant(championship.id, targetSlotId, {
       name: app.name,
       tag: app.tag,
       logo: app.logo,
@@ -381,11 +391,21 @@ export function CblolConferencesModal({
       startingCulture: app.startingCulture,
     });
     if (ok) {
-      const next = new Set(rejectedKeys);
-      next.add(app.key);
-      setRejectedKeys(next);
+      const nextRej = new Set(rejectedKeys);
+      nextRej.add(app.key);
+      setRejectedKeys(nextRej);
+
+      const nextFilled = new Set(filledSlotIds);
+      nextFilled.add(targetSlotId);
+      setFilledSlotIds(nextFilled);
+
+      // Avança automaticamente para a próxima vaga aberta livre
+      const nextOpen = openTeams.find((t) => t.id !== targetSlotId);
+      setSelectedOutId(nextOpen?.id ?? "");
+
       try {
-        localStorage.setItem(splitStorageKey, JSON.stringify(Array.from(next)));
+        localStorage.setItem(splitStorageKey, JSON.stringify(Array.from(nextRej)));
+        localStorage.setItem(filledSlotsStorageKey, JSON.stringify(Array.from(nextFilled)));
       } catch {
         /* ignore */
       }
