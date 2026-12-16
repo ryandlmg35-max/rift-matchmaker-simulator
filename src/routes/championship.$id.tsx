@@ -690,13 +690,13 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     }
   }, [championship, isIntl, seedPhaseTeams, syncChampionshipRosters]);
 
-  // Elenco + arquivados: confrontos antigos continuam mostrando quem jogou
-  // (o seletor ⇄ continua oferecendo só quem está no elenco).
+  // Arquivados primeiro, elenco ativo por último: em qualquer Map(id -> Team),
+  // times ativos da liga SEMPRE prevalecem sobre antigos times em formerTeams.
   const matchLookupTeams = [
-    ...poolTeams,
-    ...championship.teams,
-    ...(championship.serieB?.teams ?? []),
     ...(championship.formerTeams ?? []),
+    ...(championship.serieB?.teams ?? []),
+    ...championship.teams,
+    ...poolTeams,
   ];
 
   // Detecta se a Grande Final da série atual já está pronta e aguardando campeão

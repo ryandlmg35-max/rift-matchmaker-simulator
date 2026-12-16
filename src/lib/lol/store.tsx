@@ -5490,8 +5490,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return false;
     }
 
+    const newTeamId = uid();
     const newTeam: Team = {
-      id: outTeam.id, // Mantém o mesmo ID para herdar exatamente a vaga na Conferência (Norte/Sul)
+      id: newTeamId,
       game: champ.game ?? "lol",
       name: applicant.name.trim(),
       tag: applicant.tag.trim().toUpperCase(),
@@ -5518,13 +5519,42 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       date: new Date().toISOString(),
     };
 
+    const swapId = (id: string | null): string | null => (id === outTeamId ? newTeamId : id);
+
     setChampionships((prev) =>
       prev.map((c) => {
         if (c.id !== championshipId) return c;
+        const nextPhases = c.phases.map((p) => ({
+          ...p,
+          groups: p.groups?.map((g) => ({
+            ...g,
+            teamIds: g.teamIds.map((id) => (id === outTeamId ? newTeamId : id)),
+          })),
+          seededTeamIds: p.seededTeamIds?.map((id) => (id === outTeamId ? newTeamId : id)),
+          directTeamIds: p.directTeamIds?.map((id) => (id === outTeamId ? newTeamId : id)),
+          matches: p.matches.map((m) =>
+            m.winnerId
+              ? m
+              : {
+                  ...m,
+                  teamAId: swapId(m.teamAId),
+                  teamBId: swapId(m.teamBId),
+                },
+          ),
+        }));
+        const activeIds = new Set([
+          ...c.teams.map((t) => (t.id === outTeamId ? newTeamId : t.id)),
+          ...(c.serieB?.teams ?? []).map((t) => t.id),
+        ]);
+        const safeFormer = [
+          ...(c.formerTeams ?? []).filter((ft) => !activeIds.has(ft.id)),
+          outTeam,
+        ];
         const nextChamp: Championship = {
           ...c,
           teams: c.teams.map((t) => (t.id === outTeamId ? newTeam : t)),
-          formerTeams: [...(c.formerTeams ?? []), outTeam],
+          phases: nextPhases,
+          formerTeams: safeFormer,
           transferHistory: [newsItem, ...(c.transferHistory ?? [])].slice(0, 40),
           updatedAt: Date.now(),
         };
