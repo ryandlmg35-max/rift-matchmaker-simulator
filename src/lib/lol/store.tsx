@@ -1629,10 +1629,10 @@ function applyWorldCupFinalClubBonus(
         ...p,
         attrs: {
           ...p.attrs,
-          mechanics: clampAttr0100(p.attrs.mechanics + 1),
-          clutch: clampAttr0100(p.attrs.clutch + 2),
-          mentality: clampAttr0100((p.attrs.mentality ?? 65) + 1),
-          intlExperience: clampAttr0100((p.attrs.intlExperience ?? 50) + 2),
+          mechanics: Math.max(1, Math.round(p.attrs.mechanics + 1)),
+          clutch: Math.max(1, Math.round(p.attrs.clutch + 2)),
+          mentality: Math.max(1, Math.round((p.attrs.mentality ?? 65) + 1)),
+          intlExperience: Math.max(1, Math.round((p.attrs.intlExperience ?? 50) + 2)),
         },
       };
     }
@@ -1641,8 +1641,8 @@ function applyWorldCupFinalClubBonus(
         ...p,
         attrs: {
           ...p.attrs,
-          clutch: clampAttr0100(p.attrs.clutch + 1),
-          intlExperience: clampAttr0100((p.attrs.intlExperience ?? 50) + 1),
+          clutch: Math.max(1, Math.round(p.attrs.clutch + 1)),
+          intlExperience: Math.max(1, Math.round((p.attrs.intlExperience ?? 50) + 1)),
         },
       };
     }

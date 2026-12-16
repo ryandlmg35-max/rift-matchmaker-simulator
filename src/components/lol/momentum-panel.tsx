@@ -26,7 +26,7 @@ function FormBar({ value }: { value: number }) {
         : "bg-gold";
   return (
     <div className="h-2 w-full border border-border bg-black/60">
-      <div className={`h-full ${tone}`} style={{ width: `${value}%` }} />
+      <div className={`h-full ${tone}`} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
     </div>
   );
 }

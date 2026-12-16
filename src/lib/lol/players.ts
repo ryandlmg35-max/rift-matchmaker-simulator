@@ -586,18 +586,19 @@ export function iqAgeMultiplier(age?: number): number {
   return 1; // veterano segura o jogo mesmo com a mão mais lenta
 }
 
-/** Overall efetivo de um jogador (curvas de idade e todos os 8 atributos ponderados). */
+/** Overall efetivo de um jogador (curvas de idade e todos os 8 atributos ponderados, sem teto). */
 export function playerOverall(p: Player): number {
   const res = getResolvedAttrs(p.attrs, p.ign, p.role, p.country, p.age);
   const m = res.mechanics * mechanicsAgeMultiplier(p.age);
   const i = res.gameIq * iqAgeMultiplier(p.age);
-  return clampAttr(
+  return Math.max(
+    0,
     0.30 * m +
-    0.25 * i +
-    0.15 * res.clutch +
-    0.10 * res.consistency +
-    0.10 * res.mentality +
-    0.10 * res.adaptability
+      0.25 * i +
+      0.15 * res.clutch +
+      0.10 * res.consistency +
+      0.10 * res.mentality +
+      0.10 * res.adaptability,
   );
 }
 
@@ -672,7 +673,7 @@ export function pickStarters(roster: Player[]): Player[] {
 }
 
 /**
- * Força bruta do elenco (0–100): média dos titulares com ajuste de idade.
+ * Força bruta do elenco (sem teto superior): média dos titulares com ajuste de idade.
  * Elenco remontado com nota alta derruba/joga o time na hora.
  */
 export function rosterStrength(roster: Player[] | undefined): number | null {
@@ -680,7 +681,7 @@ export function rosterStrength(roster: Player[] | undefined): number | null {
   const starters = pickStarters(roster);
   const pool = starters.length > 0 ? starters : roster;
   const total = pool.reduce((sum, p) => sum + playerOverall(p), 0);
-  return clampAttr(total / pool.length);
+  return Math.max(0, total / pool.length);
 }
 
 /**
@@ -717,11 +718,11 @@ export function effectiveRating(
   const safeCulture = Number.isFinite(culture) ? culture : 50;
   const synergyPart = Math.max(0, Math.min(50, safeSynergy)) * 0.03; // +1.5 máx
   const culturePart = (Math.max(0, Math.min(100, safeCulture)) - 50) * 0.03; // ±1.5
-  if (strength === null) return clampAttr(base + culturePart, 15, 105);
+  if (strength === null) return Math.max(15, base + culturePart);
   const star = roster ? starBonus(roster) : 0;
   // O elenco atual manda de verdade (97% força dos titulares + estrelas, apenas 3% histórico antigo)
-  // Sem teto artificial em 95: um time 99–100 OVR mantém vantagem real sobre times de 88–92 OVR!
-  return clampAttr(base * 0.03 + strength * 0.97 + star + synergyPart + culturePart, 15, 105);
+  // Sem teto artificial: jogadores que evoluírem acima de 100 OVR refletem essa vantagem real em campo!
+  return Math.max(15, base * 0.03 + strength * 0.97 + star + synergyPart + culturePart);
 }
 
 // ---------------------------------------------------------------------------
@@ -917,30 +918,30 @@ export function evolveRoster(
       const decay = age >= 29 ? 4 : age === 28 ? 3 : 2;
       mechanics -= decay;
       if (mechanics < 35) mechanics = 35;
-      consistency = Math.min(98, consistency + 1);
-      mentality = Math.min(98, mentality + 1);
+      consistency += 1;
+      mentality += 1;
     } else if (age <= 21) {
       mechanics += 2 + (seed % 2); // +2..+3 de desenvolvimento jovem
       gameIq += 2;
-      adaptability = Math.min(98, adaptability + 2);
-      aggression = Math.min(98, aggression + 1);
+      adaptability += 2;
+      aggression += 1;
     } else if (age <= 24) {
       if ((ctx.winRate != null && ctx.winRate >= 0.45) || leagueGap >= 4) {
         mechanics += 1;
       }
       gameIq += 1 + ((seed >> 3) % 2);
-      consistency = Math.min(98, consistency + 1);
-      adaptability = Math.min(98, adaptability + 1);
+      consistency += 1;
+      adaptability += 1;
     } else if (age === 25) {
       gameIq += 1 + ((seed >> 3) % 2);
-      adaptability = Math.min(98, adaptability + 1);
+      adaptability += 1;
     }
 
     // Aceleração de jovens na Série B (fábrica de talentos para fechar o abismo contra rebaixados)
-    if (ctx.isSerieB && age <= 22 && overallBefore < 86) {
+    if (ctx.isSerieB && age <= 22) {
       mechanics += 2;
       gameIq += 2;
-      adaptability = Math.min(98, adaptability + 1);
+      adaptability += 1;
       clutch += 1;
     }
 
@@ -985,14 +986,14 @@ export function evolveRoster(
       ...p,
       age,
       attrs: {
-        mechanics: Math.round(clampAttr(mechanics)),
-        gameIq: Math.round(clampAttr(gameIq)),
-        clutch: Math.round(clampAttr(clutch)),
-        consistency: Math.round(clampAttr(consistency)),
-        aggression: Math.round(clampAttr(aggression)),
-        adaptability: Math.round(clampAttr(adaptability)),
-        intlExperience: Math.round(clampAttr(intlExperience)),
-        mentality: Math.round(clampAttr(mentality)),
+        mechanics: Math.max(1, Math.round(mechanics)),
+        gameIq: Math.max(1, Math.round(gameIq)),
+        clutch: Math.max(1, Math.round(clutch)),
+        consistency: Math.max(1, Math.round(consistency)),
+        aggression: Math.max(1, Math.round(aggression)),
+        adaptability: Math.max(1, Math.round(adaptability)),
+        intlExperience: Math.max(1, Math.round(intlExperience)),
+        mentality: Math.max(1, Math.round(mentality)),
       },
     };
 
@@ -1158,11 +1159,9 @@ export function matchPlayerDeltas(params: {
       addDelta(p.id, d);
     }
   } else if (winnerStarters.length > 0 && loserStarters.length > 0) {
-    // Fase regular: vitórias competitivas também evoluem os titulares (até o teto de ~90)
+    // Fase regular: vitórias competitivas evoluem os titulares sem teto artificial de OVR
     if (loserOvr >= winnerOvr - 4 || isSerieB) {
       for (const p of winnerStarters) {
-        const ovr = playerOverall(p);
-        if (ovr >= (isSerieB ? 86 : 90)) continue;
         const age = p.age ?? 22;
         if (age <= 22 && isSerieB) {
           addDelta(p.id, { mechanics: 1, gameIq: 1, adaptability: 1 });
@@ -1258,14 +1257,14 @@ export function applyPlayerDeltas(
     return {
       ...p,
       attrs: {
-        mechanics: Math.round(clampAttr(base.mechanics + (d.mechanics ?? 0))),
-        gameIq: Math.round(clampAttr(base.gameIq + (d.gameIq ?? 0))),
-        clutch: Math.round(clampAttr(base.clutch + (d.clutch ?? 0))),
-        consistency: Math.round(clampAttr(base.consistency + (d.consistency ?? 0))),
-        aggression: Math.round(clampAttr(base.aggression + (d.aggression ?? 0))),
-        adaptability: Math.round(clampAttr(base.adaptability + (d.adaptability ?? 0))),
-        intlExperience: Math.round(clampAttr(base.intlExperience + (d.intlExperience ?? 0))),
-        mentality: Math.round(clampAttr(base.mentality + (d.mentality ?? 0))),
+        mechanics: Math.max(1, Math.round(base.mechanics + (d.mechanics ?? 0))),
+        gameIq: Math.max(1, Math.round(base.gameIq + (d.gameIq ?? 0))),
+        clutch: Math.max(1, Math.round(base.clutch + (d.clutch ?? 0))),
+        consistency: Math.max(1, Math.round(base.consistency + (d.consistency ?? 0))),
+        aggression: Math.max(1, Math.round(base.aggression + (d.aggression ?? 0))),
+        adaptability: Math.max(1, Math.round(base.adaptability + (d.adaptability ?? 0))),
+        intlExperience: Math.max(1, Math.round(base.intlExperience + (d.intlExperience ?? 0))),
+        mentality: Math.max(1, Math.round(base.mentality + (d.mentality ?? 0))),
       },
     };
   });
