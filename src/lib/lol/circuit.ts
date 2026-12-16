@@ -1037,6 +1037,140 @@ export function isCopaGlobalChampName(name?: string | null): boolean {
 }
 
 /**
+ * Detecta qualquer campeonato com 3 fases suíças consecutivas (Stage 1 → Stage 2 → Stage 3),
+ * independente do nome ou do jogo (LoL ou CS2), com ou sem Playoffs depois.
+ */
+export function isThreeStageSwissFormat(
+  phases?: Array<{ kind: Phase["kind"] }> | null,
+): boolean {
+  return (
+    !!phases &&
+    phases.length >= 3 &&
+    phases[0]?.kind === "swiss" &&
+    phases[1]?.kind === "swiss" &&
+    phases[2]?.kind === "swiss"
+  );
+}
+
+/**
+ * Ordena os times pelo Ranking Global de Clubes (pontos → rating → títulos → força do elenco → nome)
+ * para distribuir os seeds de campeonatos de 3 Stages (#1–#8 Stage 3, #9–#16 Stage 2, #17+ Stage 1).
+ */
+export function sortTeamsByGlobalRank(
+  teams: Team[],
+  career?: CareerLedger,
+  game: GameId = "lol",
+): Team[] {
+  const ledger = career?.[game] ?? {};
+  return [...teams].sort((a, b) => {
+    const la = ledger[a.name.trim().toLowerCase()];
+    const lb = ledger[b.name.trim().toLowerCase()];
+    return (
+      (lb?.points ?? 0) - (la?.points ?? 0) ||
+      (lb?.rating ?? 50) - (la?.rating ?? 50) ||
+      (lb?.titles ?? 0) - (la?.titles ?? 0) ||
+      (rosterStrength(b.roster) ?? 0) - (rosterStrength(a.roster) ?? 0) ||
+      a.name.localeCompare(b.name)
+    );
+  });
+}
+
+/**
+ * Monta qualquer campeonato de 3 Stages Suíços preservando os nomes e configurações das fases
+ * escolhidas pelo usuário (Bo1/Bo3/Bo5, vitórias/derrotas, playoffs), dividindo os times:
+ * - Stage 1: #17–#32 (ou metade inferior quando < 24 times) jogam a primeira fase
+ * - Stage 2: #9–#16 aguardam em `directTeamIds` + classificados do Stage 1
+ * - Stage 3: #1–#8 aguardam em `directTeamIds` + classificados do Stage 2
+ * - Fases seguintes (ex.: Playoffs): começam vazias esperando os classificados do Stage 3
+ */
+export function buildThreeStageSwissPhases(
+  draftPhases: Array<{
+    id?: string;
+    name: string;
+    kind: Phase["kind"];
+    config: PhaseConfig;
+    banner?: string;
+  }>,
+  teams: Team[],
+  career?: CareerLedger,
+  game: GameId = "lol",
+): { sortedTeams: Team[]; phases: Phase[] } {
+  const sortedTeams = sortTeamsByGlobalRank(teams, career, game);
+  const total = sortedTeams.length;
+  const topCount = total >= 24 ? 8 : Math.floor(total / 4);
+  const midCount = total >= 24 ? 8 : Math.floor(total / 4);
+
+  const topIds = sortedTeams.slice(0, topCount).map((t) => t.id);
+  const midIds = sortedTeams.slice(topCount, topCount + midCount).map((t) => t.id);
+  const stage1Ids = sortedTeams.slice(topCount + midCount).map((t) => t.id);
+
+  const stage1Advance = Math.max(2, Math.min(8, Math.floor(stage1Ids.length / 2)));
+  const stage2Total = midIds.length + stage1Advance;
+  const stage2Advance = Math.max(2, Math.min(8, Math.floor(stage2Total / 2)));
+  const stage3Total = topIds.length + stage2Advance;
+  const stage3Advance = Math.max(2, Math.min(8, Math.floor(stage3Total / 2)));
+
+  const phases: Phase[] = draftPhases.map((dp, idx) => {
+    const id = dp.id || uid();
+    if (idx === 0) {
+      return {
+        id,
+        name: dp.name,
+        kind: dp.kind,
+        config: dp.config,
+        matches: stage1Ids.length >= 2 ? buildPhaseMatches(dp.config, stage1Ids, []) : [],
+        seededTeamIds: stage1Ids,
+        directTeamIds: undefined,
+        advanceCount: stage1Advance,
+        banner: dp.banner,
+      };
+    }
+    if (idx === 1) {
+      return {
+        id,
+        name: dp.name,
+        kind: dp.kind,
+        config: dp.config,
+        matches: [],
+        seededTeamIds: [],
+        directTeamIds: midIds,
+        advanceCount: stage2Advance,
+        banner: dp.banner,
+      };
+    }
+    if (idx === 2) {
+      return {
+        id,
+        name: dp.name,
+        kind: dp.kind,
+        config: dp.config,
+        matches: [],
+        seededTeamIds: [],
+        directTeamIds: topIds,
+        advanceCount: stage3Advance,
+        banner: dp.banner,
+      };
+    }
+    const config =
+      dp.config.kind === "bracket"
+        ? adaptPlayoffConfig(dp.config, stage3Advance)
+        : dp.config;
+    return {
+      id,
+      name: dp.name,
+      kind: dp.kind,
+      config,
+      matches: [],
+      seededTeamIds: [],
+      directTeamIds: undefined,
+      banner: dp.banner,
+    };
+  });
+
+  return { sortedTeams, phases };
+}
+
+/**
  * Monta as 4 fases oficiais da Copa Global de Clubes (3 Stages Suíços + Playoffs 8):
  * - Stage 1: #17–#32 do Ranking (16 times, avançam 8)
  * - Stage 2: #9–#16 esperando (`directTeamIds`) + 8 do Stage 1 = 16 times (avançam 8)

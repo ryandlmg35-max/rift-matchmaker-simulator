@@ -55,7 +55,12 @@ import { PlayoffBuilder, PlayoffModeToggle } from "@/components/lol/playoff-buil
 import { ImportLeagueTeams } from "@/components/lol/import-league-teams";
 import { ImportFromRanking } from "@/components/lol/import-from-ranking";
 import { ChampionshipLogoPicker } from "@/components/lol/championship-logo-picker";
-import { ANNUAL_CIRCUIT, pickInternationalTeams } from "@/lib/lol/circuit";
+import {
+  ANNUAL_CIRCUIT,
+  buildThreeStageSwissPhases,
+  isThreeStageSwissFormat,
+  pickInternationalTeams,
+} from "@/lib/lol/circuit";
 import { buildWorldCupNationalTeams } from "@/lib/lol/world-cup";
 import { WorldCupCallupPanel } from "@/components/lol/world-cup-callup-panel";
 import { toast } from "sonner";
@@ -477,7 +482,10 @@ function CreatePage() {
     [teamsB, phasesB, game, career, region, name],
   );
 
-  const buildPoolPhases = (draftPhases: DraftPhase[], poolTeams: Team[]): Phase[] => {
+  const buildPoolPhases = (
+    draftPhases: DraftPhase[],
+    poolTeams: Team[],
+  ): { teams: Team[]; phases: Phase[] } => {
     const plan = planInternationalField({
       teams: poolTeams,
       phases: draftPhases,
@@ -487,11 +495,19 @@ function CreatePage() {
       championshipName: name,
     });
 
+    // Campeonatos de 3 Stages Suíços (ex.: Rift Masters, CS2 Major, ou 3 fases suíças manuais):
+    // divide automaticamente pelo Ranking Global (#17–#32 no Stage 1, #9–#16 aguardando no Stage 2,
+    // #1–#8 aguardando no Stage 3), preservando nomes e configurações das fases.
+    if (!plan.active && isThreeStageSwissFormat(draftPhases) && poolTeams.length >= 12) {
+      const builtThree = buildThreeStageSwissPhases(draftPhases, poolTeams, career, game);
+      return { teams: builtThree.sortedTeams, phases: builtThree.phases };
+    }
+
     // Formato do play-in internacional (Worlds/MSI): grupo (2x2 GSL) ou
     // confronto único de Classificação quando é só uma vaga.
     const structure = plan.active ? playInStructure(plan.playInSlots, plan.qualifiersToMain) : null;
 
-    return draftPhases.map((dp, phaseIndex) => {
+    const builtPhases = draftPhases.map((dp, phaseIndex) => {
       let teamIdsForPhase: string[] = [];
       // Vagas RESERVADAS da fase principal: o classificado do play-in entra
       // nelas quando o play-in termina (evento principal começa em paralelo).
@@ -552,6 +568,8 @@ function CreatePage() {
         skipped: playInEmpty ? true : undefined,
       };
     });
+
+    return { teams: poolTeams, phases: builtPhases };
   };
 
   const finalize = () => {
@@ -559,6 +577,8 @@ function CreatePage() {
       list.map((t) => ({ ...t, logo: t.logo || getOfficialLogo(t.name, t.tag) }));
     const finalTeamsA = prepareTeams(teamsA);
     const finalTeamsB = prepareTeams(teamsB);
+    const builtA = buildPoolPhases(phasesA, finalTeamsA);
+    const builtB = hasSecondDivision ? buildPoolPhases(phasesB, finalTeamsB) : undefined;
 
     const championship: Championship = {
       id: uid(),
@@ -568,14 +588,14 @@ function CreatePage() {
       season: season.trim() || undefined,
       logo,
       accentColor,
-      teams: finalTeamsA,
-      phases: buildPoolPhases(phasesA, finalTeamsA),
+      teams: builtA.teams,
+      phases: builtA.phases,
       countsTowardsRanking,
       internationalLevel,
       hasSecondDivision,
       scheduledMonth: scheduledMonth ?? undefined,
-      serieB: hasSecondDivision
-        ? { teams: finalTeamsB, phases: buildPoolPhases(phasesB, finalTeamsB), history: [] }
+      serieB: builtB
+        ? { teams: builtB.teams, phases: builtB.phases, history: [] }
         : undefined,
     };
     addChampionship(championship);

@@ -49,7 +49,11 @@ import { OffseasonMarketDialog } from "@/components/lol/offseason-market";
 import { TitleFavoritesPanel } from "@/components/lol/title-favorites-panel";
 import { LeagueMediaHub } from "@/components/lol/league-media-hub";
 import { CblolConferencesModal } from "@/components/lol/cblol-conferences-modal";
-import { isCopaGlobalChampName, isIntercontinentalChampName } from "@/lib/lol/circuit";
+import {
+  isCopaGlobalChampName,
+  isIntercontinentalChampName,
+  isThreeStageSwissFormat,
+} from "@/lib/lol/circuit";
 import { TeamProfileDrawer } from "@/components/lol/team-profile-drawer";
 import { CountryFlag } from "@/components/lol/country-flag";
 import { PlayerAvatar } from "@/components/lol/player-avatar";
@@ -576,23 +580,25 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     }
   }, [champion, celebrationSeenFor]);
 
-  // Auto-correção do Rift Masters mesmo após sincronização da nuvem:
-  // se o Stage 1 estiver com >16 times e nenhum jogo disputado, redivide #17-#32 / #9-#16 / #1-#8.
+  // Auto-correção de qualquer campeonato de 3 Stages Suíços mesmo após sincronização da nuvem:
+  // se todos os times caíram no Stage 1 (ou >16 times) sem nenhum jogo disputado, redivide #17+ / #9-#16 / #1-#8.
   useEffect(() => {
-    if (
-      !isCopaGlobalChampName(championship.name) ||
-      championship.teams.length < 24 ||
-      championship.phases.length < 3
-    ) {
+    const isThreeStage =
+      isCopaGlobalChampName(championship.name) || isThreeStageSwissFormat(championship.phases);
+    if (!isThreeStage || championship.teams.length < 12 || championship.phases.length < 3) {
       return;
     }
     const hasPlayed = championship.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId)));
     if (hasPlayed) return;
     const p0 = championship.phases[0];
+    const p1 = championship.phases[1];
+    const p2 = championship.phases[2];
     const stage1Ids = new Set(
       p0.matches.flatMap((m) => [m.teamAId, m.teamBId]).filter((x): x is string => Boolean(x)),
     );
-    if (stage1Ids.size > 16) {
+    const missingDirectSeeds =
+      (p1?.directTeamIds?.length ?? 0) === 0 || (p2?.directTeamIds?.length ?? 0) === 0;
+    if (stage1Ids.size > 16 || (stage1Ids.size >= championship.teams.length && missingDirectSeeds)) {
       seedPhaseTeams(championship.id, p0.id);
     }
   }, [championship, seedPhaseTeams]);

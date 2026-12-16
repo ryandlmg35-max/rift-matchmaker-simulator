@@ -344,6 +344,85 @@ export function archiveCompletedChampions(c: Championship): Championship {
  * - Flags de Play-in Internacional e vagas de avanço
  */
 export function buildFreshPhases(sourcePhases: Phase[], teamIds: string[]): Phase[] {
+  // Campeonatos de 3 Stages Suíços: ao resetar para um novo split/ano, mantém
+  // #1–#8 esperando no Stage 3, #9–#16 esperando no Stage 2 e #17+ iniciando no Stage 1.
+  const isThreeStageSwiss =
+    sourcePhases.length >= 3 &&
+    sourcePhases[0]?.kind === "swiss" &&
+    sourcePhases[1]?.kind === "swiss" &&
+    sourcePhases[2]?.kind === "swiss" &&
+    teamIds.length >= 12;
+
+  if (isThreeStageSwiss) {
+    const total = teamIds.length;
+    const topCount = total >= 24 ? 8 : Math.floor(total / 4);
+    const midCount = total >= 24 ? 8 : Math.floor(total / 4);
+    const topIds = teamIds.slice(0, topCount);
+    const midIds = teamIds.slice(topCount, topCount + midCount);
+    const stage1Ids = teamIds.slice(topCount + midCount);
+    const stage1Advance = Math.max(2, Math.min(8, Math.floor(stage1Ids.length / 2)));
+    const stage2Advance = Math.max(2, Math.min(8, Math.floor((midIds.length + stage1Advance) / 2)));
+    const stage3Advance = Math.max(2, Math.min(8, Math.floor((topIds.length + stage2Advance) / 2)));
+
+    return sourcePhases.map((p, i) => {
+      const config = { ...p.config };
+      if (i === 0) {
+        return {
+          id: uid(),
+          name: p.name,
+          kind: p.kind,
+          config,
+          matches: stage1Ids.length >= 2 ? buildPhaseMatches(config, stage1Ids, []) : [],
+          internationalPlayIn: p.internationalPlayIn,
+          advanceCount: stage1Advance,
+          directTeamIds: undefined,
+          banner: p.banner,
+          seededTeamIds: stage1Ids,
+        };
+      }
+      if (i === 1) {
+        return {
+          id: uid(),
+          name: p.name,
+          kind: p.kind,
+          config,
+          matches: [],
+          internationalPlayIn: p.internationalPlayIn,
+          advanceCount: stage2Advance,
+          directTeamIds: midIds,
+          banner: p.banner,
+          seededTeamIds: [],
+        };
+      }
+      if (i === 2) {
+        return {
+          id: uid(),
+          name: p.name,
+          kind: p.kind,
+          config,
+          matches: [],
+          internationalPlayIn: p.internationalPlayIn,
+          advanceCount: stage3Advance,
+          directTeamIds: topIds,
+          banner: p.banner,
+          seededTeamIds: [],
+        };
+      }
+      return {
+        id: uid(),
+        name: p.name,
+        kind: p.kind,
+        config,
+        matches: [],
+        internationalPlayIn: p.internationalPlayIn,
+        advanceCount: p.advanceCount,
+        directTeamIds: undefined,
+        banner: p.banner,
+        seededTeamIds: [],
+      };
+    });
+  }
+
   return sourcePhases.map((p, i) => {
     const isFirst = i === 0;
     let config = { ...p.config };

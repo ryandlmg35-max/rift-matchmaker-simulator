@@ -84,9 +84,11 @@ import {
   advanceInternationalEdition,
   buildCopaGlobalClubCupPhases,
   buildIntercontinentalPhases,
+  buildThreeStageSwissPhases,
   ensureDefaultLoLInternationalChampionships,
   isCopaGlobalChampName,
   isIntercontinentalChampName,
+  isThreeStageSwissFormat,
   pickInternationalTeams,
 } from "./circuit";
 import { compressExistingLogo, deepCompressLogos, getStorageUsage } from "./image";
@@ -2216,29 +2218,48 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             }
           }
         }
-        if (!isCopaGlobalChampName(updated.name) || updated.teams.length < 24 || updated.phases.length < 3) return updated;
+        const isThreeStage =
+          isCopaGlobalChampName(updated.name) || isThreeStageSwissFormat(updated.phases);
+        if (!isThreeStage || updated.teams.length < 12 || updated.phases.length < 3) return updated;
         const p0 = updated.phases[0];
+        const p1 = updated.phases[1];
+        const p2 = updated.phases[2];
         const hasPlayed = updated.phases.some((p) => p.matches.some((m) => !!m.winnerId));
         const stage1Teams = new Set(
           p0.matches.flatMap((m) => [m.teamAId, m.teamBId]).filter((x): x is string => !!x),
         );
-        if (!hasPlayed && stage1Teams.size > 16) {
+        const missingDirectSeeds =
+          (p1?.directTeamIds?.length ?? 0) === 0 || (p2?.directTeamIds?.length ?? 0) === 0;
+        if (!hasPlayed && (stage1Teams.size > 16 || (stage1Teams.size >= updated.teams.length && missingDirectSeeds))) {
           const gameKey = (updated.game ?? "lol") as "lol" | "cs2";
-          const ledger = careerRef.current[gameKey] ?? {};
-          const sortedByRank = [...updated.teams].sort((a, b) => {
-            const la = ledger[a.name.trim().toLowerCase()];
-            const lb = ledger[b.name.trim().toLowerCase()];
-            return (
-              (lb?.points ?? 0) - (la?.points ?? 0) ||
-              (lb?.rating ?? 50) - (la?.rating ?? 50) ||
-              (lb?.titles ?? 0) - (la?.titles ?? 0) ||
-              a.name.localeCompare(b.name)
-            );
-          });
+          if (isCopaGlobalChampName(updated.name) && !isThreeStageSwissFormat(updated.phases)) {
+            const ledger = careerRef.current[gameKey] ?? {};
+            const sortedByRank = [...updated.teams].sort((a, b) => {
+              const la = ledger[a.name.trim().toLowerCase()];
+              const lb = ledger[b.name.trim().toLowerCase()];
+              return (
+                (lb?.points ?? 0) - (la?.points ?? 0) ||
+                (lb?.rating ?? 50) - (la?.rating ?? 50) ||
+                (lb?.titles ?? 0) - (la?.titles ?? 0) ||
+                a.name.localeCompare(b.name)
+              );
+            });
+            return {
+              ...updated,
+              teams: sortedByRank,
+              phases: buildCopaGlobalClubCupPhases(sortedByRank),
+            };
+          }
+          const builtThree = buildThreeStageSwissPhases(
+            updated.phases,
+            updated.teams,
+            careerRef.current,
+            gameKey,
+          );
           return {
             ...updated,
-            teams: sortedByRank,
-            phases: buildCopaGlobalClubCupPhases(sortedByRank),
+            teams: builtThree.sortedTeams,
+            phases: builtThree.phases,
           };
         }
         return updated;
@@ -3375,25 +3396,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             );
           }
 
-          // Rift Masters / Copa Global de Clubes: 3 Stages Suíços escalonados pelo Ranking Global!
+          // Qualquer campeonato de 3 Stages Suíços (Rift Masters, CS2 Major ou manual):
           // #17–#32 começam no Stage 1, #9–#16 aguardam no Stage 2 e #1–#8 aguardam no Stage 3.
-          if (division === 1 && isCopaGlobalChampName(c.name) && divisionPool.length >= 8) {
+          const isThreeStage =
+            division === 1 &&
+            (isCopaGlobalChampName(c.name) || isThreeStageSwissFormat(c.phases)) &&
+            divisionPool.length >= 12;
+          if (isThreeStage) {
             const gameKey = (c.game ?? "lol") as "lol" | "cs2";
-            const ledger = career[gameKey] ?? {};
-            const sortedByRank = [...divisionPool].sort((a, b) => {
-              const la = ledger[a.name.trim().toLowerCase()];
-              const lb = ledger[b.name.trim().toLowerCase()];
-              return (
-                (lb?.points ?? 0) - (la?.points ?? 0) ||
-                (lb?.rating ?? 50) - (la?.rating ?? 50) ||
-                (lb?.titles ?? 0) - (la?.titles ?? 0) ||
-                a.name.localeCompare(b.name)
-              );
-            });
+            if (isCopaGlobalChampName(c.name) && !isThreeStageSwissFormat(c.phases)) {
+              const ledger = career[gameKey] ?? {};
+              const sortedByRank = [...divisionPool].sort((a, b) => {
+                const la = ledger[a.name.trim().toLowerCase()];
+                const lb = ledger[b.name.trim().toLowerCase()];
+                return (
+                  (lb?.points ?? 0) - (la?.points ?? 0) ||
+                  (lb?.rating ?? 50) - (la?.rating ?? 50) ||
+                  (lb?.titles ?? 0) - (la?.titles ?? 0) ||
+                  a.name.localeCompare(b.name)
+                );
+              });
+              return {
+                ...c,
+                teams: sortedByRank,
+                phases: buildCopaGlobalClubCupPhases(sortedByRank),
+                updatedAt: Date.now(),
+              };
+            }
+            const builtThree = buildThreeStageSwissPhases(
+              c.phases,
+              divisionPool,
+              career,
+              gameKey,
+            );
             return {
               ...c,
-              teams: sortedByRank,
-              phases: buildCopaGlobalClubCupPhases(sortedByRank),
+              teams: builtThree.sortedTeams,
+              phases: builtThree.phases,
               updatedAt: Date.now(),
             };
           }
