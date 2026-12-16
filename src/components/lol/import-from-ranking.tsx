@@ -4,6 +4,7 @@ import { Star, Users, X } from "lucide-react";
 import { useStore } from "@/lib/lol/store";
 import type { Team } from "@/lib/lol/types";
 import { uid } from "@/lib/lol/generate";
+import { isGenericRoster } from "@/lib/lol/players";
 import { TeamLogo } from "./team-logo";
 
 /**
@@ -20,13 +21,41 @@ export function ImportFromRanking({
   onImport: (teams: Team[]) => void;
   currentTeamNames?: string[];
 }) {
-  const { career } = useStore();
+  const { career, championships } = useStore();
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState(1);
   const [to, setTo] = useState(8);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
 
   const gameKey = game as "lol" | "cs2";
+  // Mapa com o elenco REAL mais recente de cada clube nas ligas ativas
+  // (prioriza ligas regionais/domésticas e elencos não-genéricos).
+  const liveTeamByName = useMemo(() => {
+    const map = new Map<string, { team: Team; score: number }>();
+    const consider = (team: Team, baseScore: number) => {
+      if (!team.name) return;
+      const key = team.name.trim().toLowerCase();
+      const hasRoster = (team.roster?.length ?? 0) > 0;
+      const realRoster = hasRoster && !isGenericRoster(team.roster, team.name, team.tag);
+      const score =
+        baseScore +
+        (realRoster ? 20 : hasRoster ? 5 : 0) +
+        (team.manualRoster ? 10 : 0);
+      const cur = map.get(key);
+      if (!cur || score > cur.score) {
+        map.set(key, { team, score });
+      }
+    };
+    for (const c of championships) {
+      if ((c.game ?? "lol") !== gameKey) continue;
+      const isDomestic = !c.isInternational && (c.internationalLevel ?? "none") === "none";
+      const base = isDomestic ? 100 : 20;
+      for (const t of c.teams) consider(t, base + 10);
+      for (const t of c.serieB?.teams ?? []) consider(t, base + 5);
+      for (const t of c.formerTeams ?? []) consider(t, base);
+    }
+    return map;
+  }, [championships, gameKey]);
   const ranked = useMemo(() => {
     const table = career[gameKey] ?? {};
     return Object.values(table)
@@ -66,13 +95,28 @@ export function ImportFromRanking({
   const confirm = () => {
     const selected = ranked
       .filter((t) => picked[t.name])
-      .map((t) => ({
-        id: uid(),
-        name: t.name,
-        tag: t.tag ?? t.name.slice(0, 3).toUpperCase(),
-        logo: t.logo,
-        region: t.region,
-      }));
+      .map((t) => {
+        const live = liveTeamByName.get(t.name.trim().toLowerCase())?.team;
+        if (live) {
+          return {
+            ...live,
+            id: uid(),
+            logo: live.logo || t.logo,
+            region: live.region || t.region,
+            roster: live.roster?.map((p) => ({
+              ...p,
+              attrs: { ...p.attrs },
+            })),
+          };
+        }
+        return {
+          id: uid(),
+          name: t.name,
+          tag: t.tag ?? t.name.slice(0, 3).toUpperCase(),
+          logo: t.logo,
+          region: t.region,
+        };
+      });
     if (selected.length === 0) return;
     onImport(selected);
     setOpen(false);

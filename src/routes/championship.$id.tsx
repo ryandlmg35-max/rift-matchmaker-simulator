@@ -109,6 +109,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     batchSetMatchResults,
     saveChampionToHistory,
     seedPhaseTeams,
+    syncChampionshipRosters,
     redrawSwiss,
     championships,
     career,
@@ -582,13 +583,26 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
 
   // Auto-correção de qualquer campeonato de 3 Stages Suíços mesmo após sincronização da nuvem:
   // se todos os times caíram no Stage 1 (ou >16 times) sem nenhum jogo disputado, redivide #17+ / #9-#16 / #1-#8.
+  const syncedRostersOnceRef = useRef<Set<string>>(new Set());
   useEffect(() => {
+    const hasPlayed = championship.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId)));
     const isThreeStage =
       isCopaGlobalChampName(championship.name) || isThreeStageSwissFormat(championship.phases);
+
+    // Sincroniza elencos das ligas regionais automaticamente em torneios internacionais / 3 stages
+    // ainda não iniciados (corrige elencos aleatórios vindos de importações antigas do Ranking).
+    if (
+      !hasPlayed &&
+      (isIntl || isThreeStage) &&
+      !syncedRostersOnceRef.current.has(championship.id)
+    ) {
+      syncedRostersOnceRef.current.add(championship.id);
+      syncChampionshipRosters(championship.id);
+    }
+
     if (!isThreeStage || championship.teams.length < 12 || championship.phases.length < 3) {
       return;
     }
-    const hasPlayed = championship.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId)));
     if (hasPlayed) return;
     const p0 = championship.phases[0];
     const p1 = championship.phases[1];
@@ -601,7 +615,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     if (stage1Ids.size > 16 || (stage1Ids.size >= championship.teams.length && missingDirectSeeds)) {
       seedPhaseTeams(championship.id, p0.id);
     }
-  }, [championship, seedPhaseTeams]);
+  }, [championship, isIntl, seedPhaseTeams, syncChampionshipRosters]);
 
   // Elenco + arquivados: confrontos antigos continuam mostrando quem jogou
   // (o seletor ⇄ continua oferecendo só quem está no elenco).
@@ -1162,6 +1176,23 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                     title="Recalcula as vagas do Hall da Fama, os grupos do play-in e as vagas reservadas do evento principal"
                   >
                     <Users className="h-3 w-3" /> Reorganizar play-in
+                  </button>
+                ) : null}
+                {isIntl || isThreeStageSwissFormat(championship.phases) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const count = syncChampionshipRosters(championship.id);
+                      if (count > 0) {
+                        toast.success(`Elencos sincronizados das ligas regionais (${count} time${count > 1 ? "s" : ""} atualizado${count > 1 ? "s" : ""}).`);
+                      } else {
+                        toast.info("Todos os elencos já estão iguais aos das ligas regionais.");
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:border-gold hover:text-gold"
+                    title="Puxa os elencos reais atuais de cada clube a partir das ligas regionais (CBLOL, LCK, LPL, LEC, etc.)"
+                  >
+                    <Users className="h-3 w-3" /> Sincronizar elencos
                   </button>
                 ) : null}
                 {currentPhaseIndex > 0 ? (

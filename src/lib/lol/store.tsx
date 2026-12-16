@@ -1198,6 +1198,8 @@ interface StoreCtx {
   advanceToPhase: (championshipId: string, targetPhaseId: string, force?: boolean) => void;
   /** Preenche a primeira fase (vazia) de uma série com os times da própria série. */
   seedPhaseTeams: (championshipId: string, phaseId: string) => void;
+  /** Sincroniza os elencos de um campeonato (ex.: internacional / 3 stages) a partir das ligas regionais ativas. */
+  syncChampionshipRosters: (championshipId: string) => number;
   updateTeam: (championshipId: string, team: Team) => void;
   /** Atualiza o elenco de um time em todos os campeonatos do mesmo jogo (contratação/demissão manual). */
   controlTeamRoster: (
@@ -1371,6 +1373,94 @@ function ensureTeamRosters(c: Championship): Championship {
     teams: c.teams.map(fix),
     formerTeams: c.formerTeams?.map(fix),
     serieB: c.serieB ? { ...c.serieB, teams: c.serieB.teams.map(fix) } : c.serieB,
+  };
+}
+
+/**
+ * Hidrata elencos de times recém-criados ou importados (ex.: via Ranking Global)
+ * copiando o elenco REAL atual do mesmo clube nas ligas regionais ativas —
+ * evitando que times customizados ou com contratações ganhem jogadores aleatórios fracos.
+ */
+function hydrateTeamsFromLiveLeagues(
+  c: Championship,
+  existing: Championship[],
+  forceFromDomestic = false,
+): { championship: Championship; updatedCount: number } {
+  const gameKey = c.game ?? "lol";
+  const byName = new Map<string, { team: Team; score: number }>();
+
+  const consider = (team: Team, baseScore: number) => {
+    if (!team.name || !team.roster || team.roster.length === 0) return;
+    const key = normKey(team.name);
+    const isReal = !isGenericRoster(team.roster, team.name, team.tag);
+    if (!isReal) return;
+    const score = baseScore + (team.manualRoster ? 15 : 0);
+    const cur = byName.get(key);
+    if (!cur || score > cur.score) {
+      byName.set(key, { team, score });
+    }
+  };
+
+  for (const ch of existing) {
+    if (ch.id === c.id || (ch.game ?? "lol") !== gameKey || isWorldCupChamp(ch)) continue;
+    const isDomestic = !isInternationalChamp(ch);
+    if (forceFromDomestic && !isDomestic) continue;
+    const base = isDomestic ? 100 : 20;
+    for (const t of ch.teams) consider(t, base + 10);
+    for (const t of ch.serieB?.teams ?? []) consider(t, base + 5);
+    for (const t of ch.formerTeams ?? []) consider(t, base);
+  }
+
+  if (byName.size === 0) return { championship: c, updatedCount: 0 };
+
+  let updatedCount = 0;
+  const hydrateTeam = (t: Team): Team => {
+    if (!t.name) return t;
+    const ref = byName.get(normKey(t.name))?.team;
+    if (!ref || !ref.roster || ref.roster.length === 0) return t;
+    const hasRealRoster =
+      (t.roster?.length ?? 0) > 0 && !isGenericRoster(t.roster, t.name, t.tag);
+    if (!forceFromDomestic && (t.manualRoster || hasRealRoster)) {
+      return t;
+    }
+    const sameRoster =
+      (t.roster?.length ?? 0) === ref.roster.length &&
+      ref.roster.every(
+        (p, idx) =>
+          t.roster?.[idx]?.ign === p.ign &&
+          t.roster?.[idx]?.role === p.role &&
+          t.roster?.[idx]?.attrs?.mechanics === p.attrs.mechanics &&
+          t.roster?.[idx]?.attrs?.gameIq === p.attrs.gameIq,
+      );
+    if (sameRoster) return t;
+    updatedCount++;
+    return {
+      ...t,
+      roster: ref.roster.map((p) => ({
+        ...p,
+        attrs: { ...p.attrs },
+      })),
+      manualRoster: ref.manualRoster ?? t.manualRoster,
+      coach: ref.coach ?? t.coach,
+      color: t.color || ref.color,
+      logo: t.logo || ref.logo,
+      region: t.region || ref.region,
+    };
+  };
+
+  const nextTeams = c.teams.map(hydrateTeam);
+  const nextSerieB = c.serieB
+    ? { ...c.serieB, teams: c.serieB.teams.map(hydrateTeam) }
+    : c.serieB;
+
+  if (updatedCount === 0) return { championship: c, updatedCount: 0 };
+  return {
+    championship: {
+      ...c,
+      teams: nextTeams,
+      serieB: nextSerieB,
+    },
+    updatedCount,
   };
 }
 
@@ -2512,15 +2602,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const addChampionship = useCallback((c: Championship) => {
-    // Campeonato novo nasce com elenco: times vindos do banco ganham o
-    // roster real de 2026 na hora.
-    setChampionships((prev) => [
-      ...prev,
-      {
-        ...ensureInternationalHost(ensureTeamLogos(ensureTeamRosters(c)), careerRef.current),
-        updatedAt: Date.now(),
-      },
-    ]);
+    // Campeonato novo herda primeiro o elenco REAL das ligas regionais ativas
+    // (preservando contratações e times customizados) antes de recorrer ao ensureTeamRosters.
+    setChampionships((prev) => {
+      const hydrated = hydrateTeamsFromLiveLeagues(c, prev, false).championship;
+      return [
+        ...prev,
+        {
+          ...ensureInternationalHost(ensureTeamLogos(ensureTeamRosters(hydrated)), careerRef.current),
+          updatedAt: Date.now(),
+        },
+      ];
+    });
+  }, []);
+
+  const syncChampionshipRosters = useCallback((championshipId: string): number => {
+    let totalUpdated = 0;
+    setChampionships((prev) =>
+      prev.map((c) => {
+        if (c.id !== championshipId) return c;
+        const { championship: hydrated, updatedCount } = hydrateTeamsFromLiveLeagues(c, prev, true);
+        totalUpdated = updatedCount;
+        if (updatedCount === 0) return c;
+        return {
+          ...hydrated,
+          updatedAt: Date.now(),
+        };
+      }),
+    );
+    return totalUpdated;
   }, []);
 
   const removeChampionship = useCallback((id: string) => {
@@ -6055,6 +6165,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       resetChampionship,
       advanceToPhase,
       seedPhaseTeams,
+      syncChampionshipRosters,
       redrawSwiss,
       updateTeam,
       controlTeamRoster,
@@ -6140,6 +6251,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       resetChampionship,
       advanceToPhase,
       seedPhaseTeams,
+      syncChampionshipRosters,
       redrawSwiss,
       updateTeam,
       controlTeamRoster,
