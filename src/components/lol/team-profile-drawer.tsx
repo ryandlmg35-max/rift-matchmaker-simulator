@@ -53,6 +53,19 @@ import {
   type ContractNegotiationAIResult,
   type TradeEvaluationAIResult,
 } from "@/lib/lol/ai-brain";
+import {
+  evaluateBuyNegotiationRound,
+  getPlayerNegotiationProfile,
+  type BuyNegotiationEvaluation,
+  type NegotiationLogEntry,
+  type ProjectPitch,
+  type PromisedRole,
+  type ReleaseClauseTier,
+} from "@/lib/lol/negotiations";
+import {
+  SellNegotiationModal,
+  type IncomingOfferTarget,
+} from "./sell-negotiation-modal";
 import { toast } from "sonner";
 
 export function TeamProfileDrawer({
@@ -81,6 +94,7 @@ export function TeamProfileDrawer({
     recordClubRaid,
     executePlayerTrade,
     respondClubOffer,
+    completePlayerSale,
     dismissClubAlert,
   } = useStore();
   const effectiveChampionships = allChampionships && allChampionships.length > 0 ? allChampionships : storeChampionships;
@@ -119,14 +133,32 @@ export function TeamProfileDrawer({
   const [customOvr, setCustomOvr] = useState<number>(65);
   const [customSplits, setCustomSplits] = useState<number>(2);
 
-  // Modal de Negociação Contratual
+  // Modal de Negociação Contratual (Compra Multi-Rodadas)
   const [negotiatingItem, setNegotiatingItem] = useState<MarketItem | null>(null);
   const [contractSplits, setContractSplits] = useState<number>(2);
   const [offeredSalary, setOfferedSalary] = useState<number>(100);
   const [signOnBonus, setSignOnBonus] = useState<number>(0);
+  const [offeredBuyout, setOfferedBuyout] = useState<number>(0);
+  const [buySellOnPct, setBuySellOnPct] = useState<0 | 10 | 20>(0);
+  const [buyClubTitleBonus, setBuyClubTitleBonus] = useState<0 | 200 | 500>(0);
+  const [promisedRole, setPromisedRole] = useState<PromisedRole>("starter");
+  const [projectPitch, setProjectPitch] = useState<ProjectPitch>("local_dominance");
+  const [starterGuaranteeClause, setStarterGuaranteeClause] = useState<boolean>(true);
+  const [titleSalaryBonusClause, setTitleSalaryBonusClause] = useState<boolean>(false);
+  const [releaseClauseTier, setReleaseClauseTier] = useState<ReleaseClauseTier>("standard");
+  const [buyPatience, setBuyPatience] = useState<number>(100);
+  const [buyRound, setBuyRound] = useState<number>(1);
+  const [buyLog, setBuyLog] = useState<NegotiationLogEntry[]>([]);
+  const [buyEval, setBuyEval] = useState<BuyNegotiationEvaluation | null>(null);
   const [aiThinking, setAiThinking] = useState(false);
   const [aiDecision, setAiDecision] = useState<ContractNegotiationAIResult | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+
+  // Modal de Negociação de Venda (Proposta Recebida ou Venda Ativa)
+  const [sellingTarget, setSellingTarget] = useState<{
+    player: Player;
+    incomingOffer?: IncomingOfferTarget;
+  } | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -253,63 +285,171 @@ export function TeamProfileDrawer({
   };
 
   const openNegotiation = (item: MarketItem) => {
+    const profile = getPlayerNegotiationProfile(item.player, item.ovr, item.isFree);
     setNegotiatingItem(item);
     setContractSplits(2);
     setOfferedSalary(item.salary);
     setSignOnBonus(0);
+    setOfferedBuyout(item.buyout);
+    setBuySellOnPct(0);
+    setBuyClubTitleBonus(0);
+    setPromisedRole(item.ovr >= 86 ? "franchise" : "starter");
+    setProjectPitch(
+      isSerieB
+        ? "youth_protagonism"
+        : currentStrength >= 82
+          ? "worlds_title"
+          : "local_dominance",
+    );
+    setStarterGuaranteeClause(item.ovr >= 80);
+    setTitleSalaryBonusClause(profile.id === "title_hunter");
+    setReleaseClauseTier(profile.id === "rising_ambition" ? "low" : "standard");
+    setBuyPatience(100);
+    setBuyRound(1);
+    setBuyEval(null);
+    setBuyLog([
+      {
+        id: `open-${item.player.ign}`,
+        round: 0,
+        actor: "agent",
+        speakerName: `Agente de ${item.player.ign} (${profile.label})`,
+        text: item.isFree
+          ? `${item.player.ign} está livre no mercado e escuta propostas. ${profile.summary}`
+          : `${item.player.ign} tem contrato com a ${item.teamName} (multa base $${item.buyout}k). ${profile.summary}`,
+        meta: `Prioridades: ${profile.priorities.join(" · ")}`,
+      },
+    ]);
     setAiDecision(null);
     setAiError(null);
   };
 
-  const handleSubmitOfferToAI = async () => {
-    if (!negotiatingItem) return;
-    setAiThinking(true);
-    setAiError(null);
-    setAiDecision(null);
-    try {
-      const originTeam = storeChampionships
-        .filter((c) => (c.game ?? "lol") === activeGame)
-        .flatMap((c) => [...c.teams, ...(c.serieB?.teams ?? [])])
-        .find((t) => t.name.trim().toLowerCase() === negotiatingItem.teamName.trim().toLowerCase());
-      const pAwards = getPlayerCareerAwards(negotiatingItem.player.ign, effectiveChampionships);
-      const titlesCount = pAwards.splitMvpTitles.length + pAwards.allProSelections.length;
-      const isHof = negotiatingItem.ovr >= 85 || pAwards.splitMvpTitles.length >= 2;
+  const handleSubmitBuyRound = async () => {
+    if (!negotiatingItem || buyEval?.decision === "walkout") return;
 
-      const universeContext = buildSimulatorUniverseContext({
-        career: storeCareer,
-        championships: storeChampionships,
-        game: activeGame,
-        focusTeamNames: [liveTeam.name, negotiatingItem.teamName],
-        focusPlayerIgns: [negotiatingItem.player.ign],
-      });
-
-      const res = await evaluateContractWithAI({
-        game: activeGame,
-        player: negotiatingItem.player,
-        playerOvr: negotiatingItem.ovr,
-        currentTeamName: negotiatingItem.teamName,
-        currentRegion: originTeam?.region || negotiatingItem.player.country,
-        isFreeAgent: negotiatingItem.isFree,
-        playerTitlesCount: titlesCount,
-        playerIsHallOfFame: isHof,
-        buyerTeamName: liveTeam.name,
-        buyerRegion: teamRegionEff,
-        buyerStrength: currentStrength,
-        buyerTitlesCount: careerEntry?.titles ?? 0,
-        buyerIsSerieB: isSerieB,
-        marketSalaryK: negotiatingItem.salary,
-        buyoutK: negotiatingItem.buyout,
+    const evalRes = evaluateBuyNegotiationRound({
+      player: negotiatingItem.player,
+      ovr: negotiatingItem.ovr,
+      marketSalaryK: negotiatingItem.salary,
+      baseBuyoutK: negotiatingItem.buyout,
+      isFree: negotiatingItem.isFree,
+      originTeamName: negotiatingItem.teamName,
+      buyerTeamName: liveTeam.name,
+      buyerStrength: currentStrength,
+      buyerTitles: careerEntry?.titles ?? 0,
+      buyerIsSerieB: isSerieB,
+      reluctanceReason: negotiatingItem.status === "uninterested" ? negotiatingItem.reason : undefined,
+      offer: {
+        offeredBuyoutK: negotiatingItem.isFree ? 0 : offeredBuyout,
+        sellOnPct: buySellOnPct,
+        clubTitleBonusK: buyClubTitleBonus,
         offeredSalaryK: offeredSalary,
         offeredSplits: contractSplits,
         offeredSignOnBonusK: signOnBonus,
-        reluctanceReason: negotiatingItem.status === "uninterested" ? negotiatingItem.reason : undefined,
-        universeContext,
-      });
-      setAiDecision(res);
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : "Erro ao consultar IA.");
-    } finally {
-      setAiThinking(false);
+        promisedRole,
+        projectPitch,
+        starterGuaranteeClause,
+        titleSalaryBonusClause,
+        releaseClauseTier,
+      },
+      round: buyRound,
+      currentPatience: buyPatience,
+    });
+
+    const roleLabel =
+      promisedRole === "franchise"
+        ? "Estrela / Franchise"
+        : promisedRole === "starter"
+          ? "Titular Absoluto"
+          : "Rotação";
+    const pitchLabel =
+      projectPitch === "worlds_title"
+        ? "Título Mundial"
+        : projectPitch === "local_dominance"
+          ? "Dominar Liga"
+          : projectPitch === "youth_protagonism"
+            ? "Protagonismo"
+            : "Investimento Alto";
+
+    const userEntry: NegotiationLogEntry = {
+      id: `buy-u-${buyRound}`,
+      round: buyRound,
+      actor: "user",
+      speakerName: `Diretoria · ${liveTeam.name}`,
+      text: `Oferecemos papel de ${roleLabel}, projeto "${pitchLabel}", $${offeredSalary}k/split por ${contractSplits} split(s)${
+        signOnBonus > 0 ? ` + $${signOnBonus}k luvas` : ""
+      }${!negotiatingItem.isFree ? ` e $${offeredBuyout}k ao clube vendedor` : ""}.`,
+      meta: [
+        starterGuaranteeClause ? "Titularidade garantida" : null,
+        titleSalaryBonusClause ? "Bônus +15% título" : null,
+        buySellOnPct > 0 ? `${buySellOnPct}% revenda` : null,
+        buyClubTitleBonus > 0 ? `+$${buyClubTitleBonus}k bônus clube` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ") || "Cláusulas padrão",
+    };
+
+    const replyEntry: NegotiationLogEntry = {
+      id: `buy-r-${buyRound}`,
+      round: buyRound,
+      actor: evalRes.speaker === "Clube Vendedor" ? "club" : "agent",
+      speakerName: `${evalRes.speaker} (${evalRes.mood})`,
+      text: evalRes.quote,
+      meta: evalRes.reasoning,
+    };
+
+    setBuyLog((prev) => [...prev, userEntry, replyEntry]);
+    setBuyPatience(evalRes.nextPatience);
+    setBuyEval(evalRes);
+    setBuyRound((r) => r + 1);
+
+    // Se o Gemini estiver ativo e a avaliação local não foi walkout/bloqueio de clube,
+    // consulta a IA em paralelo para enriquecer o diálogo mantendo as regras da mesa.
+    if (isGeminiEnabled() && evalRes.speaker !== "Clube Vendedor" && evalRes.decision !== "walkout") {
+      setAiThinking(true);
+      setAiError(null);
+      try {
+        const originTeam = storeChampionships
+          .filter((c) => (c.game ?? "lol") === activeGame)
+          .flatMap((c) => [...c.teams, ...(c.serieB?.teams ?? [])])
+          .find((t) => t.name.trim().toLowerCase() === negotiatingItem.teamName.trim().toLowerCase());
+        const pAwards = getPlayerCareerAwards(negotiatingItem.player.ign, effectiveChampionships);
+        const titlesCount = pAwards.splitMvpTitles.length + pAwards.allProSelections.length;
+        const isHof = negotiatingItem.ovr >= 85 || pAwards.splitMvpTitles.length >= 2;
+        const universeContext = buildSimulatorUniverseContext({
+          career: storeCareer,
+          championships: storeChampionships,
+          game: activeGame,
+          focusTeamNames: [liveTeam.name, negotiatingItem.teamName],
+          focusPlayerIgns: [negotiatingItem.player.ign],
+        });
+        const res = await evaluateContractWithAI({
+          game: activeGame,
+          player: negotiatingItem.player,
+          playerOvr: negotiatingItem.ovr,
+          currentTeamName: negotiatingItem.teamName,
+          currentRegion: originTeam?.region || negotiatingItem.player.country,
+          isFreeAgent: negotiatingItem.isFree,
+          playerTitlesCount: titlesCount,
+          playerIsHallOfFame: isHof,
+          buyerTeamName: liveTeam.name,
+          buyerRegion: teamRegionEff,
+          buyerStrength: currentStrength,
+          buyerTitlesCount: careerEntry?.titles ?? 0,
+          buyerIsSerieB: isSerieB,
+          marketSalaryK: negotiatingItem.salary,
+          buyoutK: offeredBuyout,
+          offeredSalaryK: offeredSalary,
+          offeredSplits: contractSplits,
+          offeredSignOnBonusK: signOnBonus,
+          reluctanceReason: negotiatingItem.status === "uninterested" ? negotiatingItem.reason : undefined,
+          universeContext,
+        });
+        setAiDecision(res);
+      } catch {
+        /* fallback já exibido pelo motor local detalhado */
+      } finally {
+        setAiThinking(false);
+      }
     }
   };
 
@@ -318,10 +458,12 @@ export function TeamProfileDrawer({
     splits: number,
     salary: number,
     bonus: number,
+    customBuyoutK?: number,
   ) => {
     if (!isMyClub) return;
     const candidate = item.player;
-    const immediateCost = item.buyout + bonus;
+    const finalBuyout = item.isFree ? 0 : (customBuyoutK ?? item.buyout);
+    const immediateCost = finalBuyout + bonus;
     if (immediateCost > availableBudget) return;
     const existingIds = new Set(roster.map((p) => p.ign.trim().toLowerCase()));
     if (existingIds.has(candidate.ign.trim().toLowerCase())) return;
@@ -329,17 +471,26 @@ export function TeamProfileDrawer({
     const hired: Player = {
       ...candidate,
       id: candidate.id || uid(),
-      sub: hasStarterInRole,
+      sub: hasStarterInRole && !starterGuaranteeClause,
       contractSplits: splits,
       salary: salary,
     };
-    controlTeamRoster(activeGame, liveTeam.name, [...roster, hired], {
+    const nextRoster =
+      hasStarterInRole && starterGuaranteeClause
+        ? [
+            ...roster.map((p) =>
+              !p.sub && p.role === candidate.role ? { ...p, sub: true } : p,
+            ),
+            hired,
+          ]
+        : [...roster, hired];
+    controlTeamRoster(activeGame, liveTeam.name, nextRoster, {
       removePlayerIgnFromOthers: candidate.ign,
     });
     adjustControlledCash(
       -immediateCost,
       `Contratação: ${candidate.ign} (${splits} splits · $${salary}k/split${
-        item.buyout > 0 ? ` · Multa $${item.buyout}k` : ""
+        finalBuyout > 0 ? ` · Multa $${finalBuyout}k` : ""
       }${bonus > 0 ? ` · Luvas $${bonus}k` : ""})`,
     );
 
@@ -1652,10 +1803,36 @@ export function TeamProfileDrawer({
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
+                              onClick={() => {
+                                const targetP = roster.find(
+                                  (p) =>
+                                    p.ign.trim().toLowerCase() ===
+                                    offer.playerIgn.trim().toLowerCase(),
+                                );
+                                if (!targetP) {
+                                  respondClubOffer(offer.id, true);
+                                  return;
+                                }
+                                setSellingTarget({
+                                  player: targetP,
+                                  incomingOffer: {
+                                    offerId: offer.id,
+                                    fromTeamName: offer.fromTeamName,
+                                    amountK: offer.amount,
+                                    isBiggerClub: offer.isBiggerClub,
+                                  },
+                                });
+                              }}
+                              className="rounded border border-gold/50 bg-gold/20 px-2 py-0.5 text-[10px] font-bold uppercase text-gold hover:bg-gold/30"
+                            >
+                              🤝 Negociar
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => respondClubOffer(offer.id, true)}
                               className="rounded border border-emerald-500/40 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300 hover:bg-emerald-500/30"
                             >
-                              Vender
+                              Aceitar
                             </button>
                             <button
                               type="button"
@@ -2185,6 +2362,16 @@ export function TeamProfileDrawer({
                                 className="flex items-center gap-1 pl-1 border-l border-border/50"
                                 onClick={(e) => e.stopPropagation()}
                               >
+                                {isMyClub && (
+                                  <button
+                                    type="button"
+                                    title="Negociar venda deste jogador no mercado"
+                                    onClick={() => setSellingTarget({ player })}
+                                    className="rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-300 hover:bg-emerald-500/25"
+                                  >
+                                    Vender
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   title="Mover para reserva"
@@ -2273,6 +2460,16 @@ export function TeamProfileDrawer({
                               className="flex items-center gap-1 pl-1 border-l border-border/50"
                               onClick={(e) => e.stopPropagation()}
                             >
+                              {isMyClub && (
+                                <button
+                                  type="button"
+                                  title="Negociar venda deste jogador no mercado"
+                                  onClick={() => setSellingTarget({ player })}
+                                  className="rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-300 hover:bg-emerald-500/25"
+                                >
+                                  Vender
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 title="Promover para titular"
@@ -2400,357 +2597,530 @@ export function TeamProfileDrawer({
         />
       ) : null}
 
-      {negotiatingItem && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in"
-          onClick={() => setNegotiatingItem(null)}
-        >
+      {negotiatingItem && (() => {
+        const profile = getPlayerNegotiationProfile(
+          negotiatingItem.player,
+          negotiatingItem.ovr,
+          negotiatingItem.isFree,
+        );
+        const effectiveBuyout = negotiatingItem.isFree ? 0 : offeredBuyout;
+        const immediateCost = effectiveBuyout + signOnBonus;
+        const patienceColor =
+          buyPatience >= 65 ? "bg-emerald-400" : buyPatience >= 35 ? "bg-amber-400" : "bg-red-500";
+        const isAccepted =
+          buyEval?.decision === "accept" || aiDecision?.decision === "accept";
+        const isWalkout = buyEval?.decision === "walkout";
+
+        return (
           <div
-            className="w-full max-w-md rounded-2xl border border-gold/40 bg-[#0d0e12] p-5 shadow-2xl text-foreground space-y-4 animate-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in"
+            onClick={() => setNegotiatingItem(null)}
           >
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-border/60 pb-3">
-              <div className="flex items-center gap-2.5">
-                <PlayerAvatar ign={negotiatingItem.player.ign} role={negotiatingItem.player.role} size="sm" />
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded bg-muted/60 px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase text-gold">
-                      {roleLabel(negotiatingItem.player.role)}
-                    </span>
-                    <CountryFlag code={negotiatingItem.player.country} size="xs" />
-                    <h3 className="font-display text-base font-bold text-foreground">
-                      {negotiatingItem.player.ign}
-                    </h3>
+            <div
+              className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-gold/45 bg-[#0b0d14] shadow-2xl text-foreground animate-in zoom-in-95 duration-200"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between border-b border-white/10 bg-gradient-to-r from-gold/15 via-transparent to-emerald-500/10 px-5 py-3.5">
+                <div className="flex items-center gap-3">
+                  <PlayerAvatar ign={negotiatingItem.player.ign} role={negotiatingItem.player.role} size="sm" />
+                  <div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded bg-muted/60 px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase text-gold">
+                        {roleLabel(negotiatingItem.player.role)}
+                      </span>
+                      <CountryFlag code={negotiatingItem.player.country} size="xs" />
+                      <h3 className="font-display text-base font-extrabold text-foreground">
+                        Sala de Negociação · {negotiatingItem.player.ign}
+                      </h3>
+                      <span className="rounded border border-gold/40 bg-gold/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-gold">
+                        {profile.badge} {profile.label}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground font-mono">
+                      OVR <strong className="text-gold">{Math.round(negotiatingItem.ovr)}</strong> ·{" "}
+                      {negotiatingItem.player.age ?? 22} anos ·{" "}
+                      {negotiatingItem.isFree ? "Agente Livre" : negotiatingItem.teamName} · Rodada {buyRound}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-muted-foreground font-mono">
-                    OVR <strong className="text-gold">{Math.round(negotiatingItem.ovr)}</strong> · {negotiatingItem.teamName}
-                  </p>
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setNegotiatingItem(null)}
-                className="rounded-lg p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {negotiatingItem.status === "uninterested" && negotiatingItem.reason && (
-              <div className="rounded-xl border border-rose-500/40 bg-rose-950/25 p-2.5 text-[11px] font-mono text-rose-300">
-                ⚠️ <strong>Resistência inicial:</strong> {negotiatingItem.reason}. Vai exigir uma proposta forte (salário alto ou luvas) para convencê-lo!
-              </div>
-            )}
-
-            {(() => {
-              const candImp = isPlayerImport(negotiatingItem.player, teamRegionEff);
-              const rep = starters.find((s) => s.role === negotiatingItem.player.role);
-              const repImp = rep ? isPlayerImport(rep, teamRegionEff) : false;
-              const projected = currentStarterImports + (candImp && !repImp ? 1 : 0);
-              if (!candImp || projected < 3) return null;
-              return (
-                <div className="rounded-xl border border-amber-500/40 bg-amber-950/25 p-2.5 text-[11px] font-mono text-amber-300">
-                  📣 <strong>Impacto na Torcida Local:</strong> Com <strong>{projected} estrangeiros</strong> titulares, o clube perde identidade na liga local e sofre queda de apoio da torcida/cultura!
-                </div>
-              );
-            })()}
-
-            {/* Exigências & Condições */}
-            <div className="rounded-xl border border-border/50 bg-black/40 p-3 space-y-1.5 text-xs font-mono">
-              <div className="flex justify-between items-center text-muted-foreground">
-                <span>Salário base esperado:</span>
-                <strong className="text-emerald-300 font-bold">${negotiatingItem.salary}k / split</strong>
-              </div>
-              {negotiatingItem.buyout > 0 ? (
-                <div className="flex justify-between items-center text-muted-foreground">
-                  <span>Multa rescisória ({negotiatingItem.teamName}):</span>
-                  <strong className="text-amber-300 font-bold">${negotiatingItem.buyout}k à vista</strong>
-                </div>
-              ) : (
-                <div className="flex justify-between items-center text-emerald-400">
-                  <span>Status contratual:</span>
-                  <span className="font-bold">Agente Livre (Sem multa)</span>
-                </div>
-              )}
-            </div>
-
-            {/* 1. Duração do Contrato */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block font-mono">
-                Duração do Contrato
-              </label>
-              <div className="grid grid-cols-4 gap-1.5">
-                {[
-                  { splits: 1, label: "1 Split" },
-                  { splits: 2, label: "2 Splits (1 Ano)" },
-                  { splits: 3, label: "3 Splits" },
-                  { splits: 4, label: "4 Splits" },
-                ].map((opt) => (
-                  <button
-                    key={opt.splits}
-                    type="button"
-                    onClick={() => setContractSplits(opt.splits)}
-                    className={`rounded-lg border px-1.5 py-2 text-[10px] font-mono font-bold transition-all text-center ${
-                      contractSplits === opt.splits
-                        ? "border-gold bg-gold/20 text-gold shadow-[0_0_10px_rgba(234,179,8,0.2)]"
-                        : "border-border/50 bg-black/20 text-muted-foreground hover:border-gold/30 hover:text-foreground"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* 2. Salário Oferecido */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <label className="font-bold uppercase tracking-wider text-muted-foreground font-mono">
-                  Salário Oferecido
-                </label>
-                <span className="font-mono text-emerald-300 font-bold">
-                  ${offeredSalary}k <span className="text-[10px] text-muted-foreground">/ split</span>
-                </span>
-              </div>
-              <input
-                type="range"
-                min={Math.max(20, Math.round(negotiatingItem.salary * 0.5))}
-                max={Math.round(negotiatingItem.salary * 2.5)}
-                step={5}
-                value={offeredSalary}
-                onChange={(e) => setOfferedSalary(Number(e.target.value))}
-                className="w-full accent-gold cursor-pointer"
-              />
-              <div className="flex justify-between gap-1 text-[10px] font-mono text-muted-foreground">
                 <button
                   type="button"
-                  onClick={() => setOfferedSalary(Math.round(negotiatingItem.salary * 0.85))}
-                  className="hover:text-gold"
+                  onClick={() => setNegotiatingItem(null)}
+                  className="rounded-lg p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground"
                 >
-                  -15% (${Math.round(negotiatingItem.salary * 0.85)}k)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOfferedSalary(negotiatingItem.salary)}
-                  className="text-gold font-bold hover:underline"
-                >
-                  Pedida (${negotiatingItem.salary}k)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOfferedSalary(Math.round(negotiatingItem.salary * 1.25))}
-                  className="hover:text-gold"
-                >
-                  +25% (${Math.round(negotiatingItem.salary * 1.25)}k)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOfferedSalary(Math.round(negotiatingItem.salary * 1.5))}
-                  className="hover:text-gold"
-                >
-                  +50% (${Math.round(negotiatingItem.salary * 1.5)}k)
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-            </div>
 
-            {/* 3. Luvas / Bônus de Assinatura */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <label className="font-bold uppercase tracking-wider text-muted-foreground font-mono">
-                  Luvas / Bônus de Assinatura (À vista)
-                </label>
-                <span className="font-mono text-amber-300 font-bold">${signOnBonus}k</span>
-              </div>
-              <div className="grid grid-cols-4 gap-1.5">
-                {[0, 50, 150, 300].map((b) => (
-                  <button
-                    key={b}
-                    type="button"
-                    onClick={() => setSignOnBonus(b)}
-                    className={`rounded-lg border px-2 py-1 text-[10px] font-mono transition-colors ${
-                      signOnBonus === b
-                        ? "border-amber-400 bg-amber-400/20 text-amber-300 font-bold"
-                        : "border-border/40 bg-black/20 text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {b === 0 ? "Sem luvas" : `+$${b}k`}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Resposta Realista da IA (quando ativa) */}
-            {aiError && (
-              <div className="rounded-xl border border-blood/50 bg-blood/10 p-2.5 text-xs font-mono text-red-300">
-                ⚠️ {aiError}
-              </div>
-            )}
-
-            {aiDecision && (
-              <div
-                className={`rounded-xl border p-3 space-y-2 text-xs ${
-                  aiDecision.decision === "accept"
-                    ? "border-emerald-500/50 bg-emerald-950/30"
-                    : aiDecision.decision === "counter"
-                      ? "border-amber-500/50 bg-amber-950/25"
-                      : "border-blood/50 bg-blood/15"
-                }`}
-              >
-                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider">
-                  <span className="font-bold text-gold">
-                    🎙️ {negotiatingItem.player.ign} ({aiDecision.mood})
-                  </span>
-                  <span
-                    className={`rounded px-1.5 py-0.5 font-bold ${
-                      aiDecision.decision === "accept"
-                        ? "bg-emerald-500/20 text-emerald-300"
-                        : aiDecision.decision === "counter"
-                          ? "bg-amber-500/20 text-amber-300"
-                          : "bg-blood/20 text-red-300"
-                    }`}
-                  >
-                    {aiDecision.decision === "accept"
-                      ? "PROPOSTA ACEITA"
-                      : aiDecision.decision === "counter"
-                        ? "CONTRAPROPOSTA"
-                        : "RECUSADA"}
-                  </span>
-                </div>
-                <p className="italic text-foreground leading-relaxed">“{aiDecision.playerQuote}”</p>
-                <p className="text-[10px] font-mono text-muted-foreground border-t border-border/30 pt-1.5">
-                  🧠 {aiDecision.reasoning}
-                </p>
-
-                {aiDecision.decision === "counter" && aiDecision.counterOffer && (
-                  <div className="mt-2 rounded-lg border border-amber-400/40 bg-black/40 p-2.5 space-y-2">
-                    <div className="text-[11px] font-mono text-amber-300 font-bold">
-                      📋 Contraproposta exigida pelo jogador:
+              {/* Scrollable Body */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                {/* Paciência + 5 Pilares do Acordo */}
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/40 p-3">
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                    {(
+                      [
+                        { key: "clubOk", label: "Clube", ok: buyEval ? buyEval.breakdown.clubOk : true },
+                        { key: "roleOk", label: "Papel", ok: buyEval ? buyEval.breakdown.roleOk : true },
+                        { key: "projectOk", label: "Projeto", ok: buyEval ? buyEval.breakdown.projectOk : true },
+                        { key: "clausesOk", label: "Cláusulas", ok: buyEval ? buyEval.breakdown.clausesOk : true },
+                        { key: "financeOk", label: "Financeiro", ok: buyEval ? buyEval.breakdown.financeOk : true },
+                      ] as const
+                    ).map((p) => (
+                      <span
+                        key={p.key}
+                        className={`rounded border px-2 py-0.5 font-bold uppercase ${
+                          !buyEval
+                            ? "border-white/15 bg-white/5 text-muted-foreground"
+                            : p.ok
+                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                              : "border-red-500/40 bg-red-500/15 text-red-300"
+                        }`}
+                      >
+                        {!buyEval ? "•" : p.ok ? "✓" : "✕"} {p.label}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="w-40 space-y-1">
+                    <div className="flex justify-between font-mono text-[10px]">
+                      <span className="text-muted-foreground">Paciência</span>
+                      <span className="font-bold text-white">{buyPatience}%</span>
                     </div>
-                    <div className="flex flex-wrap gap-2 text-[11px] font-mono text-foreground">
-                      <span className="rounded bg-white/5 px-2 py-0.5">
-                        Salário: <strong className="text-emerald-300">${aiDecision.counterOffer.salaryK}k/split</strong>
-                      </span>
-                      <span className="rounded bg-white/5 px-2 py-0.5">
-                        Duração: <strong className="text-gold">{aiDecision.counterOffer.splits} split(s)</strong>
-                      </span>
-                      <span className="rounded bg-white/5 px-2 py-0.5">
-                        Luvas: <strong className="text-amber-300">${aiDecision.counterOffer.signOnBonusK}k</strong>
-                      </span>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className={`h-full transition-all duration-300 ${patienceColor}`}
+                        style={{ width: `${buyPatience}%` }}
+                      />
                     </div>
-                    <button
-                      type="button"
-                      disabled={negotiatingItem.buyout + aiDecision.counterOffer.signOnBonusK > availableBudget}
-                      onClick={() =>
-                        confirmHire(
-                          negotiatingItem,
-                          aiDecision.counterOffer!.splits,
-                          aiDecision.counterOffer!.salaryK,
-                          aiDecision.counterOffer!.signOnBonusK,
-                        )
-                      }
-                      className="w-full rounded-lg border border-emerald-400 bg-emerald-500/20 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-40"
+                  </div>
+                </div>
+
+                {negotiatingItem.status === "uninterested" && negotiatingItem.reason && (
+                  <div className="rounded-xl border border-rose-500/40 bg-rose-950/25 p-2.5 text-[11px] font-mono text-rose-300">
+                    ⚠️ <strong>Resistência inicial:</strong> {negotiatingItem.reason}
+                  </div>
+                )}
+
+                {(() => {
+                  const candImp = isPlayerImport(negotiatingItem.player, teamRegionEff);
+                  const rep = starters.find((s) => s.role === negotiatingItem.player.role);
+                  const repImp = rep ? isPlayerImport(rep, teamRegionEff) : false;
+                  const projected = currentStarterImports + (candImp && !repImp ? 1 : 0);
+                  if (!candImp || projected < 3) return null;
+                  return (
+                    <div className="rounded-xl border border-amber-500/40 bg-amber-950/25 p-2.5 text-[11px] font-mono text-amber-300">
+                      📣 <strong>Impacto na Torcida Local:</strong> Com <strong>{projected} estrangeiros</strong> titulares, o clube perde identidade na liga local!
+                    </div>
+                  );
+                })()}
+
+                {/* Histórico da Mesa (Chat) */}
+                <div className="max-h-40 space-y-2 overflow-y-auto rounded-xl border border-white/10 bg-black/35 p-3">
+                  {buyLog.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className={`rounded-lg border px-3 py-2 text-xs ${
+                        entry.actor === "user"
+                          ? "ml-6 border-gold/35 bg-gold/10"
+                          : entry.actor === "club"
+                            ? "mr-6 border-amber-500/35 bg-amber-950/25"
+                            : "mr-6 border-white/10 bg-white/[0.04]"
+                      }`}
                     >
-                      🤝 Aceitar Contraproposta e Assinar Agora
-                    </button>
+                      <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider">
+                        <span
+                          className={
+                            entry.actor === "user"
+                              ? "font-bold text-gold"
+                              : entry.actor === "club"
+                                ? "font-bold text-amber-300"
+                                : "font-bold text-sky-300"
+                          }
+                        >
+                          {entry.speakerName}
+                        </span>
+                        {entry.round > 0 ? (
+                          <span className="text-muted-foreground">Rodada {entry.round}</span>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 leading-relaxed text-white/90">“{entry.text}”</p>
+                      {entry.meta ? (
+                        <p className="mt-1 font-mono text-[10px] text-muted-foreground">{entry.meta}</p>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Contraproposta exigida (aplicar com 1 clique ou ajustar) */}
+                {buyEval?.decision === "counter" && buyEval.counterOffer && (
+                  <div className="rounded-xl border border-amber-400/45 bg-amber-950/25 p-3 space-y-2 text-xs">
+                    <div className="font-mono text-[11px] font-bold text-amber-300">
+                      📋 Contraproposta na mesa ({buyEval.speaker}):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+                      {!negotiatingItem.isFree && (
+                        <span className="rounded bg-black/40 px-2 py-0.5">
+                          Multa: <strong className="text-amber-300">${buyEval.counterOffer.buyoutK}k</strong>
+                        </span>
+                      )}
+                      <span className="rounded bg-black/40 px-2 py-0.5">
+                        Salário: <strong className="text-emerald-300">${buyEval.counterOffer.salaryK}k/split</strong>
+                      </span>
+                      <span className="rounded bg-black/40 px-2 py-0.5">
+                        Duração: <strong className="text-gold">{buyEval.counterOffer.splits} split(s)</strong>
+                      </span>
+                      <span className="rounded bg-black/40 px-2 py-0.5">
+                        Luvas: <strong className="text-amber-300">${buyEval.counterOffer.signOnBonusK}k</strong>
+                      </span>
+                      <span className="rounded bg-black/40 px-2 py-0.5">
+                        Papel:{" "}
+                        <strong className="text-sky-300">
+                          {buyEval.counterOffer.promisedRole === "franchise" ? "Estrela" : "Titular"}
+                        </strong>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const co = buyEval.counterOffer!;
+                          setOfferedBuyout(co.buyoutK);
+                          setOfferedSalary(co.salaryK);
+                          setContractSplits(co.splits);
+                          setSignOnBonus(co.signOnBonusK);
+                          setPromisedRole(co.promisedRole);
+                          setStarterGuaranteeClause(co.starterGuaranteeClause);
+                        }}
+                        className="rounded-lg border border-amber-400/50 bg-amber-500/15 px-3 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
+                      >
+                        Aplicar valores nos controles
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          (negotiatingItem.isFree ? 0 : buyEval.counterOffer.buyoutK) +
+                            buyEval.counterOffer.signOnBonusK >
+                          availableBudget
+                        }
+                        onClick={() => {
+                          const co = buyEval.counterOffer!;
+                          setStarterGuaranteeClause(co.starterGuaranteeClause);
+                          confirmHire(
+                            negotiatingItem,
+                            co.splits,
+                            co.salaryK,
+                            co.signOnBonusK,
+                            co.buyoutK,
+                          );
+                        }}
+                        className="rounded-lg border border-emerald-400 bg-emerald-500/20 px-3 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-40"
+                      >
+                        🤝 Aceitar Contraproposta e Assinar Agora
+                      </button>
+                    </div>
                   </div>
                 )}
-              </div>
-            )}
 
-            {/* Termômetro de Aceitação (modo local sem IA) */}
-            {!isGeminiEnabled() && (
-              <div className="rounded-xl border border-border/40 bg-card/30 p-2.5 text-xs flex items-center justify-between font-mono">
-                <span className="text-muted-foreground">Disposição do jogador:</span>
-                {offeredSalary < negotiatingItem.salary * 0.75 && signOnBonus < 100 ? (
-                  <span className="text-blood font-bold">
-                    ❌ Proposta muito baixa (recusará)
-                  </span>
-                ) : offeredSalary < negotiatingItem.salary && signOnBonus === 0 ? (
-                  <span className="text-amber-400 font-bold">
-                    ⚠️ Hesitante (ofereça luvas)
-                  </span>
-                ) : offeredSalary >= negotiatingItem.salary * 1.2 ? (
-                  <span className="text-gold font-bold">
-                    ⭐ Entusiasmado com o contrato!
-                  </span>
-                ) : (
-                  <span className="text-emerald-400 font-bold">
-                    ✅ Proposta aceita pelo jogador
-                  </span>
+                {aiDecision && (
+                  <div className="rounded-xl border border-sky-400/35 bg-sky-950/20 p-2.5 text-xs">
+                    <div className="font-mono text-[10px] font-bold uppercase text-sky-300">
+                      🎙️ Reação IA · {negotiatingItem.player.ign} ({aiDecision.mood})
+                    </div>
+                    <p className="mt-1 italic text-white/90">“{aiDecision.playerQuote}”</p>
+                  </div>
                 )}
-              </div>
-            )}
 
-            {/* Resumo do Caixa */}
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3 space-y-1 text-xs font-mono">
-              <div className="flex justify-between text-muted-foreground">
-                <span>Débito Imediato no Caixa (Multa + Luvas):</span>
-                <strong className="text-emerald-300 font-bold">
-                  -${negotiatingItem.buyout + signOnBonus}k
-                </strong>
-              </div>
-              <div className="flex justify-between text-muted-foreground">
-                <span>Seu Caixa Disponível:</span>
-                <strong className="text-foreground">${availableBudget}k</strong>
-              </div>
-              {negotiatingItem.buyout + signOnBonus > availableBudget && (
-                <p className="text-[11px] text-blood font-bold pt-1">
-                  ⚠️ Saldo em caixa insuficiente para cobrir os custos imediatos desta contratação.
-                </p>
-              )}
-            </div>
+                {aiError && (
+                  <div className="rounded-xl border border-blood/50 bg-blood/10 p-2 text-xs font-mono text-red-300">
+                    ⚠️ {aiError}
+                  </div>
+                )}
 
-            {/* Ações */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/50">
-              <button
-                type="button"
-                onClick={() => setNegotiatingItem(null)}
-                className="rounded-lg border border-border/60 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
-              >
-                Cancelar
-              </button>
+                {/* Controles da Proposta (ocultos apenas se houve walkout) */}
+                {!isWalkout && !isAccepted && (
+                  <div className="space-y-4 rounded-xl border border-white/10 bg-white/[0.02] p-3.5">
+                    {/* A) Negociação com o Clube Vendedor (se sob contrato) */}
+                    {!negotiatingItem.isFree && negotiatingItem.buyout > 0 && (
+                      <div className="space-y-2 border-b border-white/10 pb-3">
+                        <div className="flex items-center justify-between text-xs font-mono">
+                          <span className="font-bold uppercase tracking-wider text-amber-300">
+                            1. Acordo com {negotiatingItem.teamName} (Multa base: ${negotiatingItem.buyout}k)
+                          </span>
+                          <strong className="text-amber-300">${offeredBuyout}k à vista</strong>
+                        </div>
+                        <input
+                          type="range"
+                          min={Math.max(0, Math.round((negotiatingItem.buyout * 0.5) / 10) * 10)}
+                          max={Math.round((negotiatingItem.buyout * 1.2) / 10) * 10}
+                          step={10}
+                          value={offeredBuyout}
+                          onChange={(e) => setOfferedBuyout(Number(e.target.value))}
+                          className="w-full cursor-pointer accent-amber-400"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <span className="font-mono text-[10px] text-muted-foreground block mb-1">
+                              % Revenda Futura (reduz multa)
+                            </span>
+                            <div className="grid grid-cols-3 gap-1">
+                              {([0, 10, 20] as const).map((pct) => (
+                                <button
+                                  key={pct}
+                                  type="button"
+                                  onClick={() => setBuySellOnPct(pct)}
+                                  className={`rounded border py-1 font-mono text-[10px] font-bold ${
+                                    buySellOnPct === pct
+                                      ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                                      : "border-white/10 bg-black/30 text-muted-foreground"
+                                  }`}
+                                >
+                                  {pct}%
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div>
+                            <span className="font-mono text-[10px] text-muted-foreground block mb-1">
+                              Bônus ao Clube por Título
+                            </span>
+                            <div className="grid grid-cols-3 gap-1">
+                              {([0, 200, 500] as const).map((b) => (
+                                <button
+                                  key={b}
+                                  type="button"
+                                  onClick={() => setBuyClubTitleBonus(b)}
+                                  className={`rounded border py-1 font-mono text-[10px] font-bold ${
+                                    buyClubTitleBonus === b
+                                      ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                                      : "border-white/10 bg-black/30 text-muted-foreground"
+                                  }`}
+                                >
+                                  {b === 0 ? "Sem" : `+$${b}k`}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
-              {isGeminiEnabled() ? (
-                aiDecision?.decision === "accept" ? (
+                    {/* B) Papel Prometido + Projeto Esportivo */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <label className="font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+                          Papel Prometido no Elenco
+                        </label>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              { id: "franchise", label: "👑 Estrela" },
+                              { id: "starter", label: "⚔️ Titular" },
+                              { id: "rotation", label: "🔄 Rotação" },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setPromisedRole(opt.id)}
+                              className={`rounded-lg border px-1.5 py-1.5 font-mono text-[10px] font-bold ${
+                                promisedRole === opt.id
+                                  ? "border-gold bg-gold/20 text-gold"
+                                  : "border-white/10 bg-black/30 text-muted-foreground hover:text-white"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+                          Projeto Esportivo (Argumento)
+                        </label>
+                        <select
+                          value={projectPitch}
+                          onChange={(e) => setProjectPitch(e.target.value as ProjectPitch)}
+                          className="w-full rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-gold"
+                        >
+                          <option value="worlds_title">🏆 Brigar por Título Mundial</option>
+                          <option value="local_dominance">👑 Dominar a Liga Local</option>
+                          <option value="youth_protagonism">🚀 Desenvolvimento &amp; Protagonismo</option>
+                          <option value="high_investment">💰 Projeto Financeiro Forte</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* C) Cláusulas Contratuais */}
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <button
+                        type="button"
+                        onClick={() => setStarterGuaranteeClause((v) => !v)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-left font-mono text-[10px] font-bold transition ${
+                          starterGuaranteeClause
+                            ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-300"
+                            : "border-white/10 bg-black/30 text-muted-foreground"
+                        }`}
+                      >
+                        {starterGuaranteeClause ? "✓" : "○"} Cláusula de Titularidade
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTitleSalaryBonusClause((v) => !v)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-left font-mono text-[10px] font-bold transition ${
+                          titleSalaryBonusClause
+                            ? "border-gold/60 bg-gold/15 text-gold"
+                            : "border-white/10 bg-black/30 text-muted-foreground"
+                        }`}
+                      >
+                        {titleSalaryBonusClause ? "✓" : "○"} Bônus +15% por Título
+                      </button>
+                      <select
+                        value={releaseClauseTier}
+                        onChange={(e) => setReleaseClauseTier(e.target.value as ReleaseClauseTier)}
+                        className="rounded-lg border border-white/15 bg-[#121622] px-2 py-1.5 font-mono text-[10px] font-bold text-white outline-none focus:border-gold"
+                      >
+                        <option value="low">🔓 Multa de saída baixa</option>
+                        <option value="standard">🔒 Multa padrão</option>
+                        <option value="high">🛡️ Multa blindada</option>
+                      </select>
+                    </div>
+
+                    {/* D) Salário, Duração e Luvas */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs font-mono">
+                          <span className="text-muted-foreground">Salário (pedida: ${negotiatingItem.salary}k)</span>
+                          <strong className="text-emerald-300">${offeredSalary}k/split</strong>
+                        </div>
+                        <input
+                          type="range"
+                          min={Math.max(20, Math.round(negotiatingItem.salary * 0.5))}
+                          max={Math.round(negotiatingItem.salary * 2.5)}
+                          step={5}
+                          value={offeredSalary}
+                          onChange={(e) => setOfferedSalary(Number(e.target.value))}
+                          className="w-full accent-gold cursor-pointer"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <span className="font-mono text-[10px] uppercase text-muted-foreground block">
+                          Duração · Luvas à vista (${signOnBonus}k)
+                        </span>
+                        <div className="grid grid-cols-4 gap-1">
+                          {[1, 2, 3, 4].map((sp) => (
+                            <button
+                              key={sp}
+                              type="button"
+                              onClick={() => setContractSplits(sp)}
+                              className={`rounded border py-1 font-mono text-[10px] font-bold ${
+                                contractSplits === sp
+                                  ? "border-gold bg-gold/20 text-gold"
+                                  : "border-white/10 bg-black/30 text-muted-foreground"
+                              }`}
+                            >
+                              {sp}S
+                            </button>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {[0, 50, 150, 300].map((b) => (
+                            <button
+                              key={b}
+                              type="button"
+                              onClick={() => setSignOnBonus(b)}
+                              className={`rounded border py-1 font-mono text-[10px] font-bold ${
+                                signOnBonus === b
+                                  ? "border-amber-400 bg-amber-400/20 text-amber-300"
+                                  : "border-white/10 bg-black/30 text-muted-foreground"
+                              }`}
+                            >
+                              {b === 0 ? "$0" : `+$${b}k`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Resumo do Caixa */}
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                  <span className="text-muted-foreground">
+                    Débito Imediato (Multa + Luvas):{" "}
+                    <strong className="text-emerald-300">-${immediateCost}k</strong>
+                  </span>
+                  <span className="text-muted-foreground">
+                    Caixa Disponível: <strong className="text-foreground">${availableBudget}k</strong>
+                  </span>
+                  {immediateCost > availableBudget && (
+                    <p className="w-full text-[11px] text-blood font-bold">
+                      ⚠️ Saldo em caixa insuficiente para cobrir multa + luvas desta proposta.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-black/40 px-5 py-3">
+                <button
+                  type="button"
+                  onClick={() => setNegotiatingItem(null)}
+                  className="rounded-lg border border-border/60 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  {isWalkout ? "Fechar" : "Cancelar"}
+                </button>
+
+                {isAccepted ? (
                   <button
                     type="button"
-                    disabled={negotiatingItem.buyout + signOnBonus > availableBudget}
-                    onClick={() => confirmHire(negotiatingItem, contractSplits, offeredSalary, signOnBonus)}
-                    className="rounded-lg border border-emerald-400 bg-emerald-500/25 px-4 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/35 disabled:opacity-40"
+                    disabled={immediateCost > availableBudget}
+                    onClick={() =>
+                      confirmHire(
+                        negotiatingItem,
+                        contractSplits,
+                        offeredSalary,
+                        signOnBonus,
+                        effectiveBuyout,
+                      )
+                    }
+                    className="rounded-lg border border-emerald-400 bg-emerald-500/25 px-4 py-1.5 text-xs font-bold uppercase text-emerald-200 hover:bg-emerald-500/35 disabled:opacity-40"
                   >
-                    ✍️ Confirmar e Assinar Contrato
+                    ✍️ Confirmar e Assinar Contrato Oficial
                   </button>
-                ) : (
+                ) : !isWalkout ? (
                   <button
                     type="button"
-                    disabled={aiThinking || negotiatingItem.buyout + signOnBonus > availableBudget}
-                    onClick={handleSubmitOfferToAI}
-                    className="rounded-lg border border-gold bg-gold/20 px-4 py-1.5 text-xs font-bold text-gold hover:bg-gold/30 disabled:opacity-40 shadow-[0_0_15px_rgba(234,179,8,0.2)]"
+                    disabled={aiThinking || immediateCost > availableBudget}
+                    onClick={handleSubmitBuyRound}
+                    className="rounded-lg border border-gold bg-gold/20 px-4 py-1.5 text-xs font-bold uppercase text-gold hover:bg-gold/30 disabled:opacity-40 shadow-[0_0_15px_rgba(234,179,8,0.2)]"
                   >
                     {aiThinking
-                      ? "🧠 Jogador analisando proposta..."
-                      : aiDecision
-                        ? "🔄 Enviar Nova Proposta (IA)"
-                        : "🤖 Enviar Proposta ao Jogador (IA)"}
+                      ? "🧠 Analisando proposta..."
+                      : buyRound > 1
+                        ? `🔄 Enviar Contraproposta (Rodada ${buyRound})`
+                        : "🤝 Apresentar Proposta na Mesa"}
                   </button>
-                )
-              ) : (
-                <button
-                  type="button"
-                  disabled={
-                    (offeredSalary < negotiatingItem.salary * 0.75 && signOnBonus < 100) ||
-                    negotiatingItem.buyout + signOnBonus > availableBudget
-                  }
-                  onClick={() => confirmHire(negotiatingItem, contractSplits, offeredSalary, signOnBonus)}
-                  className="rounded-lg border border-gold bg-gold/20 px-4 py-1.5 text-xs font-bold text-gold hover:bg-gold/30 disabled:opacity-40 disabled:cursor-not-allowed shadow-[0_0_15px_rgba(234,179,8,0.2)]"
-                >
-                  ✍️ Assinar Contrato Oficial
-                </button>
-              )}
+                ) : null}
+              </div>
             </div>
           </div>
-        </div>
+        );
+      })()}
+
+      {sellingTarget && isMyClub && (
+        <SellNegotiationModal
+          player={sellingTarget.player}
+          sellerTeamName={liveTeam.name}
+          sellerRegion={teamRegionEff || "CBLOL"}
+          game={activeGame}
+          championships={storeChampionships}
+          incomingOffer={sellingTarget.incomingOffer}
+          onCompleteSale={(params) => completePlayerSale(params)}
+          onRejectIncomingOffer={(offerId) => respondClubOffer(offerId, false)}
+          onClose={() => setSellingTarget(null)}
+        />
       )}
 
       {/* Modal de Troca de Jogadores (Trade) */}

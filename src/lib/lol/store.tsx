@@ -1247,6 +1247,15 @@ interface StoreCtx {
     cashPaidByMeK: number;
   }) => boolean;
   respondClubOffer: (offerId: string, accept: boolean) => void;
+  /** Conclui uma venda negociada de jogador do clube controlado (proposta recebida ou venda ativa). */
+  completePlayerSale: (params: {
+    playerIgn: string;
+    buyerTeamName: string;
+    amountK: number;
+    sellOnPct?: number;
+    bonusK?: number;
+    offerId?: string;
+  }) => boolean;
   dismissClubAlert: (alertId: string) => void;
   assignSlotTeam: (
     championshipId: string,
@@ -3962,6 +3971,139 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const completePlayerSale = useCallback<StoreCtx["completePlayerSale"]>((params) => {
+    const club = careerRef.current.controlledClub;
+    if (!club) return false;
+    const { playerIgn, buyerTeamName, amountK, sellOnPct = 0, bonusK = 0, offerId } = params;
+    const game = club.game;
+    const myKey = normClubKey(club.teamName);
+    const buyerKey = normClubKey(buyerTeamName);
+    const pKey = normClubKey(playerIgn);
+
+    setChampionships((prev) => {
+      let soldPlayer: Player | undefined;
+      for (const c of prev) {
+        if ((c.game ?? "lol") !== game) continue;
+        for (const t of [...c.teams, ...(c.serieB?.teams ?? [])]) {
+          if (normClubKey(t.name) === myKey) {
+            const found = (t.roster ?? ensureRoster(t) ?? []).find(
+              (p) => normClubKey(p.ign) === pKey,
+            );
+            if (found) {
+              soldPlayer = { ...found };
+              break;
+            }
+          }
+        }
+        if (soldPlayer) break;
+      }
+
+      const clauseBits: string[] = [];
+      if (sellOnPct > 0) clauseBits.push(`${sellOnPct}% revenda`);
+      if (bonusK > 0) clauseBits.push(`+$${bonusK}k bônus`);
+      const clauseSuffix = clauseBits.length > 0 ? ` (${clauseBits.join(" · ")})` : "";
+
+      return prev.map((c) => {
+        if ((c.game ?? "lol") !== game) return c;
+        const patchList = (teams: Team[]) =>
+          teams.map((t) => {
+            if (normClubKey(t.name) === myKey) {
+              const baseRoster = t.roster ?? ensureRoster(t) ?? [];
+              const nextRoster = baseRoster.filter((p) => normClubKey(p.ign) !== pKey);
+              return {
+                ...t,
+                roster: nextRoster,
+                manualRoster: true,
+                players: nextRoster.filter((p) => !p.sub).map((p) => p.ign),
+              };
+            }
+            if (normClubKey(t.name) === buyerKey && soldPlayer) {
+              const cur = [...(t.roster ?? ensureRoster(t) ?? [])];
+              if (!cur.some((p) => normClubKey(p.ign) === pKey)) {
+                const existingStarterIdx = cur.findIndex(
+                  (p) => !p.sub && p.role === soldPlayer!.role,
+                );
+                const soldOvr = playerOverall(soldPlayer);
+                const shouldStart =
+                  existingStarterIdx === -1 ||
+                  soldOvr >= playerOverall(cur[existingStarterIdx]);
+                if (shouldStart && existingStarterIdx >= 0) {
+                  cur[existingStarterIdx] = { ...cur[existingStarterIdx], sub: true };
+                }
+                const joined: Player = {
+                  ...soldPlayer,
+                  id: uid(),
+                  sub: !shouldStart,
+                  contractSplits: 2,
+                };
+                const nextRoster = [...cur, joined];
+                return {
+                  ...t,
+                  roster: nextRoster,
+                  manualRoster: true,
+                  players: nextRoster.filter((p) => !p.sub).map((p) => p.ign),
+                };
+              }
+            }
+            return t;
+          });
+        const involves = [...c.teams, ...(c.serieB?.teams ?? [])].some(
+          (t) => normClubKey(t.name) === myKey || normClubKey(t.name) === buyerKey,
+        );
+        const newsItem =
+          involves && soldPlayer
+            ? {
+                id: uid(),
+                headline: `💼 VENDA NEGOCIADA: ${club.teamName} vendeu ${soldPlayer.ign} para ${buyerTeamName} por $${amountK}k${clauseSuffix}!`,
+                fromTeam: club.teamName,
+                toTeam: buyerTeamName,
+                playerIgn: soldPlayer.ign,
+                role: soldPlayer.role,
+                kind: "signing" as const,
+                date: new Date().toISOString(),
+              }
+            : null;
+        return {
+          ...c,
+          teams: patchList(c.teams),
+          serieB: c.serieB ? { ...c.serieB, teams: patchList(c.serieB.teams) } : undefined,
+          transferHistory: newsItem
+            ? [newsItem, ...(c.transferHistory ?? [])].slice(0, 40)
+            : c.transferHistory,
+          updatedAt: Date.now(),
+        };
+      });
+    });
+
+    const clauseDesc = [
+      sellOnPct > 0 ? `${sellOnPct}% revenda` : "",
+      bonusK > 0 ? `+$${bonusK}k metas` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    setCareer((prev) => {
+      if (!prev.controlledClub) return prev;
+      let updatedClub = {
+        ...prev.controlledClub,
+        offers: offerId
+          ? prev.controlledClub.offers.filter((o) => o.id !== offerId)
+          : prev.controlledClub.offers.filter((o) => normClubKey(o.playerIgn) !== pKey),
+      };
+      updatedClub = addClubCashDelta(
+        updatedClub,
+        amountK,
+        `Venda negociada: ${playerIgn} → ${buyerTeamName}${clauseDesc ? ` (${clauseDesc})` : ""}`,
+      );
+      return { ...prev, controlledClub: updatedClub };
+    });
+
+    toast.success(`💼 ${playerIgn} vendido para ${buyerTeamName} por $${amountK}k!`, {
+      description: clauseDesc ? `Cláusulas fechadas: ${clauseDesc}.` : "Valor creditado no caixa do clube.",
+    });
+    return true;
+  }, []);
+
   const respondClubOffer = useCallback<StoreCtx["respondClubOffer"]>(
     (offerId, accept) => {
       const club = careerRef.current.controlledClub;
@@ -6177,6 +6319,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       recordClubRaid,
       executePlayerTrade,
       respondClubOffer,
+      completePlayerSale,
       dismissClubAlert,
       assignSlotTeam,
       addTeamsToDivision,
@@ -6263,6 +6406,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       recordClubRaid,
       executePlayerTrade,
       respondClubOffer,
+      completePlayerSale,
       dismissClubAlert,
       assignSlotTeam,
       addTeamsToDivision,
