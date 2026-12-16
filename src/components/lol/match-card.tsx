@@ -42,11 +42,15 @@ function MatchCardComponent({
   allTeams?: Team[];
 }) {
   const { setMatchResult, assignSlotTeam, getChampionship, career } = useStore();
-  const teamById = Object.fromEntries([...teams, ...(allTeams ?? [])].map((t) => [t.id, t]));
+  const teamById = useMemo(
+    () => Object.fromEntries([...teams, ...(allTeams ?? [])].map((t) => [t.id, t])),
+    [teams, allTeams],
+  );
   const teamA = match.teamAId ? teamById[match.teamAId] : null;
   const teamB = match.teamBId ? teamById[match.teamBId] : null;
   const [scoreA, setScoreA] = useState(match.scoreA?.toString() ?? "");
   const [scoreB, setScoreB] = useState(match.scoreB?.toString() ?? "");
+  const [pickingSlot, setPickingSlot] = useState<"A" | "B" | null>(null);
   const [h2hOpen, setH2hOpen] = useState(false);
   const [liveOpen, setLiveOpen] = useState(false);
   const [pressOpen, setPressOpen] = useState(false);
@@ -102,24 +106,40 @@ function MatchCardComponent({
           : "bg-card/80 text-bone border-l-transparent hover:bg-blood/20 hover:border-l-blood"
     }`;
 
-  const renderPicker = (slot: "A" | "B", current: Team | null) => (
-    <select
-      value={current?.id ?? ""}
-      onClick={(e) => e.stopPropagation()}
-      onChange={(e) =>
-        e.target.value && assignSlotTeam(championshipId, phaseId, match.id, slot, e.target.value)
-      }
-      title="Trocar time deste slot"
-      className="w-6 shrink-0 cursor-pointer appearance-none border border-gold/40 bg-black/60 text-center text-[10px] text-gold/90 outline-none hover:border-gold"
-    >
-      <option value="">⇄</option>
-      {teams.map((t) => (
-        <option key={t.id} value={t.id} className="bg-ink text-bone">
-          {t.tag}
-        </option>
-      ))}
-    </select>
-  );
+  const renderPicker = (slot: "A" | "B", current: Team | null) =>
+    pickingSlot === slot ? (
+      <select
+        autoFocus
+        value={current?.id ?? ""}
+        onClick={(e) => e.stopPropagation()}
+        onBlur={() => setPickingSlot(null)}
+        onChange={(e) => {
+          if (e.target.value) assignSlotTeam(championshipId, phaseId, match.id, slot, e.target.value);
+          setPickingSlot(null);
+        }}
+        title="Trocar time deste slot"
+        className="w-16 shrink-0 cursor-pointer border border-gold bg-ink text-center text-[10px] text-gold outline-none"
+      >
+        <option value="">⇄</option>
+        {teams.map((t) => (
+          <option key={t.id} value={t.id} className="bg-ink text-bone">
+            {t.tag}
+          </option>
+        ))}
+      </select>
+    ) : (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setPickingSlot(slot);
+        }}
+        title="Trocar time deste slot"
+        className="w-6 shrink-0 cursor-pointer border border-gold/40 bg-black/60 text-center text-[10px] text-gold/90 hover:border-gold"
+      >
+        ⇄
+      </button>
+    );
 
   const champ = getChampionship(championshipId);
 

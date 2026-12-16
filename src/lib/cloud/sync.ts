@@ -23,7 +23,7 @@ let restoring = false;
 let ready = false;
 let listening = false;
 
-function schedule(delay = 1500) {
+function schedule(delay = 3500) {
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => void flushSync(), delay);
 }

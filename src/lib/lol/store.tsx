@@ -1405,10 +1405,22 @@ function storableChampionship(c: Championship): Championship {
     retiredPlayers: c.retiredPlayers ? c.retiredPlayers.slice(0, 50) : undefined,
     history: c.history?.map((h) => ({ ...h, teamLogo: cleanLogo(h.teamName, h.teamLogo) })),
   };
-  if (c.formerTeams) {
-    out.formerTeams = c.formerTeams.map((t) =>
-      stripDerivedRoster({ ...t, logo: cleanLogo(t.name, t.logo) }),
-    );
+  if (c.formerTeams && c.formerTeams.length > 0) {
+    const refIds = new Set<string>();
+    for (const p of [...c.phases, ...(c.serieB?.phases ?? [])]) {
+      for (const m of p.matches) {
+        if (m.teamAId) refIds.add(m.teamAId);
+        if (m.teamBId) refIds.add(m.teamBId);
+      }
+    }
+    const keptFormer = c.formerTeams
+      .filter((t) => refIds.has(t.id))
+      .slice(-20)
+      .map((t) => {
+        const { roster: _dropRoster, ...light } = t;
+        return { ...light, logo: cleanLogo(t.name, t.logo) };
+      });
+    out.formerTeams = keptFormer.length > 0 ? keptFormer : undefined;
   }
   if (c.serieB) {
     out.serieB = {
@@ -2350,7 +2362,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hydrated) return;
     pendingSaveRef.current = championships;
-    const timer = setTimeout(() => {
+    let idleId: number | null = null;
+    const flushWrite = () => {
       try {
         // Serialização enxuta: poda elencos regeneráveis antes de escrever.
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(storableList(championships)));
@@ -2390,15 +2403,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
         });
       }
-    }, 1400);
+    };
+    const timer = setTimeout(() => {
+      const ric = (
+        window as unknown as {
+          requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        }
+      ).requestIdleCallback;
+      if (typeof ric === "function") {
+        idleId = ric(flushWrite, { timeout: 1500 });
+      } else {
+        flushWrite();
+      }
+    }, 2400);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void })
+        .cancelIdleCallback;
+      if (idleId !== null && typeof cic === "function") cic(idleId);
+    };
   }, [championships, hydrated]);
 
   useEffect(() => {
     if (!hydrated) return;
     pendingCareerSaveRef.current = career;
-    const timer = setTimeout(() => {
+    let idleId: number | null = null;
+    const flushCareer = () => {
       try {
         window.localStorage.setItem(CAREER_KEY, JSON.stringify(pruneSeen(career)));
         pendingCareerSaveRef.current = null;
@@ -2430,8 +2461,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
         });
       }
-    }, 1200);
-    return () => clearTimeout(timer);
+    };
+    const timer = setTimeout(() => {
+      const ric = (
+        window as unknown as {
+          requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        }
+      ).requestIdleCallback;
+      if (typeof ric === "function") {
+        idleId = ric(flushCareer, { timeout: 1500 });
+      } else {
+        flushCareer();
+      }
+    }, 2000);
+    return () => {
+      clearTimeout(timer);
+      const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void })
+        .cancelIdleCallback;
+      if (idleId !== null && typeof cic === "function") cic(idleId);
+    };
   }, [career, hydrated]);
 
   const updateChampionship = useCallback(

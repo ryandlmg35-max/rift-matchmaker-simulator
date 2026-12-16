@@ -57,8 +57,8 @@ export function installSaveStorage() {
     // Queue BEFORE the local write: a full browser must not block cloud saving.
     observer?.(key, str);
     // Evita travar a UI com compressão LZString síncrona a cada ação:
-    // escreve direto (instantâneo) e só comprime se passar de 1.8MB ou bater na cota local.
-    if (str.length < 1_800_000) {
+    // escreve direto (instantâneo) até 4.5MB e só comprime se realmente bater na cota local.
+    if (str.length < 4_500_000) {
       try {
         set.call(this, key, str);
         return;
@@ -72,11 +72,4 @@ export function installSaveStorage() {
     remove.call(this, key);
     if (this === window.localStorage && SYNCED_KEYS.includes(key)) observer?.(key, null);
   };
-  // Reclaim space from legacy saves without deleting any data or sending migrations to cloud.
-  for (const key of SYNCED_KEYS) {
-    try {
-      const raw = get.call(window.localStorage, key);
-      if (raw !== null && !raw.startsWith(PREFIX)) set.call(window.localStorage, key, encodeSave(raw));
-    } catch { /* Keep the original save if browser storage is unavailable. */ }
-  }
 }

@@ -123,6 +123,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
   const [showFavoritesTab, setShowFavoritesTab] = useState(false);
   const [showMediaTab, setShowMediaTab] = useState(false);
   const [showConferencesModal, setShowConferencesModal] = useState(false);
+  const [groupRoundByKey, setGroupRoundByKey] = useState<Record<string, number | "all">>({});
   const [expandedRosterTeamId, setExpandedRosterTeamId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [savingHistory, setSavingHistory] = useState(false);
@@ -555,6 +556,14 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
   }, [poolPhases]);
 
   const finalMvp = finalDecisiveMatch?.mvp;
+  const relegateTeamIds = useMemo(
+    () =>
+      hasSecondDivision && activeDivision === 1 && championship
+        ? seriesBottomN(championship.phases, championship.teams, 3).map((t) => t.id)
+        : undefined,
+    [hasSecondDivision, activeDivision, championship?.phases, championship?.teams],
+  );
+
   const seasonAwards = useMemo(
     () => computeChampionshipAwards(championship, activeDivision),
     [championship, activeDivision],
@@ -1418,37 +1427,80 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                       </div>
                     );
                   })
-                : currentPhase.groups.map((g) => (
-                    <div key={g.id} className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_auto]">
-                      <StandingsTable
-                        teams={matchLookupTeams}
-                        phase={currentPhase}
-                        group={g}
-                        qualifySlots={
-                          currentPhase.config?.kind === "groups"
-                            ? currentPhase.config.qualifiersPerGroup
-                            : 0
-                        }
-                        classification={playInClassification}
-                        relegateTeamIds={
-                          hasSecondDivision && activeDivision === 1
-                            ? seriesBottomN(
-                                championship.phases,
-                                championship.teams,
-                                3,
-                              ).map((t) => t.id)
-                            : undefined
-                        }
-                        last5={last5}
-                      />
-                      <div className="w-full lg:w-80">
-                        <div className="mb-2 font-display text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-                          Partidas
-                        </div>
-                        <div className="grid max-h-[600px] grid-cols-1 gap-2 overflow-y-auto pr-1">
-                          {currentPhase.matches
-                            .filter((m) => m.groupId === g.id)
-                            .map((m) => (
+                : (() => {
+                    const renderFilteredMatches = (
+                      filterKey: string,
+                      allMatches: typeof currentPhase.matches,
+                      label: string,
+                    ) => {
+                      const rounds = Array.from(
+                        new Set(allMatches.map((m) => m.round ?? 0)),
+                      ).sort((a, b) => a - b);
+                      const firstPendingRound =
+                        rounds.find((r) =>
+                          allMatches.some((m) => (m.round ?? 0) === r && !m.winnerId),
+                        ) ?? rounds[rounds.length - 1] ?? 0;
+                      const selectedRound =
+                        groupRoundByKey[filterKey] !== undefined
+                          ? groupRoundByKey[filterKey]
+                          : rounds.length > 1
+                            ? firstPendingRound
+                            : "all";
+                      const visibleMatches =
+                        selectedRound === "all"
+                          ? allMatches
+                          : allMatches.filter((m) => (m.round ?? 0) === selectedRound);
+
+                      return (
+                        <div className="w-full lg:w-80">
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="font-display text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+                              {label} ({visibleMatches.length}/{allMatches.length})
+                            </span>
+                            {rounds.length > 1 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {rounds.map((r, idx) => {
+                                  const hasOpen = allMatches.some(
+                                    (m) => (m.round ?? 0) === r && !m.winnerId,
+                                  );
+                                  const active = selectedRound === r;
+                                  return (
+                                    <button
+                                      key={r}
+                                      type="button"
+                                      onClick={() =>
+                                        setGroupRoundByKey((prev) => ({ ...prev, [filterKey]: r }))
+                                      }
+                                      className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold transition ${
+                                        active
+                                          ? "border-gold bg-gold text-ink"
+                                          : hasOpen
+                                            ? "border-gold/40 bg-black/40 text-gold hover:border-gold"
+                                            : "border-border/50 bg-black/25 text-muted-foreground hover:text-bone"
+                                      }`}
+                                    >
+                                      R{idx + 1}
+                                    </button>
+                                  );
+                                })}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setGroupRoundByKey((prev) => ({ ...prev, [filterKey]: "all" }))
+                                  }
+                                  className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold transition ${
+                                    selectedRound === "all"
+                                      ? "border-gold bg-gold text-ink"
+                                      : "border-border/50 bg-black/25 text-muted-foreground hover:text-bone"
+                                  }`}
+                                >
+                                  Todas
+                                </button>
+                              </div>
+                            ) : null}
+                          </div>
+                          <div className="grid max-h-[600px] grid-cols-1 gap-2 overflow-y-auto pr-1">
+                            {visibleMatches.map((m) => (
                               <MatchCard
                                 key={m.id}
                                 championshipId={championship.id}
@@ -1458,10 +1510,60 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                                 match={m}
                               />
                             ))}
+                          </div>
                         </div>
+                      );
+                    };
+
+                    const crossMatches = currentPhase.matches.filter(
+                      (m) => m.groupId === "cross-conference",
+                    );
+
+                    return (
+                      <div className="space-y-6">
+                        {currentPhase.groups.map((g) => {
+                          const gMatches = currentPhase.matches.filter((m) => m.groupId === g.id);
+                          return (
+                            <div
+                              key={g.id}
+                              className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_auto]"
+                            >
+                              <StandingsTable
+                                teams={matchLookupTeams}
+                                phase={currentPhase}
+                                group={g}
+                                qualifySlots={
+                                  currentPhase.config?.kind === "groups"
+                                    ? currentPhase.config.qualifiersPerGroup
+                                    : 0
+                                }
+                                classification={playInClassification}
+                                relegateTeamIds={relegateTeamIds}
+                                last5={last5}
+                              />
+                              {renderFilteredMatches(`${currentPhase.id}:${g.id}`, gMatches, "Partidas")}
+                            </div>
+                          );
+                        })}
+
+                        {crossMatches.length > 0 ? (
+                          <div className="rounded-xl border border-gold/35 bg-card/30 p-4">
+                            <div className="mb-3 flex items-center gap-2">
+                              <span className="h-2 w-2 rounded-full bg-gold" />
+                              <h3 className="font-display text-sm font-bold uppercase tracking-widest text-gold">
+                                Confrontos Inter-Conferência (Norte × Sul)
+                              </h3>
+                            </div>
+                            {renderFilteredMatches(
+                              `${currentPhase.id}:cross-conference`,
+                              crossMatches,
+                              "Inter-Conferência",
+                            )}
+                          </div>
+                        ) : null}
                       </div>
-                    </div>
-                  ))
+                    );
+                  })()
               : null}
 
             {currentPhase.internationalPlayIn ? (
