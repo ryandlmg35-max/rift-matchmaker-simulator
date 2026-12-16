@@ -319,6 +319,79 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
       );
   }, [leagueHistory]);
 
+  // Top 3 bandeiras (regiões/países) com mais títulos na história deste campeonato.
+  const topChampionFlags = useMemo(() => {
+    const gameKey = (championship.game ?? "lol") as "lol" | "cs2";
+    const careerTable = career[gameKey] ?? {};
+
+    // Mapa auxiliar de região doméstica por nome do time
+    const regionByTeam = new Map<string, string>();
+    for (const c of championships) {
+      if ((c.game ?? "lol") !== gameKey) continue;
+      const isDomestic = !isInternationalChamp(c);
+      for (const t of [...c.teams, ...(c.serieB?.teams ?? []), ...(c.formerTeams ?? [])]) {
+        const k = t.name.trim().toLowerCase();
+        const candidate = t.region || (isDomestic ? c.region : undefined);
+        if (candidate && (!regionByTeam.has(k) || isDomestic)) {
+          regionByTeam.set(k, candidate);
+        }
+      }
+    }
+
+    const resolveFlagBucket = (
+      rawRegion?: string,
+    ): { code: string; shortLabel: string } | null => {
+      const r = (rawRegion ?? "").trim().toUpperCase();
+      if (!r) return null;
+      if (r.includes("LPL") || r === "CN" || r.includes("CHINA")) return { code: "CN", shortLabel: "LPL" };
+      if (r.includes("LCK") || r === "KR" || r.includes("KOREA") || r.includes("COREIA")) return { code: "KR", shortLabel: "LCK" };
+      if (r.includes("LEC") || r === "EU" || r.includes("EMEA") || r.includes("EUROP")) return { code: "EU", shortLabel: "EU" };
+      if (r.includes("LCS") || r === "NA" || r === "US" || r === "USA" || r.includes("LTA NORTH")) return { code: "US", shortLabel: "LCS" };
+      if (r.includes("CBLOL") || r === "BR" || r.includes("BRASIL") || r.includes("BRAZIL") || r.includes("LTA SOUTH")) return { code: "BR", shortLabel: "BR" };
+      if (
+        r.includes("PCS") ||
+        r.includes("LCP") ||
+        r.includes("APAC") ||
+        r.includes("PACIFIC") ||
+        r === "TW" ||
+        r === "VN" ||
+        r === "JP" ||
+        r === "OCE"
+      ) {
+        return { code: "PCS", shortLabel: "PCS" };
+      }
+      if (r.includes("LLA") || r.includes("LATAM") || r === "AR") return { code: "AR", shortLabel: "LLA" };
+      if (r.length === 2) return { code: r, shortLabel: r };
+      return null;
+    };
+
+    const counts = new Map<string, { code: string; shortLabel: string; titles: number; lastAt: string }>();
+    for (const e of leagueHistory) {
+      const key = e.teamName.trim().toLowerCase();
+      const rawRegion =
+        regionByTeam.get(key) ||
+        careerTable[key]?.region ||
+        (!isInternationalChamp(championship) ? championship.region : undefined);
+      const bucket = resolveFlagBucket(rawRegion);
+      if (!bucket) continue;
+      const cur = counts.get(bucket.code);
+      if (!cur) {
+        counts.set(bucket.code, {
+          code: bucket.code,
+          shortLabel: bucket.shortLabel,
+          titles: 1,
+          lastAt: e.savedAt ?? "",
+        });
+      } else {
+        cur.titles += 1;
+      }
+    }
+
+    return Array.from(counts.values())
+      .sort((a, b) => b.titles - a.titles || b.lastAt.localeCompare(a.lastAt))
+      .slice(0, 3);
+  }, [leagueHistory, championships, championship, career]);
+
   // Topo do ranking + alerta de dinastia (automático: >=3 títulos).
   const topChampion = championsRanking[0];
   const dynasty =
@@ -1956,6 +2029,33 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                     <div className="mt-1 truncate text-xs text-muted-foreground">
                       <span className="font-semibold text-bone">{dynasty.teamName}</span> domina a
                       história: {dynasty.label}
+                    </div>
+                  </div>
+                ) : null}
+                {topChampionFlags.length > 0 ? (
+                  <div className="mb-3 rounded border border-white/10 bg-black/30 px-2.5 py-2">
+                    <div className="mb-1.5 font-mono text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+                      Top Bandeiras Campeãs
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {topChampionFlags.map((f, idx) => (
+                        <div
+                          key={f.code}
+                          className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 ${
+                            idx === 0
+                              ? "border-gold/50 bg-gold/10 text-gold"
+                              : "border-white/10 bg-white/[0.03] text-bone"
+                          }`}
+                        >
+                          <CountryFlag code={f.code} size="md" />
+                          <span className="font-display text-xs font-bold uppercase tracking-wider">
+                            {f.shortLabel}
+                          </span>
+                          <span className="font-mono text-[10px] font-bold opacity-85">
+                            {f.titles}×
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 ) : null}
