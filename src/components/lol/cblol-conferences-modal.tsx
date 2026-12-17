@@ -610,7 +610,7 @@ export function CblolConferencesModal({
               <p className="mx-auto max-w-xl text-xs leading-relaxed text-muted-foreground">
                 Encerra a Série B e o rebaixamento, unificando as organizações brasileiras em{" "}
                 <strong>2 Conferências (Norte e Sul)</strong> com calendário estilo NFL (jogos intra + 4 rodadas
-                inter-conferência), gestão das <strong>Equipes Parceiras</strong> (200M/mês) e até{" "}
+                inter-conferência), gestão das <strong>Equipes Parceiras</strong> (200M/ano) e até{" "}
                 <strong>4 pedidos de entrada por split</strong> de organizações brasileiras (Academy / Desafiante).
               </p>
               <button
@@ -627,7 +627,7 @@ export function CblolConferencesModal({
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-muted-foreground">
                 <span>
                   Clique em qualquer organização para alternar o status de{" "}
-                  <strong className="text-gold">Equipe Parceira (200M/mês · vaga protegida)</strong>.
+                  <strong className="text-gold">Equipe Parceira (200M/ano · vaga protegida)</strong>.
                 </span>
                 <span className="font-mono text-[11px] font-bold text-gold">
                   👑 {partnerSet.size}/{championship.teams.length} Parceiras
@@ -654,7 +654,7 @@ export function CblolConferencesModal({
                         <div className="min-w-0">
                           <div className="truncate text-sm font-bold text-white">{t.name}</div>
                           <div className="font-mono text-[10px] text-muted-foreground">
-                            {conf} · {isP ? "200M/mês · Protegida" : "Vaga Aberta"}
+                            {conf} · {isP ? "200M/ano · Protegida" : "Vaga Aberta"}
                           </div>
                         </div>
                       </div>

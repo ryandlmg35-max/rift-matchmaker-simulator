@@ -70,16 +70,15 @@ export function getTeamBaseBudget(
 
   // Penalidade de 2ª divisão
   if (isSerieB) base = Math.round(base * 0.72);
-  // Impacto real da receita mensal fixa:
-  // Série A (200M/mês) tem forte superioridade financeira (1.65x);
-  // paraquedas (15M, 1 split) dá 1.30x; cota mínima da Série B (6M) dá 1.15x.
+  // Impacto real da receita fixa anual (200M/ano ≈ 16.7M/mês para Parceiras/Série A):
+  // multiplicador contido (1.22x) para manter a economia realista sem verbas absurdas.
   if (typeof team.monthlyRevenueM === "number") {
-    if (team.monthlyRevenueM >= 150) {
-      base = Math.round(base * 1.65);
-    } else if (team.monthlyRevenueM >= 12 && isSerieB) {
-      base = Math.round(base * 1.30);
+    if (team.monthlyRevenueM >= 15) {
+      base = Math.round(base * 1.22);
     } else if (team.monthlyRevenueM >= 5 && isSerieB) {
-      base = Math.round(base * 1.15);
+      base = Math.round(base * 1.12);
+    } else if (team.monthlyRevenueM >= 2 && isSerieB) {
+      base = Math.round(base * 1.05);
     }
   }
 

@@ -1322,7 +1322,7 @@ interface StoreCtx {
   seedIntercontinentalFromChampions: (championshipId: string) => number;
   /** Converte o CBLOL para o formato de 2 Conferências (Norte × Sul), encerrando a Série B e o rebaixamento. */
   convertCblolToConferences: (championshipId: string, partnerTeamNames?: string[]) => void;
-  /** Alterna um clube entre Equipe Parceira (200M/mês · vaga protegida) e Equipe Aberta. */
+  /** Alterna um clube entre Equipe Parceira (200M/ano · vaga protegida) e Equipe Aberta. */
   togglePartnerTeam: (championshipId: string, teamName: string) => void;
   /** Substitui uma Equipe Aberta (não-parceira) por qualquer clube do mundo (naturalizado brasileiro com mín. 3 BR). */
   replaceNonPartnerWithGlobalApplicant: (
@@ -2260,34 +2260,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       // Auto-correção para Rift Masters se todos os 32 times caíram no Stage 1 sem jogos disputados
       // + Auto-aplicação de play-ins de promoção/rebaixamento já concluídos
-      // + Garante receita mensal fixa (200M Série A · 15M paraquedas · 0M Série B comum)
+      // + Garante receita fixa ajustada (200M/ano ≈ 17M/mês Série A/Parceira · 5M paraquedas · 2M Série B)
       next = next.map((c) => {
         let updated = c;
         if (updated.franchise?.enabled) {
           updated = { ...updated, franchise: undefined };
         }
-        if (updated.serieB) {
-          const needsRevInit =
-            updated.teams.some((t) => t.monthlyRevenueM === undefined) ||
-            updated.serieB.teams.some((t) => t.monthlyRevenueM === undefined);
-          if (needsRevInit) {
-            updated = {
-              ...updated,
-              teams: updated.teams.map((t) => ({
-                ...t,
-                monthlyRevenueM: 200,
-                parachuteActive: false,
-              })),
-              serieB: {
-                ...updated.serieB,
-                teams: updated.serieB.teams.map((t) => ({
-                  ...t,
-                  monthlyRevenueM: t.parachuteActive ? 15 : Math.max(6, t.monthlyRevenueM ?? 6),
-                  parachuteActive: t.parachuteActive ?? false,
-                })),
-              },
-            };
-          }
+        const needsRevInit =
+          updated.teams.some((t) => t.monthlyRevenueM === undefined || t.monthlyRevenueM > 50) ||
+          (updated.serieB?.teams.some((t) => t.monthlyRevenueM === undefined || t.monthlyRevenueM > 50) ?? false);
+        if (needsRevInit) {
+          updated = {
+            ...updated,
+            teams: updated.teams.map((t) => ({
+              ...t,
+              monthlyRevenueM: updated.conferencesEnabled ? (t.isPartner ? 17 : 4) : 17,
+              parachuteActive: false,
+            })),
+            serieB: updated.serieB
+              ? {
+                  ...updated.serieB,
+                  teams: updated.serieB.teams.map((t) => ({
+                    ...t,
+                    monthlyRevenueM: t.parachuteActive ? 5 : 2,
+                    parachuteActive: t.parachuteActive ?? false,
+                  })),
+                }
+              : updated.serieB,
+          };
         }
         if (updated.serieB && updated.promotion) {
           const outcome = promotionOutcome(updated.promotion.matches, updated.promotion.swissConfig);
@@ -4485,12 +4485,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
         const relegated = bottom3A.slice(0, swapCount).map((t) => ({
           ...t,
-          monthlyRevenueM: 15,
+          monthlyRevenueM: 5,
           parachuteActive: true,
         }));
         const promoted = top3B.slice(0, swapCount).map((t) => ({
           ...t,
-          monthlyRevenueM: 200,
+          monthlyRevenueM: 17,
           parachuteActive: false,
         }));
         const relegatedIds = new Set(relegated.map((t) => t.id));
@@ -4499,16 +4499,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         let nextTeamsA: Team[] = [
           ...c.teams
             .filter((t) => !relegatedIds.has(t.id))
-            .map((t) => ({ ...t, monthlyRevenueM: 200, parachuteActive: false })),
+            .map((t) => ({ ...t, monthlyRevenueM: 17, parachuteActive: false })),
           ...promoted.filter((t) => !c.teams.some((a) => a.id === t.id)),
         ];
         let nextTeamsB: Team[] = [
-          // Paraquedas vale só 1 split: quem já estava na Série B e não subiu volta para a cota de 6M/mês
+          // Paraquedas vale só 1 split: quem já estava na Série B e não subiu volta para a cota de 2M/mês (~24M/ano)
           ...c.serieB.teams
             .filter((t) => !promotedIds.has(t.id))
             .map((t) => ({
               ...t,
-              monthlyRevenueM: 6,
+              monthlyRevenueM: 2,
               parachuteActive: false,
             })),
           ...relegated.filter((t) => !c.serieB!.teams.some((b) => b.id === t.id)),
@@ -5441,7 +5441,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             return {
               ...t,
               isPartner,
-              monthlyRevenueM: isPartner ? 200 : 20,
+              monthlyRevenueM: isPartner ? 17 : 4,
               parachuteActive: false,
             };
           });
@@ -5573,7 +5573,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               return {
                 ...t,
                 isPartner: isP,
-                monthlyRevenueM: isP ? 200 : 20,
+                monthlyRevenueM: isP ? 17 : 4,
               };
             }),
             updatedAt: Date.now(),
@@ -5608,7 +5608,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       color: applicant.color || outTeam.color,
       roster: applicant.roster ? applicant.roster.map((p) => ({ ...p })) : undefined,
       isPartner: false,
-      monthlyRevenueM: 20,
+      monthlyRevenueM: 4,
       parachuteActive: false,
       budget: applicant.startingBudgetK && applicant.startingBudgetK > 0 ? applicant.startingBudgetK : undefined,
       culture: applicant.startingCulture ?? 58,
