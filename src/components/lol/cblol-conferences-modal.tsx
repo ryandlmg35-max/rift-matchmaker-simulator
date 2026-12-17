@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Crown, Flag, RefreshCw, ShieldCheck, Sparkles, X, XCircle } from "lucide-react";
+import { Check, Crown, Flag, RefreshCw, ShieldCheck, Sparkles, TrendingDown, X, XCircle } from "lucide-react";
 import type { Championship, Team } from "@/lib/lol/types";
 import { useStore } from "@/lib/lol/store";
 import { LOCAL_REGIONS } from "@/lib/lol/local-teams";
@@ -145,6 +145,7 @@ export function CblolConferencesModal({
   onClose: () => void;
 }) {
   const {
+    career,
     convertCblolToConferences,
     togglePartnerTeam,
     replaceNonPartnerWithGlobalApplicant,
@@ -194,14 +195,74 @@ export function CblolConferencesModal({
     return map;
   }, [championship.phases]);
 
+  // Ranking automático dos PIORES times não-parceiros considerando TODOS os splits
+  // (histórico acumulado na carreira + campanha do split atual + títulos).
+  const worstNonPartners = useMemo(() => {
+    const gameKey = (championship.game ?? "lol") as "lol" | "cs2";
+    const ledger = career[gameKey] ?? {};
+
+    // Calcula V-D no split atual direto das partidas desta edição
+    const curWins = new Map<string, number>();
+    const curLosses = new Map<string, number>();
+    for (const p of championship.phases) {
+      for (const m of p.matches) {
+        if (!m.winnerId || !m.teamAId || !m.teamBId || m.bye) continue;
+        const loserId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
+        curWins.set(m.winnerId, (curWins.get(m.winnerId) ?? 0) + 1);
+        curLosses.set(loserId, (curLosses.get(loserId) ?? 0) + 1);
+      }
+    }
+
+    return championship.teams
+      .filter((t) => !partnerSet.has(t.name.trim().toLowerCase()))
+      .map((t) => {
+        const entry = ledger[t.name.trim().toLowerCase()];
+        const cW = curWins.get(t.id) ?? 0;
+        const cL = curLosses.get(t.id) ?? 0;
+        // A carreira já credita partidas em tempo real; usa o maior entre carreira e split atual
+        const totalW = Math.max(entry?.wins ?? 0, cW);
+        const totalL = Math.max(entry?.losses ?? 0, cL);
+        const totalPlayed = totalW + totalL;
+        const winRate = totalPlayed > 0 ? totalW / totalPlayed : 0.5;
+        const titles = entry?.titles ?? 0;
+        const points = entry?.points ?? 0;
+        const alreadyReplaced = filledSlotIds.has(t.id);
+        // Score composto: quanto MENOR, PIOR o desempenho geral (mais risco de perder a vaga)
+        const compositeScore =
+          winRate * 100 +
+          titles * 18 +
+          Math.max(-20, Math.min(25, points * 0.15)) +
+          (cW - cL) * 1.5;
+
+        return {
+          team: t,
+          conference: conferenceOf.get(t.id) ?? "Liga",
+          totalW,
+          totalL,
+          totalPlayed,
+          winRatePct: Math.round(winRate * 100),
+          curW: cW,
+          curL: cL,
+          titles,
+          points,
+          alreadyReplaced,
+          compositeScore,
+        };
+      })
+      .sort(
+        (a, b) =>
+          a.compositeScore - b.compositeScore ||
+          a.winRatePct - b.winRatePct ||
+          a.titles - b.titles ||
+          a.totalW - b.totalW,
+      );
+  }, [championship.teams, championship.phases, championship.game, career, partnerSet, filledSlotIds, conferenceOf]);
+
   // Exclui equipes parceiras E vagas que já receberam um novo clube neste split,
-  // impedindo que aceitar vários convites em sequência sobrescreva o mesmo slot!
+  // já ordenadas do PIOR para o MELHOR desempenho geral!
   const openTeams = useMemo(
-    () =>
-      championship.teams.filter(
-        (t) => !partnerSet.has(t.name.trim().toLowerCase()) && !filledSlotIds.has(t.id),
-      ),
-    [championship.teams, partnerSet, filledSlotIds],
+    () => worstNonPartners.filter((row) => !row.alreadyReplaced).map((row) => row.team),
+    [worstNonPartners],
   );
 
   const effectiveOutId =
@@ -579,7 +640,7 @@ export function CblolConferencesModal({
 
                 {openTeams.length === 0 ? (
                   <p className="text-xs text-amber-300">
-                    Todas as equipes atuais estão marcadas como Parceiras. Desmarque uma na aba{" "}
+                    Todas as equipes atuais estão marcadas como Parceiras (ou já foram substituídas nesta janela). Desmarque uma na aba{" "}
                     <strong>Equipes Parceiras</strong> para liberar uma vaga aberta.
                   </p>
                 ) : (
@@ -590,15 +651,100 @@ export function CblolConferencesModal({
                       onChange={(e) => setSelectedOutId(e.target.value)}
                       className="rounded-lg border border-white/15 bg-[#121622] px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-emerald-400"
                     >
-                      {openTeams.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name} ({conferenceOf.get(t.id) ?? "Liga"})
-                        </option>
-                      ))}
+                      {worstNonPartners
+                        .filter((r) => !r.alreadyReplaced)
+                        .map((row, idx) => (
+                          <option key={row.team.id} value={row.team.id}>
+                            #{idx + 1} Pior · {row.team.name} ({row.winRatePct}% WR · {row.totalW}V-{row.totalL}D · {row.conference})
+                          </option>
+                        ))}
                     </select>
                   </label>
                 )}
               </div>
+
+              {/* Ranking Automático dos Piores Não-Parceiros (Todos os Splits) */}
+              {worstNonPartners.length > 0 && (
+                <div className="rounded-xl border border-red-500/35 bg-red-950/15 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-red-300">
+                      <TrendingDown className="h-4 w-4" />
+                      Ranking dos Piores Não-Parceiros (Todos os Splits)
+                    </div>
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      Ordenado do pior para o melhor · Clique para marcar corte
+                    </span>
+                  </div>
+
+                  <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                    {worstNonPartners.map((row, idx) => {
+                      const isSelected = effectiveOutId === row.team.id;
+                      const isDanger = idx < 3 && !row.alreadyReplaced;
+                      return (
+                        <div
+                          key={row.team.id}
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+                            row.alreadyReplaced
+                              ? "border-emerald-500/30 bg-emerald-950/20 opacity-75"
+                              : isSelected
+                                ? "border-red-400 bg-red-500/20"
+                                : isDanger
+                                  ? "border-red-500/30 bg-black/40 hover:border-red-400/60"
+                                  : "border-white/10 bg-black/30 hover:border-white/25"
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span
+                              className={`w-12 shrink-0 text-center rounded px-1 py-0.5 font-mono text-[10px] font-black uppercase ${
+                                row.alreadyReplaced
+                                  ? "bg-emerald-500/20 text-emerald-300"
+                                  : isDanger
+                                    ? "bg-red-500/25 text-red-300"
+                                    : "bg-white/10 text-muted-foreground"
+                              }`}
+                            >
+                              {row.alreadyReplaced ? "NOVO" : `#${idx + 1}`}
+                            </span>
+                            <TeamLogo team={row.team} size={22} />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate font-bold text-white">{row.team.name}</span>
+                                {isDanger ? (
+                                  <span className="rounded bg-red-500/20 px-1 py-0.5 font-mono text-[9px] font-bold uppercase text-red-300">
+                                    Zona de Corte
+                                  </span>
+                                ) : null}
+                              </div>
+                              <div className="font-mono text-[10px] text-muted-foreground">
+                                {row.conference} · Geral:{" "}
+                                <strong className={row.winRatePct < 45 ? "text-red-300" : "text-white"}>
+                                  {row.totalW}V-{row.totalL}D ({row.winRatePct}%)
+                                </strong>
+                                {" · "}Split atual: {row.curW}V-{row.curL}D
+                                {row.titles > 0 ? ` · ${row.titles}🏆` : ""}
+                              </div>
+                            </div>
+                          </div>
+
+                          {!row.alreadyReplaced && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOutId(row.team.id)}
+                              className={`shrink-0 rounded border px-2 py-1 font-mono text-[10px] font-bold uppercase transition ${
+                                isSelected
+                                  ? "border-red-400 bg-red-500/30 text-white"
+                                  : "border-white/15 bg-white/5 text-muted-foreground hover:border-red-400 hover:text-red-300"
+                              }`}
+                            >
+                              {isSelected ? "✓ Alvo do Corte" : "Selecionar"}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {visibleApplications.length === 0 ? (
                 <div className="rounded-xl border border-white/10 bg-white/[0.02] p-6 text-center space-y-3">
