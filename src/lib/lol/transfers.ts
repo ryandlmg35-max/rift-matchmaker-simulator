@@ -70,13 +70,17 @@ export function getTeamBaseBudget(
 
   // Penalidade de 2ª divisão
   if (isSerieB) base = Math.round(base * 0.72);
-  // Impacto real da receita fixa anual (200M/ano ≈ 16.7M/mês para Parceiras/Série A):
-  // multiplicador contido (1.22x) para manter a economia realista sem verbas absurdas.
+  // Impacto real da receita fixa anual:
+  // Parceiras/Série A (200M/ano ≈ 17M/mês): 1.22x;
+  // Vagas Abertas (96M/ano ≈ 8M/mês): 1.14x;
+  // Paraquedas (5M): 1.10x; Série B comum (2M): 1.05x.
   if (typeof team.monthlyRevenueM === "number") {
     if (team.monthlyRevenueM >= 15) {
       base = Math.round(base * 1.22);
+    } else if (team.monthlyRevenueM >= 7) {
+      base = Math.round(base * 1.14);
     } else if (team.monthlyRevenueM >= 5 && isSerieB) {
-      base = Math.round(base * 1.12);
+      base = Math.round(base * 1.10);
     } else if (team.monthlyRevenueM >= 2 && isSerieB) {
       base = Math.round(base * 1.05);
     }

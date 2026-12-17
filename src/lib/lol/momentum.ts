@@ -137,10 +137,11 @@ export function winProbability(
   const safeFormA = Number.isFinite(formA) ? formA : NEUTRAL_FORM;
   const safeFormB = Number.isFinite(formB) ? formB : NEUTRAL_FORM;
 
-  // Curva logística (Elo real): elenco superior domina com consistência real.
-  // +5 OVR ≈ 76% | +10 OVR ≈ 91% | +15 OVR ≈ 97% | +20+ OVR ≈ 98.5% por jogo.
+  // Curva logística por MAPA (Elo calibrado para séries realistas):
+  // +6 OVR ≈ 72%/mapa (vence MD5 ~86%) | +10 OVR ≈ 82%/mapa (vence MD5 ~96%) | +15 OVR ≈ 91%/mapa (vence MD5 ~99%).
+  // Evita que toda série vire 3×0 robótico, mantendo o favoritismo real na série!
   const ratingGap = eloA - eloB;
-  const baseRosterProb = 1 / (1 + Math.pow(10, -ratingGap / 10));
+  const baseRosterProb = 1 / (1 + Math.pow(10, -ratingGap / 15));
   // Modificadores secundários (forma, mando, experiência) decidem confrontos parelhos,
   // mas encolhem quando há abismo de elenco (impede time fraco de virar favorito contra 99 OVR).
   const parityScale = Math.max(0.2, 1 - Math.abs(ratingGap) / 22);
@@ -200,7 +201,7 @@ export function winProbability(
     prob += (consDiff / 100) * 0.03 * parityScale;
   }
 
-  return Number.isFinite(prob) ? Math.max(0.015, Math.min(0.985, prob)) : 0.5;
+  return Number.isFinite(prob) ? Math.max(0.07, Math.min(0.93, prob)) : 0.5;
 }
 
 /**
@@ -225,28 +226,39 @@ export function simulateSeriesGames(
     const gameNum = scoreA + scoreB + 1;
     let gameProbA = probA;
 
-    // ADAPTAÇÃO INTRA-SÉRIE (diferença relativa de adaptabilidade, sem dar bônus grátis ao time fraco):
-    if (attrsA && attrsB && gameNum > 1) {
+    // ADAPTAÇÃO INTRA-SÉRIE + LADO AZUL PÓS-DERROTA:
+    // Quem perde um mapa escolhe lado (Side Selection) e ajusta o draft no jogo seguinte (+4.5% base),
+    // gerando séries 3×1 e 3×2 muito mais reais sem tirar o favoritismo do time superior na série.
+    if (gameNum > 1) {
       const lastWinner = history[history.length - 1];
-      const adaptDiff = (attrsA.adaptability - attrsB.adaptability) / 100;
-      const closeSeriesScale = Math.max(0.15, 1 - Math.abs(probA - 0.5) * 1.9);
+      const sideSelectionSwing = 0.045;
       if (lastWinner === "b") {
-        const tiltPenalty = attrsA.mentality < 50 ? 0.02 : 0;
-        gameProbA += (adaptDiff * 0.03 - tiltPenalty) * closeSeriesScale;
+        gameProbA += sideSelectionSwing;
       } else if (lastWinner === "a") {
-        const tiltPenalty = attrsB.mentality < 50 ? 0.02 : 0;
-        gameProbA += (adaptDiff * 0.03 + tiltPenalty) * closeSeriesScale;
+        gameProbA -= sideSelectionSwing;
       }
 
-      // JOGO DECISIVO / SILVER SCRAPES (Ex: 2x2 em MD5 ou 1x1 em MD3):
-      if (scoreA === needed - 1 && scoreB === needed - 1) {
-        const clutchEdge = ((attrsA.clutch - attrsB.clutch) / 100) * 0.05;
-        const mentEdge = ((attrsA.mentality - attrsB.mentality) / 100) * 0.04;
-        gameProbA += (clutchEdge + mentEdge) * closeSeriesScale;
+      if (attrsA && attrsB) {
+        const adaptDiff = (attrsA.adaptability - attrsB.adaptability) / 100;
+        const closeSeriesScale = Math.max(0.2, 1 - Math.abs(probA - 0.5) * 1.7);
+        if (lastWinner === "b") {
+          const tiltPenalty = attrsA.mentality < 50 ? 0.02 : 0;
+          gameProbA += (adaptDiff * 0.03 - tiltPenalty) * closeSeriesScale;
+        } else if (lastWinner === "a") {
+          const tiltPenalty = attrsB.mentality < 50 ? 0.02 : 0;
+          gameProbA += (adaptDiff * 0.03 + tiltPenalty) * closeSeriesScale;
+        }
+
+        // JOGO DECISIVO / SILVER SCRAPES (Ex: 2x2 em MD5 ou 1x1 em MD3):
+        if (scoreA === needed - 1 && scoreB === needed - 1) {
+          const clutchEdge = ((attrsA.clutch - attrsB.clutch) / 100) * 0.05;
+          const mentEdge = ((attrsA.mentality - attrsB.mentality) / 100) * 0.04;
+          gameProbA += (clutchEdge + mentEdge) * closeSeriesScale;
+        }
       }
     }
 
-    gameProbA = Number.isFinite(gameProbA) ? Math.max(0.015, Math.min(0.985, gameProbA)) : 0.5;
+    gameProbA = Number.isFinite(gameProbA) ? Math.max(0.07, Math.min(0.93, gameProbA)) : 0.5;
     const aWon = Math.random() < gameProbA;
     if (aWon) {
       scoreA++;

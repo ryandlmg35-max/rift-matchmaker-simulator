@@ -654,7 +654,7 @@ export function CblolConferencesModal({
                         <div className="min-w-0">
                           <div className="truncate text-sm font-bold text-white">{t.name}</div>
                           <div className="font-mono text-[10px] text-muted-foreground">
-                            {conf} · {isP ? "200M/ano · Protegida" : "Vaga Aberta"}
+                            {conf} · {isP ? "200M/ano · Protegida" : "96M/ano · Vaga Aberta"}
                           </div>
                         </div>
                       </div>

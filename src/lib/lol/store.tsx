@@ -2267,14 +2267,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           updated = { ...updated, franchise: undefined };
         }
         const needsRevInit =
-          updated.teams.some((t) => t.monthlyRevenueM === undefined || t.monthlyRevenueM > 50) ||
+          updated.teams.some(
+            (t) =>
+              t.monthlyRevenueM === undefined ||
+              t.monthlyRevenueM > 50 ||
+              (updated.conferencesEnabled && !t.isPartner && t.monthlyRevenueM < 8),
+          ) ||
           (updated.serieB?.teams.some((t) => t.monthlyRevenueM === undefined || t.monthlyRevenueM > 50) ?? false);
         if (needsRevInit) {
           updated = {
             ...updated,
             teams: updated.teams.map((t) => ({
               ...t,
-              monthlyRevenueM: updated.conferencesEnabled ? (t.isPartner ? 17 : 4) : 17,
+              monthlyRevenueM: updated.conferencesEnabled ? (t.isPartner ? 17 : 8) : 17,
               parachuteActive: false,
             })),
             serieB: updated.serieB
@@ -5441,7 +5446,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             return {
               ...t,
               isPartner,
-              monthlyRevenueM: isPartner ? 17 : 4,
+              monthlyRevenueM: isPartner ? 17 : 8,
               parachuteActive: false,
             };
           });
@@ -5573,7 +5578,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               return {
                 ...t,
                 isPartner: isP,
-                monthlyRevenueM: isP ? 17 : 4,
+                monthlyRevenueM: isP ? 17 : 8,
               };
             }),
             updatedAt: Date.now(),
@@ -5597,6 +5602,133 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return false;
     }
 
+    // Draft de Expansão Automático: puxa até 3 jogadores fortes SEM CLUBE (de formerTeams / reservas sobrando)
+    // sem nunca mexer em titulares de nenhum clube da liga, para o novo clube chegar competitivo!
+    const activeStarterIgns = new Set<string>();
+    const allLeagueOvrs: number[] = [];
+    const freePool: Player[] = [];
+    const seenFree = new Set<string>();
+
+    for (const ch of championshipsRef.current) {
+      if ((ch.game ?? "lol") !== (champ.game ?? "lol")) continue;
+      for (const t of [...ch.teams, ...(ch.serieB?.teams ?? [])]) {
+        for (const p of t.roster ?? []) {
+          if (!p.sub) activeStarterIgns.add(p.ign.trim().toLowerCase());
+        }
+      }
+    }
+    for (const t of champ.teams) {
+      for (const p of pickStarters(t.roster ?? [])) {
+        allLeagueOvrs.push(playerOverall(p));
+      }
+    }
+    const leagueAvgOvr =
+      allLeagueOvrs.length > 0
+        ? allLeagueOvrs.reduce((s, v) => s + v, 0) / allLeagueOvrs.length
+        : 80;
+
+    // 1) Jogadores sem clube ativo vindos de formerTeams (times que saíram da liga) ou reservas sobrando
+    for (const ch of championshipsRef.current) {
+      if ((ch.game ?? "lol") !== (champ.game ?? "lol")) continue;
+      for (const ft of ch.formerTeams ?? []) {
+        for (const p of ft.roster ?? []) {
+          const k = p.ign.trim().toLowerCase();
+          if (!activeStarterIgns.has(k) && !seenFree.has(k)) {
+            seenFree.add(k);
+            freePool.push(p);
+          }
+        }
+      }
+    }
+    freePool.sort((a, b) => playerOverall(b) - playerOverall(a));
+
+    const rolesOrder: Player["role"][] = ["top", "jungle", "mid", "adc", "support"];
+    const baseRoster: Player[] = applicant.roster
+      ? applicant.roster.map((p) => ({ ...p }))
+      : [];
+    const draftedPlayers: Player[] = [];
+    const draftedRoles = new Set<Player["role"]>();
+    const usedDraftIgns = new Set<string>([
+      ...activeStarterIgns,
+      ...baseRoster.map((p) => p.ign.trim().toLowerCase()),
+    ]);
+
+    // Seleciona até 3 reforços fortes sem clube (priorizando brasileiros para respeitar o teto de 2 imports)
+    let importsPicked = 0;
+    for (const cand of freePool) {
+      if (draftedPlayers.length >= 3) break;
+      if (draftedRoles.has(cand.role)) continue;
+      const isBr = (cand.country ?? "BR").toUpperCase() === "BR";
+      if (!isBr && importsPicked >= 1) continue;
+      if (!isBr) importsPicked++;
+      draftedRoles.add(cand.role);
+      usedDraftIgns.add(cand.ign.trim().toLowerCase());
+      draftedPlayers.push({
+        ...cand,
+        id: uid(),
+        sub: false,
+        contractSplits: 2,
+      });
+    }
+
+    // Se faltou completar os 3 reforços do Draft, revela agentes livres brasileiros de nível competitivo
+    const targetDraftOvr = Math.max(76, Math.round(leagueAvgOvr - 6));
+    for (const role of rolesOrder) {
+      if (draftedPlayers.length >= 3) break;
+      if (draftedRoles.has(role)) continue;
+      const freeStar = generateAcademyRookie({
+        role,
+        region: champ.region || "CBLOL",
+        fallbackCountry: "BR",
+        seedKey: `expdraft:${applicant.name}:${role}:${Date.now()}`,
+        baseOverall: targetDraftOvr,
+        usedIgns: usedDraftIgns,
+      });
+      // Calibra os atributos para o patamar competitivo do Draft de Expansão
+      const boost = Math.max(0, targetDraftOvr - Math.round(playerOverall(freeStar)));
+      const calibrated: Player =
+        boost > 0
+          ? {
+              ...freeStar,
+              attrs: {
+                ...freeStar.attrs,
+                mechanics: Math.round(freeStar.attrs.mechanics + boost),
+                gameIq: Math.round(freeStar.attrs.gameIq + boost),
+                clutch: Math.round(freeStar.attrs.clutch + boost),
+                consistency: Math.round((freeStar.attrs.consistency ?? 70) + boost),
+                adaptability: Math.round((freeStar.attrs.adaptability ?? 70) + boost),
+                mentality: Math.round((freeStar.attrs.mentality ?? 70) + boost),
+              },
+            }
+          : freeStar;
+      draftedRoles.add(role);
+      draftedPlayers.push({ ...calibrated, sub: false, contractSplits: 2 });
+    }
+
+    // Monta elenco final integrando os 3 reforços do Draft de Expansão como titulares
+    const mergedRoster: Player[] = [...draftedPlayers];
+    for (const role of rolesOrder) {
+      if (draftedRoles.has(role)) continue;
+      const existingRolePlayer = baseRoster.find((p) => p.role === role);
+      if (existingRolePlayer) {
+        mergedRoster.push({ ...existingRolePlayer, sub: false });
+      } else {
+        const fill = generateAcademyRookie({
+          role,
+          region: champ.region || "CBLOL",
+          fallbackCountry: "BR",
+          seedKey: `expfill:${applicant.name}:${role}:${Date.now()}`,
+          baseOverall: Math.max(72, targetDraftOvr - 4),
+          usedIgns: usedDraftIgns,
+        });
+        mergedRoster.push({ ...fill, sub: false, contractSplits: 2 });
+      }
+    }
+
+    const draftedNamesText = draftedPlayers
+      .map((p) => `${p.ign} (${Math.round(playerOverall(p))})`)
+      .join(", ");
+
     const newTeamId = uid();
     const newTeam: Team = {
       id: newTeamId,
@@ -5606,9 +5738,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       region: champ.region || "CBLOL", // Torna-se oficialmente brasileira!
       logo: applicant.logo || getOfficialLogo(applicant.name, applicant.tag),
       color: applicant.color || outTeam.color,
-      roster: applicant.roster ? applicant.roster.map((p) => ({ ...p })) : undefined,
+      roster: mergedRoster,
+      manualRoster: true,
       isPartner: false,
-      monthlyRevenueM: 4,
+      monthlyRevenueM: 8, // 96M/ano (cota reforçada de Vaga Aberta)
       parachuteActive: false,
       budget: applicant.startingBudgetK && applicant.startingBudgetK > 0 ? applicant.startingBudgetK : undefined,
       culture: applicant.startingCulture ?? 58,
@@ -5617,11 +5750,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     const newsItem = {
       id: uid(),
-      headline: `🇧🇷 NOVA ORGANIZAÇÃO NO CBLOL: ${newTeam.name} teve seu pedido aprovado e assumiu a vaga aberta de ${outTeam.name}!`,
+      headline: `🇧🇷 DRAFT DE EXPANSÃO CBLOL: ${newTeam.name} assumiu a vaga de ${outTeam.name} (cota 96M/ano) e draftou ${draftedNamesText}!`,
       fromTeam: outTeam.name,
       toTeam: newTeam.name,
-      playerIgn: "Vaga Aberta",
-      role: "mid" as const,
+      playerIgn: draftedPlayers[0]?.ign || "Vaga Aberta",
+      role: draftedPlayers[0]?.role ?? ("mid" as const),
       kind: "signing" as const,
       date: new Date().toISOString(),
     };
@@ -5678,9 +5811,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }),
     );
 
-    toast.success(`🇧🇷 ${newTeam.name} entrou no CBLOL!`, {
-      description: `Assumiu a vaga aberta de ${outTeam.name} e foi regularizada com mínimo de 3 titulares brasileiros.`,
-      duration: 6000,
+    toast.success(`🇧🇷 ${newTeam.name} entrou no CBLOL (Draft de Expansão)!`, {
+      description: `Cota 96M/ano · Assumiu a vaga de ${outTeam.name} e draftou: ${draftedNamesText}.`,
+      duration: 7000,
     });
     return true;
   }, []);
