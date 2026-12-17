@@ -104,7 +104,9 @@ import {
   ensureRoster,
   generateAcademyRookie,
   isGenericRoster,
+  isLegacyUglyNumberedNick,
   matchPlayerDeltas,
+  pickAuthenticProNick,
   pickStarters,
   playerOverall,
   revertPlayerDeltas,
@@ -2363,6 +2365,63 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         return updated;
       });
+    } catch {
+      /* ignore */
+    }
+    // Limpeza automática de nicks antigos com número colado (ex.: NOCTIS3, VALKYR10, RIVENGE7, NYX4, GUIGO2):
+    // substitui de forma consistente em todos os campeonatos por nicks reais de pro-player da região, preservando 100% dos atributos.
+    try {
+      const usedIgns = new Set<string>();
+      for (const c of initial) {
+        for (const t of [...c.teams, ...(c.serieB?.teams ?? [])]) {
+          for (const p of t.roster ?? []) {
+            if (!isLegacyUglyNumberedNick(p.ign)) {
+              usedIgns.add(p.ign.trim().toLowerCase());
+            }
+          }
+        }
+      }
+      const renameMap = new Map<string, string>();
+      const resolveCleanIgn = (p: Player, teamRegion?: string): string => {
+        if (!isLegacyUglyNumberedNick(p.ign)) return p.ign;
+        const key = `${p.ign.trim().toLowerCase()}|${p.role}`;
+        const existing = renameMap.get(key);
+        if (existing) return existing;
+        const fresh = pickAuthenticProNick({
+          region: teamRegion,
+          fallbackCountry: p.country,
+          seedKey: `${p.id}:${p.ign}:${p.role}`,
+          usedIgns,
+        });
+        renameMap.set(key, fresh);
+        return fresh;
+      };
+      const cleanTeamRoster = (t: Team, fallbackRegion?: string): Team => {
+        if (!t.roster || !t.roster.some((p) => isLegacyUglyNumberedNick(p.ign))) return t;
+        const nextRoster = t.roster.map((p) => {
+          const nextIgn = resolveCleanIgn(p, t.region || fallbackRegion);
+          return nextIgn === p.ign ? p : { ...p, ign: nextIgn };
+        });
+        return {
+          ...t,
+          roster: nextRoster,
+          players: nextRoster.filter((p) => !p.sub).map((p) => p.ign),
+        };
+      };
+      for (let idx = 0; idx < initial.length; idx++) {
+        const c = initial[idx];
+        const hasUgly = [...c.teams, ...(c.serieB?.teams ?? [])].some((t) =>
+          t.roster?.some((p) => isLegacyUglyNumberedNick(p.ign)),
+        );
+        if (!hasUgly) continue;
+        initial[idx] = {
+          ...c,
+          teams: c.teams.map((t) => cleanTeamRoster(t, c.region)),
+          serieB: c.serieB
+            ? { ...c.serieB, teams: c.serieB.teams.map((t) => cleanTeamRoster(t, c.region)) }
+            : c.serieB,
+        };
+      }
     } catch {
       /* ignore */
     }

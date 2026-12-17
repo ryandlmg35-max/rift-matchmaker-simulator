@@ -760,18 +760,159 @@ export interface RetiredPlayerSummary {
 }
 
 const ROOKIE_IGN_POOL: Record<string, string[]> = {
-  KR: ["Haru", "Kael", "Siwoo", "Calix", "Zinnie", "Duro", "Hype", "Peyz", "Lucid", "Berserker", "Raptor", "Jiwoo", "Sponge", "Paduck", "Pollu", "Roamer"],
-  CN: ["Milkyway", "JiaQi", "Creme", "Sheer", "1xn", "Vampire", "Feather", "tangyuan", "Heng", "Assum", "xiaolaohu", "Kepler", "naiyou", "Leave", "Starry"],
-  BR: ["Tatu", "Guigo", "Makes", "Curty", "Grevthar", "Marvin", "Kaze", "Ayu", "scary", "ProDelta", "Wos", "Fuuu", "Frosty", "Sting", "Yampi"],
-  EU: ["SkewMond", "Caliste", "Vladi", "Parus", "Myrwn", "Alvaro", "Supa", "Naak Nako", "Jackies", "Luon", "Isma", "Zoelys", "Thayger", "Oscarinin"],
-  NA: ["Sniper", "Yeon", "APA", "Massu", "Busio", "Meech", "DarkWings", "Cryogen", "Srtty", "Exyu", "Castle", "Sheiden", "Zeyzal"],
-  APAC: ["Rest", "JunJia", "HongQ", "Doggo", "Kaiwing", "Taki", "Kati", "Eddie", "Aress", "Pun", "Lived", "Yutapon", "Evi"],
+  KR: [
+    "Siwoo", "Calix", "Zinnie", "Duro", "Hype", "Peyz", "Lucid", "Raptor", "Jiwoo", "Sponge",
+    "Paduck", "Pollu", "Roamer", "Thanatos", "Grizzly", "Saint", "Sharvel", "Casting", "Vincenzo", "Hambak",
+    "Poby", "Smash", "Guwon", "Soboro", "DDoiV", "Quantum", "Baut", "Pleata", "Fisher", "Bulldog",
+    "Andil", "Execute", "PerfecT", "Kael", "Clear", "Willer", "Mireu", "Photon", "Noah", "Burdol",
+    "Clozer", "Karis", "Sylvie", "Gideon", "Hena", "Kellin", "Moham", "Taeyoon", "Zest", "Wayne",
+    "Haru", "Berserker", "deokdam", "Canna", "Envyy", "Loki", "Cloud", "Way", "Vital", "Jun",
+    "Juhan", "Kyeahoo", "FATE", "Lava", "Bie", "Frog", "SeTab", "Hoon", "Doyun", "Minseok",
+    "Hyuk", "Suhyun", "Harin", "Taemin", "Jiwon", "Sion", "Kwon", "Yoon", "Seung", "Bini",
+  ],
+  CN: [
+    "Milkyway", "JiaQi", "Creme", "Sheer", "1xn", "Vampire", "Feather", "tangyuan", "Heng", "Assum",
+    "xiaolaohu", "Kepler", "naiyou", "Leave", "Starry", "Beichuan", "Shanks", "Erha", "Jwei", "Zhuo",
+    "Moyun", "Haichao", "Shanji", "Aki", "Able", "Photic", "Iwandy", "Zika", "YSKM", "Xiaohao",
+    "Meteor", "Strive", "Ahn", "Wink", "Huanfeng", "Xun", "Flandre", "Ale", "Breathe", "Care",
+    "Monki", "Xiaofang", "JingYi", "Lele", "Zdz", "Hery", "Qingtian", "Ppgod", "Forge", "Cryin",
+    "Xiaobai", "Aliez", "Pinz", "Lin", "Feng", "Jian", "Xiang", "Mingze", "Sui", "Qing",
+    "Bai", "Ran", "Yue", "Hao", "Zhe", "Kuan", "Rui", "Wen", "Bo", "Xiao",
+    "Dream", "Lwx", "Cube", "Hope", "Angel", "Yuyanjia", "Tian", "Wei", "Elk", "Bin",
+  ],
+  BR: [
+    "Tatu", "Guigo", "Makes", "Curty", "Grevthar", "Marvin", "Kaze", "Ayu", "Scary", "ProDelta",
+    "Wos", "Fuuu", "Frosty", "Sting", "Yampi", "Brance", "Disamis", "Aegis", "FNB", "Curi",
+    "RedBert", "Damage", "Hauz", "Netuno", "Boal", "Accez", "Krastyel", "Envy", "Ceos", "Tourinho",
+    "Rabelo", "Zay", "Luskka", "Morttheus", "Hidan", "Kiari", "Sarkis", "Levizin", "Cielo", "Buzo",
+    "Nyu", "Kojima", "Juzo", "Vahvel", "Danz0r", "Kino", "Pijack", "Shini", "Ranger", "Mills",
+    "Trigo", "Cavalo", "Zuao", "Sora", "Bielz", "Tockers", "Jukes", "Rakin", "Kuroi", "Pires",
+    "Duds", "Tigas", "Neco", "Biro", "Cadu", "Kovu", "Bala", "Nino", "Tico", "Fefe",
+    "Guga", "Nando", "Xande", "Miro", "Guto", "Zeca", "Vitu", "Ruan", "Caua", "Kauan",
+  ],
+  EU: [
+    "SkewMond", "Caliste", "Vladi", "Parus", "Myrwn", "Alvaro", "Supa", "NaakNako", "Jackies", "Luon",
+    "Isma", "Zoelys", "Thayger", "Oscarinin", "Yike", "Labrov", "Exakick", "Doss", "Szygenda", "Czajek",
+    "Fresskowy", "Jopa", "Tracyn", "Daglas", "Ragner", "Kamiloo", "Stend", "Lyncas", "Sheo", "Adam",
+    "Nuc", "Ice", "Carzzy", "Markoon", "Irrelevant", "Vetheo", "Targamas", "Saken", "Cabochard", "Toucouille",
+    "Sertuss", "Cinkrof", "Erdote", "Keduii", "Advienne", "Mersa", "Chasy", "Flakked", "Finn", "Patrik",
+    "Kobbe", "Kaiser", "Zanzarah", "Dajor", "Czekolad", "Shlatan", "Agresivoo", "Harpoon", "Rhuckz", "Boda",
+    "TynX", "Skeanz", "Akabane", "Lurox", "Rabble", "Eika", "Peng", "Decay", "Jezu", "Woolite",
+    "Bean", "Kasing", "Wunder", "Odoamne", "Comp", "Trymbi", "Larssen", "Nisqy", "Razork", "Humanoid",
+  ],
+  NA: [
+    "Sniper", "Yeon", "APA", "Massu", "Busio", "Meech", "Srtty", "Exyu", "Castle", "Sheiden",
+    "Zeyzal", "Blaber", "Jojo", "Vulcan", "Quad", "River", "Huhi", "FBI", "Palafox", "Dhokla",
+    "Contractz", "Luger", "Poome", "Tomo", "FakeGod", "Licorice", "Spica", "Stixxay", "Closer", "Fudge",
+    "Diplex", "Tenacity", "Kenvi", "Copy", "Bradley", "Chime", "Winsome", "Tactical", "Neo", "Johnsun",
+    "Ablazeolive", "Soligo", "Insanity", "Danny", "Niles", "Iconic", "Revenge", "Armao", "Tomio", "Yuuji",
+    "Sajed", "ScaryJerry", "Zyko", "Cryogen", "DarkWings", "Kral", "Jenkins", "Kumo", "Inori", "Santorin",
+    "RJS", "Gamsu", "Olleh", "Biofrost", "WildTurtle", "Ssumday", "Zven", "Jensen", "Impact", "CoreJJ",
+  ],
+  APAC: [
+    "Rest", "JunJia", "HongQ", "Doggo", "Kaiwing", "Taki", "Kati", "Eddie", "Aress", "Pun",
+    "Lived", "Yutapon", "Evi", "Levi", "Kiaya", "Emo", "Artemis", "Slayder", "Palette", "Karsa",
+    "Maple", "Betty", "SwordArt", "FoFo", "Driver", "Azhi", "Woody", "Wako", "Shunn", "Corgi",
+    "Gemini", "Aria", "Steal", "Harp", "Enty", "Milan", "Kazu", "Ceros", "Recap", "Kabbie",
+    "BioPanther", "Pabu", "Raes", "Chippys", "K1ng", "Shernfire", "Tally", "Haeri", "Eyla", "Hasmed",
+    "BeanJ", "Gloryy", "Sty1e", "DNK", "Froggy", "NPer", "Hiro", "TLong", "Blazes", "RonOP",
+    "Zeros", "Stark", "Sena", "Yijin", "Celebrity", "Divkid", "Artifact", "Dia1", "Naul", "BigKoro",
+  ],
 };
 
-const ROOKIE_GENERIC_POOL = [
-  "Kairo", "Nyx", "DravenX", "Vexel", "Soren", "Aether", "Koda", "Rivenge",
-  "Lumen", "Zeph", "Kaizen", "Noctis", "Talin", "Valkyr", "Orin", "Jinxed",
-];
+/** Sílabas naturais por região para sintetizar milhares de nicks realistas de LoL (sem NUNCA colar 2, 3, 4, 10 no fim). */
+const NICK_SYLLABLES: Record<string, { start: string[]; mid: string[]; end: string[] }> = {
+  BR: {
+    start: ["Ka", "Lu", "Ra", "Vi", "Te", "Ma", "Be", "Ga", "Di", "Fe", "Jo", "Ni", "Sa", "To", "Za", "Re", "Pe", "Ca", "Le", "Bo"],
+    mid: ["ri", "lo", "va", "na", "ti", "ko", "ze", "mi", "ro", "so", "du", "ke", "la", "ne", "gu", "pa", "to", "ve"],
+    end: ["n", "s", "z", "k", "r", "x", "o", "i", "no", "zin", "ko", "ra", "to", "ix", "el", ""],
+  },
+  KR: {
+    start: ["Min", "Hyu", "Seo", "Ji", "Tae", "Do", "Ye", "Ha", "Si", "Woo", "Jun", "Kyu", "Ryu", "So", "Chae", "Eun", "Ba", "Geon"],
+    mid: ["se", "ho", "wo", "ji", "su", "ra", "mi", "yo", "ki", "ha", "no", "ri", "da", "bi"],
+    end: ["k", "n", "ng", "o", "i", "on", "in", "ul", "an", ""],
+  },
+  CN: {
+    start: ["Xiao", "Ming", "Hao", "Qing", "Feng", "Rui", "Tian", "Zhe", "Lin", "Bai", "Yun", "Chen", "Jie", "Long", "Yu", "Shu"],
+    mid: ["ze", "yu", "qi", "bo", "yi", "an", "xi", "lu", "mu", "ke", "mo", "su"],
+    end: ["n", "g", "o", "i", "e", "x", ""],
+  },
+  EU: {
+    start: ["Kri", "Mar", "Nik", "Sven", "Mik", "Luk", "Val", "Tor", "Jan", "Cas", "Hen", "Osk", "Raf", "Vik", "Leo", "Max", "Alv", "Dan"],
+    mid: ["so", "ke", "la", "ro", "vi", "ne", "ti", "mo", "ri", "ko", "za", "fe"],
+    end: ["s", "n", "k", "x", "er", "en", "ik", "or", "az", "is", ""],
+  },
+  NA: {
+    start: ["Bra", "Col", "Jax", "Kyl", "Tyl", "Zac", "Rye", "Dex", "Cam", "Wes", "Tra", "Log", "Gav", "Nol", "Ril", "Kas", "Cor", "Dar"],
+    mid: ["ve", "ro", "ti", "ko", "le", "na", "mi", "zo", "sa", "ke"],
+    end: ["n", "r", "x", "y", "er", "en", "ix", "on", "o", ""],
+  },
+  APAC: {
+    start: ["Ren", "Kai", "Har", "Tak", "Shin", "Ken", "Ryo", "Yut", "Aoi", "Huy", "Min", "Bao", "Kha", "Dat", "Tin", "Linh", "Sho", "Kou"],
+    mid: ["to", "ki", "ra", "yu", "mi", "na", "so", "ko", "ri", "ta"],
+    end: ["o", "i", "n", "k", "s", "u", "y", ""],
+  },
+};
+
+function synthesizeProNick(poolKey: string, seed: number, attempt: number): string {
+  const bank = NICK_SYLLABLES[poolKey] ?? NICK_SYLLABLES.BR;
+  const h1 = hashStr(`nick:${poolKey}:${seed}:${attempt}:a`);
+  const h2 = hashStr(`nick:${poolKey}:${seed}:${attempt}:b`);
+  const h3 = hashStr(`nick:${poolKey}:${seed}:${attempt}:c`);
+  const s = bank.start[h1 % bank.start.length];
+  const m = bank.mid[h2 % bank.mid.length];
+  const e = bank.end[h3 % bank.end.length];
+  const raw = `${s}${m}${e}`;
+  // Evita letras triplas e mantém tamanho natural de pro-player (4..9 caracteres)
+  return raw.replace(/(.)\1\1+/gi, "$1$1").slice(0, 9);
+}
+
+/** Detecta nicks antigos feios com número colado no fim (ex.: NOCTIS3, VALKYR10, RIVENGE7, NYX4, GUIGO2, TALIN2). */
+const UGLY_NUMBERED_NICK_RE =
+  /^(Noctis|Valkyr|Rivenge|Nyx|Talin|Vexel|DravenX|Jinxed|Kairo|Aether|Koda|Lumen|Zeph|Kaizen|Orin|Soren|Guigo|Tatu|Makes|Curty|Frosty|Haru|Kael|Siwoo|Calix|Zinnie|Duro|Hype|Peyz|Lucid|Raptor|Jiwoo|Sponge|Paduck|Pollu|Roamer|Milkyway|JiaQi|Creme|Sheer|Vampire|Feather|tangyuan|Heng|Assum|xiaolaohu|Kepler|naiyou|Leave|Starry|SkewMond|Caliste|Vladi|Parus|Myrwn|Alvaro|Supa|Jackies|Luon|Isma|Zoelys|Thayger|Oscarinin|Sniper|Yeon|APA|Massu|Busio|Meech|DarkWings|Cryogen|Srtty|Exyu|Castle|Sheiden|Zeyzal|Rest|JunJia|HongQ|Doggo|Kaiwing|Taki|Kati|Eddie|Aress|Pun|Lived|Yutapon|Evi|Grevthar|Marvin|Kaze|Ayu|scary|ProDelta|Wos|Fuuu|Sting|Yampi)\d+$/i;
+
+export function isLegacyUglyNumberedNick(ign: string): boolean {
+  return UGLY_NUMBERED_NICK_RE.test(ign.trim());
+}
+
+/**
+ * Gera um nick único e autêntico de jogador profissional de LoL para a região,
+ * sem nunca apelar para sufixos numéricos feios (Valkyr10, Noctis4, etc.).
+ */
+export function pickAuthenticProNick(params: {
+  region?: string;
+  fallbackCountry?: string;
+  seedKey: string;
+  usedIgns?: Set<string>;
+}): string {
+  const country = countryForRegion(params.region, params.fallbackCountry);
+  const poolKey = rookiePoolKey(country);
+  const candidates = ROOKIE_IGN_POOL[poolKey] ?? ROOKIE_IGN_POOL.BR;
+  const h = hashStr(`pro:${params.seedKey}:${poolKey}`);
+
+  // 1) Tenta primeiro os ~80 nicks reais da própria região
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[(h + i) % candidates.length];
+    if (!params.usedIgns || !params.usedIgns.has(candidate.toLowerCase())) {
+      params.usedIgns?.add(candidate.toLowerCase());
+      return candidate;
+    }
+  }
+
+  // 2) Sintetizador fonético realista da região (5.000+ combinações naturais, ZERO números no fim!)
+  for (let attempt = 0; attempt < 120; attempt++) {
+    const synth = synthesizeProNick(poolKey, h, attempt);
+    if (synth.length >= 4 && (!params.usedIgns || !params.usedIgns.has(synth.toLowerCase()))) {
+      params.usedIgns?.add(synth.toLowerCase());
+      return synth;
+    }
+  }
+
+  // Fallback extremo (praticamente inalcançável)
+  const fallback = synthesizeProNick(poolKey, h + 991, 7);
+  params.usedIgns?.add(fallback.toLowerCase());
+  return fallback;
+}
 
 function countryForRegion(regionRaw?: string, fallbackCountry?: string): string {
   const r = (regionRaw ?? "").trim().toUpperCase();
@@ -807,24 +948,14 @@ export function generateAcademyRookie(params: {
 }): Player {
   const country = countryForRegion(params.region, params.fallbackCountry);
   const poolKey = rookiePoolKey(country);
-  const candidates = [...(ROOKIE_IGN_POOL[poolKey] ?? []), ...ROOKIE_GENERIC_POOL];
   const h = hashStr(`rookie:${params.seedKey}:${params.role}`);
 
-  let chosenIgn = "";
-  for (let i = 0; i < candidates.length; i++) {
-    const candidate = candidates[(h + i) % candidates.length];
-    if (!params.usedIgns || !params.usedIgns.has(candidate.toLowerCase())) {
-      chosenIgn = candidate;
-      break;
-    }
-  }
-  if (!chosenIgn) {
-    const base = candidates[h % candidates.length];
-    let suffix = 2;
-    while (params.usedIgns?.has(`${base}${suffix}`.toLowerCase())) suffix++;
-    chosenIgn = `${base}${suffix}`;
-  }
-  params.usedIgns?.add(chosenIgn.toLowerCase());
+  const chosenIgn = pickAuthenticProNick({
+    region: params.region,
+    fallbackCountry: params.fallbackCountry,
+    seedKey: `${params.seedKey}:${params.role}`,
+    usedIgns: params.usedIgns,
+  });
 
   const age = 17 + (h % 4); // 17 a 20 anos
   const regionFloor = poolKey === "KR" || poolKey === "CN" ? 72 : poolKey === "EU" || poolKey === "NA" ? 68 : 65;
