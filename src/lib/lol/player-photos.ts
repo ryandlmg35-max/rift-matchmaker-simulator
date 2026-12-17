@@ -551,7 +551,208 @@ export const PLAYER_PHOTOS: Record<string, string> = {
   "zven": "/player-photos/zven.jpg",
 };
 
-export function getPlayerPhoto(ign?: string | null): string | undefined {
-  if (!ign) return undefined;
-  return PLAYER_PHOTOS[ign.trim().toLowerCase()];
+/**
+ * Retratos fotorrealistas locais (public/player-photos/*.jpg) separados por
+ * traços étnicos/regionais autênticos para garantir que 100% dos jogadores
+ * (inclusive rookies/gerados em 2030+) tenham foto condizente com sua região.
+ */
+const REGIONAL_PORTRAITS: Record<"ASIA" | "LATAM" | "WEST", string[]> = {
+  ASIA: [
+    "/player-photos/aki.jpg",
+    "/player-photos/angel.jpg",
+    "/player-photos/aria.jpg",
+    "/player-photos/artemis.jpg",
+    "/player-photos/bao.jpg",
+    "/player-photos/berserker.jpg",
+    "/player-photos/bin.jpg",
+    "/player-photos/bulldog.jpg",
+    "/player-photos/ceros.jpg",
+    "/player-photos/clear.jpg",
+    "/player-photos/cloud.jpg",
+    "/player-photos/cube.jpg",
+    "/player-photos/doran.jpg",
+    "/player-photos/dudu.jpg",
+    "/player-photos/enty.jpg",
+    "/player-photos/fate.jpg",
+    "/player-photos/fisher.jpg",
+    "/player-photos/forest.jpg",
+    "/player-photos/frog.jpg",
+    "/player-photos/gemini.jpg",
+    "/player-photos/hope.jpg",
+    "/player-photos/hype.jpg",
+    "/player-photos/ice.jpg",
+    "/player-photos/jun.jpg",
+    "/player-photos/kael.jpg",
+    "/player-photos/knight.jpg",
+    "/player-photos/light.jpg",
+    "/player-photos/loki.jpg",
+    "/player-photos/lonely.jpg",
+    "/player-photos/lucid.jpg",
+    "/player-photos/maple.jpg",
+    "/player-photos/mark.jpg",
+    "/player-photos/ming.jpg",
+    "/player-photos/noah.jpg",
+    "/player-photos/perfect.jpg",
+    "/player-photos/peter.jpg",
+    "/player-photos/prince.jpg",
+    "/player-photos/qiuqiu.jpg",
+    "/player-photos/raptor.jpg",
+    "/player-photos/rich.jpg",
+    "/player-photos/river.jpg",
+    "/player-photos/shogun.jpg",
+    "/player-photos/smash.jpg",
+    "/player-photos/steal.jpg",
+    "/player-photos/taeyoon.jpg",
+    "/player-photos/taki.jpg",
+    "/player-photos/tarzan.jpg",
+    "/player-photos/thanatos.jpg",
+    "/player-photos/viper.jpg",
+    "/player-photos/way.jpg",
+    "/player-photos/wei.jpg",
+    "/player-photos/wizer.jpg",
+    "/player-photos/xiaohu.jpg",
+    "/player-photos/xiaoxu.jpg",
+    "/player-photos/yagao.jpg",
+    "/player-photos/yeon.jpg",
+    "/player-photos/zeka.jpg",
+    "/player-photos/zhuo.jpg",
+  ],
+  LATAM: [
+    "/player-photos/ackerman.jpg",
+    "/player-photos/aegis.jpg",
+    "/player-photos/ayu.jpg",
+    "/player-photos/blck.jpg",
+    "/player-photos/cobrazera.jpg",
+    "/player-photos/courage.jpg",
+    "/player-photos/cryscythe.jpg",
+    "/player-photos/dioge.jpg",
+    "/player-photos/envy.jpg",
+    "/player-photos/frosty.jpg",
+    "/player-photos/huasopeek.jpg",
+    "/player-photos/kaze.jpg",
+    "/player-photos/kevw.jpg",
+    "/player-photos/kratos.jpg",
+    "/player-photos/ksloks.jpg",
+    "/player-photos/ksta.jpg",
+    "/player-photos/nanaue.jpg",
+    "/player-photos/nin9.jpg",
+    "/player-photos/pago.jpg",
+    "/player-photos/rkzinho.jpg",
+    "/player-photos/saadzin.jpg",
+    "/player-photos/scary.jpg",
+    "/player-photos/slow.jpg",
+    "/player-photos/taco.jpg",
+    "/player-photos/tatu.jpg",
+    "/player-photos/tomaszin.jpg",
+    "/player-photos/venomzera.jpg",
+    "/player-photos/warangelus.jpg",
+  ],
+  WEST: [
+    "/player-photos/adam.jpg",
+    "/player-photos/alvaro.jpg",
+    "/player-photos/apa.jpg",
+    "/player-photos/broxah.jpg",
+    "/player-photos/castle.jpg",
+    "/player-photos/closer.jpg",
+    "/player-photos/gilius.jpg",
+    "/player-photos/jojo.jpg",
+    "/player-photos/koala.jpg",
+    "/player-photos/pepiinero.jpg",
+    "/player-photos/revenge.jpg",
+    "/player-photos/santorin.jpg",
+    "/player-photos/shadow.jpg",
+    "/player-photos/smiley.jpg",
+    "/player-photos/spock.jpg",
+    "/player-photos/tynx.jpg",
+    "/player-photos/violet.jpg",
+    "/player-photos/vulcan.jpg",
+    "/player-photos/wunder.jpg",
+    "/player-photos/xpeke.jpg",
+    "/player-photos/young.jpg",
+    "/player-photos/zven.jpg",
+  ],
+};
+
+function hashIgn(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+/** Classifica o jogador no grupo de traços regionais (ASIA, LATAM ou WEST). */
+export function getRegionalPortraitBucket(
+  countryOrRegion?: string | null,
+  ign?: string | null,
+): "ASIA" | "LATAM" | "WEST" {
+  const c = (countryOrRegion ?? "").trim().toUpperCase();
+  if (
+    [
+      "KR", "CN", "TW", "HK", "VN", "JP", "SG", "PH", "TH", "MY", "ID",
+      "LCK", "LPL", "PCS", "LCP", "APAC", "VCS", "LJL", "ASIA",
+    ].includes(c) ||
+    c.includes("LCK") ||
+    c.includes("LPL") ||
+    c.includes("PCS") ||
+    c.includes("LCP") ||
+    c.includes("APAC")
+  ) {
+    return "ASIA";
+  }
+  if (
+    [
+      "BR", "AR", "CL", "PE", "MX", "CO", "UY", "PY", "EC", "BO", "VE",
+      "CBLOL", "LLA", "LATAM", "SA", "LTA SOUTH",
+    ].includes(c) ||
+    c.includes("CBLOL") ||
+    c.includes("BRASIL") ||
+    c.includes("LATAM")
+  ) {
+    return "LATAM";
+  }
+  if (
+    [
+      "EU", "US", "CA", "DE", "FR", "ES", "PL", "DK", "SE", "NL", "BE",
+      "GB", "UK", "CZ", "SI", "HR", "RO", "GR", "TR", "AU", "NZ", "NO",
+      "FI", "IT", "PT", "RU", "UA", "LEC", "LCS", "NA", "EMEA", "OCE", "CIS",
+    ].includes(c) ||
+    c.includes("LEC") ||
+    c.includes("LCS") ||
+    c.includes("EUROP")
+  ) {
+    return "WEST";
+  }
+
+  // Inferência leve pelo padrão do nick quando country não foi passado
+  const low = (ign ?? "").trim().toLowerCase();
+  if (/^(xiao|ming|hao|qing|feng|rui|tian|lin|bai|yun|chen|jie|long|min|hyu|seo|tae|doyun|jiwon|siwoo|peyz|kanavi|chovy|faker|showmaker|zeus|oner|keria)/.test(low)) {
+    return "ASIA";
+  }
+  if (/(zin|zera|inho|ao|ão|guigo|tatu|brance|titan|cariok|tinowns|ceos|aegis|disamis)$/.test(low)) {
+    return "LATAM";
+  }
+  return "WEST";
+}
+
+/** Retorna sempre um retrato fotorrealista local compatível com os traços da região do jogador. */
+export function getRegionalFallbackPhoto(
+  ign: string,
+  countryOrRegion?: string | null,
+): string {
+  const bucket = getRegionalPortraitBucket(countryOrRegion, ign);
+  const pool = REGIONAL_PORTRAITS[bucket];
+  const idx = hashIgn(`${bucket}:${ign.trim().toLowerCase()}`) % pool.length;
+  return pool[idx];
+}
+
+export function getPlayerPhoto(
+  ign?: string | null,
+  countryOrRegion?: string | null,
+): string | undefined {
+  if (!ign || !ign.trim()) return undefined;
+  const exact = PLAYER_PHOTOS[ign.trim().toLowerCase()];
+  if (exact) return exact;
+  return getRegionalFallbackPhoto(ign, countryOrRegion);
 }

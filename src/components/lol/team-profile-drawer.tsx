@@ -1077,7 +1077,7 @@ export function TeamProfileDrawer({
       }`}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <PlayerAvatar ign={item.player.ign} role={item.player.role} size="sm" />
+        <PlayerAvatar ign={item.player.ign} role={item.player.role} country={item.player.country} size="sm" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="rounded bg-muted/50 px-1 py-0.5 text-[10px] font-mono text-muted-foreground shrink-0">
@@ -2356,7 +2356,7 @@ export function TeamProfileDrawer({
                       >
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-3">
-                            <PlayerAvatar ign={player.ign} role={player.role} size="sm" />
+                            <PlayerAvatar ign={player.ign} role={player.role} country={player.country} size="sm" />
                             <span className="w-12 text-center rounded bg-muted/60 px-1.5 py-1 text-xs font-mono font-bold uppercase text-muted-foreground">
                               {roleLabel(player.role)}
                             </span>
@@ -2680,7 +2680,7 @@ export function TeamProfileDrawer({
               {/* Header */}
               <div className="flex items-center justify-between border-b border-white/10 bg-gradient-to-r from-gold/15 via-transparent to-emerald-500/10 px-5 py-3.5">
                 <div className="flex items-center gap-3">
-                  <PlayerAvatar ign={negotiatingItem.player.ign} role={negotiatingItem.player.role} size="sm" />
+                  <PlayerAvatar ign={negotiatingItem.player.ign} role={negotiatingItem.player.role} country={negotiatingItem.player.country} size="sm" />
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="rounded bg-muted/60 px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase text-gold">

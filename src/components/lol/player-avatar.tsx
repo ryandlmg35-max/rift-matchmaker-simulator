@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { getPlayerPhoto } from "@/lib/lol/player-photos";
+import { useEffect, useState } from "react";
+import { getPlayerPhoto, getRegionalFallbackPhoto } from "@/lib/lol/player-photos";
 import type { PlayerRole } from "@/lib/lol/types";
 
 const ROLE_COLORS: Record<PlayerRole, string> = {
@@ -13,18 +13,28 @@ const ROLE_COLORS: Record<PlayerRole, string> = {
 export function PlayerAvatar({
   ign,
   role,
+  country,
   size = "md",
   highlight = false,
   className = "",
 }: {
   ign: string;
   role?: PlayerRole;
+  country?: string;
   size?: "xs" | "sm" | "md" | "lg";
   highlight?: boolean;
   className?: string;
 }) {
+  const [useFallback, setUseFallback] = useState(false);
   const [failed, setFailed] = useState(false);
-  const photoUrl = getPlayerPhoto(ign);
+  const primaryUrl = getPlayerPhoto(ign, country);
+  const fallbackUrl = getRegionalFallbackPhoto(ign, country);
+  const photoUrl = useFallback ? fallbackUrl : primaryUrl;
+
+  useEffect(() => {
+    setUseFallback(false);
+    setFailed(false);
+  }, [ign, country]);
 
   const dims =
     size === "xs"
@@ -61,7 +71,13 @@ export function PlayerAvatar({
         src={photoUrl}
         alt={ign}
         loading="lazy"
-        onError={() => setFailed(true)}
+        onError={() => {
+          if (!useFallback && photoUrl !== fallbackUrl) {
+            setUseFallback(true);
+          } else {
+            setFailed(true);
+          }
+        }}
         className="h-full w-full object-cover object-top"
       />
     </div>

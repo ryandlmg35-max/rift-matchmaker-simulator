@@ -368,7 +368,7 @@ export function PlayerProfileDrawer({
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-border/60 bg-card/50 p-5">
           <div className="flex flex-1 items-center gap-3 min-w-0">
-            <PlayerAvatar ign={player.ign} role={player.role} size="lg" />
+            <PlayerAvatar ign={player.ign} role={player.role} country={player.country} size="lg" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <CountryFlag code={player.country} size="sm" />

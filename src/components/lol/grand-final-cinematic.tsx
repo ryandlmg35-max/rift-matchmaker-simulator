@@ -71,7 +71,7 @@ function PlayerCard({
   isStar: boolean;
 }) {
   const [failed, setFailed] = useState(false);
-  const photo = getPlayerPhoto(player.ign);
+  const photo = getPlayerPhoto(player.ign, player.country);
   return (
     <div
       className="gfc-card relative h-32 w-[4.6rem] shrink-0 overflow-hidden rounded-md border-2 bg-black/70 sm:h-44 sm:w-24 lg:h-52 lg:w-28"
