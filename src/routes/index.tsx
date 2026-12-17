@@ -5,6 +5,7 @@ import { Plus, RotateCcw, Trophy, Trash2, CalendarDays, Briefcase, Database, Dow
 import { RiotGlobalModal } from "@/components/lol/riot-global-modal";
 import { useStore } from "@/lib/lol/store";
 import { loadManagerCareer } from "@/lib/lol/manager-career";
+import { isHomeChampionshipVisible } from "@/lib/lol/home-championships";
 import { TeamLogo } from "@/components/lol/team-logo";
 import { ConfirmDialog } from "@/components/lol/confirm-dialog";
 import { useConfirm } from "@/components/lol/use-confirm";
@@ -173,6 +174,7 @@ function Index() {
     c.logo === "/logos/world-cup-lol.jpg";
   const allVisible = championships
     .filter((c) => (c.game ?? "lol") === game)
+    .filter(isHomeChampionshipVisible)
     .slice()
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   const clubVisible = allVisible.filter((c) => !isWorldCupChamp(c));
