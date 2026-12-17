@@ -1454,7 +1454,8 @@ export function getEliteArena(
 
 /**
  * Consequência real do MSI no Worlds:
- * Retorna a região do último campeão do MSI para conceder +1 vaga no Worlds.
+ * Retorna a região do último campeão do MSI (ordenado pelo ano/data mais recente
+ * entre todas as edições) para conceder +1 vaga no Worlds.
  */
 export function getMsiChampionBonusRegion(
   career?: CareerLedger,
@@ -1462,55 +1463,116 @@ export function getMsiChampionBonusRegion(
   game: GameId = "lol",
 ): { region: string; teamName: string; season: string } | null {
   if (game !== "lol") return null;
-  const msiChamps = (championships ?? []).filter(
-    (c) => (c.game ?? "lol") === game && detectEliteEventType(c.name) === "msi",
-  );
+  const allChamps = (championships ?? []).filter((c) => (c.game ?? "lol") === game);
+  const msiChamps = allChamps.filter((c) => detectEliteEventType(c.name) === "msi");
 
-  // 1. Se o MSI atual já tem campeão definido na chave (mesmo antes de arquivar)
+  const extractYear = (text?: string): number => {
+    if (!text) return 0;
+    const m = text.match(/\b(20\d{2})\b/);
+    return m ? Number(m[1]) : 0;
+  };
+
+  // Resolve a região real de qualquer clube (inclusive orgs BR/customizadas como Botafogo, Space, emBRAZA!)
+  const resolveClubRegion = (teamName: string, explicitRegion?: string): string => {
+    const normExplicit = normalizeRegion(explicitRegion, game);
+    if (normExplicit && normExplicit !== "OUTROS" && normExplicit !== "INTERNACIONAL") {
+      return normExplicit;
+    }
+    const key = teamName.trim().toLowerCase();
+    // 1) Ligas domésticas ativas (fonte mais confiável)
+    for (const c of allChamps) {
+      const isDomestic = !c.isInternational && (c.internationalLevel ?? "none") === "none";
+      if (!isDomestic) continue;
+      const found = [...c.teams, ...(c.serieB?.teams ?? []), ...(c.formerTeams ?? [])].find(
+        (t) => t.name.trim().toLowerCase() === key,
+      );
+      if (found) {
+        const reg = normalizeRegion(found.region || c.region, game);
+        if (reg && reg !== "OUTROS" && reg !== "INTERNACIONAL") return reg;
+      }
+    }
+    // 2) Carreira / Hall da Fama
+    const careerReg = normalizeRegion(career?.[game]?.[key]?.region, game);
+    if (careerReg && careerReg !== "OUTROS" && careerReg !== "INTERNACIONAL") {
+      return careerReg;
+    }
+    // 3) Inferência por banco estático
+    const inferred = normalizeRegion(inferTeamRegion(teamName), game);
+    return inferred && inferred !== "OUTROS" && inferred !== "INTERNACIONAL" ? inferred : "";
+  };
+
+  // Coleta TODOS os campeões de MSI (chaves ao vivo + histórico arquivado) e ordena do mais recente para o mais antigo
+  const candidates: Array<{
+    teamName: string;
+    region: string;
+    season: string;
+    year: number;
+    ts: number;
+  }> = [];
+
   for (const msi of msiChamps) {
-    const lastBracket = [...msi.phases].reverse().find((p) => p.kind === "bracket" && p.matches.length > 0);
+    // A) Campeão ao vivo na chave atual
+    const lastBracket = [...msi.phases]
+      .reverse()
+      .find((p) => p.kind === "bracket" && p.matches.length > 0);
     const grand =
       lastBracket?.matches.find((m) => m.bracketSide === "reset" && m.winnerId) ??
       lastBracket?.matches.find((m) => m.bracketSide === "grand" && m.winnerId) ??
       lastBracket?.matches.find((m) => !m.nextMatchId && m.winnerId);
     if (grand?.winnerId) {
-      const champTeam = [...msi.teams, ...(msi.formerTeams ?? [])].find((t) => t.id === grand.winnerId);
+      const champTeam = [...msi.teams, ...(msi.formerTeams ?? [])].find(
+        (t) => t.id === grand.winnerId,
+      );
       if (champTeam) {
-        const reg = normalizeRegion(champTeam.region || inferTeamRegion(champTeam.name), game);
-        if (reg && reg !== "OUTROS") {
-          return { region: reg, teamName: champTeam.name, season: msi.season || "" };
+        const reg = resolveClubRegion(champTeam.name, champTeam.region);
+        if (reg) {
+          const season = msi.season || msi.name;
+          candidates.push({
+            teamName: champTeam.name,
+            region: reg,
+            season,
+            year: extractYear(season) || extractYear(msi.name),
+            ts: msi.updatedAt ?? Date.now(),
+          });
         }
       }
     }
-  }
 
-  // 2. Histórico arquivado das edições do MSI (mais recente por savedAt)
-  for (const msi of msiChamps) {
-    const sorted = [...(msi.history ?? [])].sort(
-      (a, b) => new Date(b.savedAt).getTime() - new Date(a.savedAt).getTime(),
-    );
-    const lastEntry = sorted[0];
-    if (lastEntry?.teamName) {
-      const reg = normalizeRegion(
-        msi.teams.find((t) => t.name.toLowerCase() === lastEntry.teamName.toLowerCase())?.region ||
-          msi.formerTeams?.find((t) => t.name.toLowerCase() === lastEntry.teamName.toLowerCase())?.region ||
-          inferTeamRegion(lastEntry.teamName),
-        game,
-      );
-      if (reg && reg !== "OUTROS") {
-        return { region: reg, teamName: lastEntry.teamName, season: lastEntry.splitLabel || msi.season || "" };
+    // B) Histórico arquivado de edições do MSI
+    for (const entry of msi.history ?? []) {
+      if (!entry.teamName) continue;
+      const inTeams =
+        msi.teams.find((t) => t.name.toLowerCase() === entry.teamName.toLowerCase())?.region ||
+        msi.formerTeams?.find((t) => t.name.toLowerCase() === entry.teamName.toLowerCase())?.region;
+      const reg = resolveClubRegion(entry.teamName, inTeams);
+      if (reg) {
+        const season = entry.splitLabel || msi.season || "";
+        const ts = entry.savedAt ? new Date(entry.savedAt).getTime() || 0 : 0;
+        candidates.push({
+          teamName: entry.teamName,
+          region: reg,
+          season,
+          year: extractYear(season) || extractYear(entry.savedAt),
+          ts,
+        });
       }
     }
   }
 
-  // 3. Fallback: último título do MSI no Hall da Fama
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => b.year - a.year || b.ts - a.ts);
+    const winner = candidates[0];
+    return { region: winner.region, teamName: winner.teamName, season: winner.season };
+  }
+
+  // Fallback: último título do MSI no Hall da Fama
   const msiTitles = (career?.titles ?? []).filter(
     (t) => (t.game ?? "lol") === game && detectEliteEventType(t.champName) === "msi",
   );
   const latest = msiTitles[msiTitles.length - 1];
   if (latest) {
-    const reg = normalizeRegion(inferTeamRegion(latest.teamName), game);
-    if (reg && reg !== "OUTROS") {
+    const reg = resolveClubRegion(latest.teamName);
+    if (reg) {
       return { region: reg, teamName: latest.teamName, season: latest.label || "" };
     }
   }
