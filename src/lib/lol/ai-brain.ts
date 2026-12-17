@@ -555,6 +555,7 @@ export async function generateFinalTeaserWithAI(params: {
   starB?: string;
   isGrandFinal: boolean;
   game: GameId;
+  storylineFacts?: string[];
   universeContext?: string;
 }): Promise<{ title: string; monologue: string; keyStoryline: string }> {
   const gameName = params.game === "cs2" ? "CS2" : "League of Legends";
@@ -579,8 +580,15 @@ export async function generateFinalTeaserWithAI(params: {
             ? `${params.teamBName} chega como grande favorita no papel diante da zebra ${params.teamAName}`
             : `${params.teamBName} chega com leve favoritismo sobre ${params.teamAName}`;
 
-  const prompt = `Você é o apresentador/comentarista oficial de pré-jogo de ${gameName}.
-Escreva uma abertura ÚNICA e precisa em português do Brasil analisando a ETAPA REAL e o HISTÓRICO REAL destes dois clubes.
+  const storylineBlock =
+    params.storylineFacts && params.storylineFacts.length > 0
+      ? `\nENREDOS HISTÓRICOS REAIS DETECTADOS NO SIMULADOR (OBRIGATÓRIO TRANSFORMAR ISSO NO CORAÇÃO DO TEASER!):\n${params.storylineFacts
+          .map((f, i) => `${i + 1}. ${f}`)
+          .join("\n")}\n`
+      : "";
+
+  const prompt = `Você é o diretor criativo e narrador oficial dos teasers cinematográficos da Riot Games / ${gameName} (nível teaser de abertura do Worlds/MSI).
+Escreva um teaser ÉPICO, ARREPIANTE e 100% PERSONALIZADO em português do Brasil usando a história real do simulador.
 
 DOSSIÊ REAL DO CONFRONTO:
 - Torneio: ${params.championshipName} ${params.season ?? ""}
@@ -592,22 +600,22 @@ DOSSIÊ REAL DO CONFRONTO:
 - Favoritismo no papel: ${favSummary}
 - Retrospecto Direto (H2H): ${h2hText}
 - Duelo de Craques: ${params.starA ?? params.teamAName} vs ${params.starB ?? params.teamBName}
-${params.universeContext ?? ""}
+${storylineBlock}${params.universeContext ?? ""}
 REGRAS OBRIGATÓRIAS:
 1. Respeite 100% a ETAPA REAL ("${params.stageLabel}"). Nunca trate jogo de grupos, Play-In, Fase Suíça ou Quartas como se fosse a Grande Final!
-2. PROIBIDO usar clichês genéricos como "Duas potências frente a frente", "A hora da verdade" ou introduções longas como "Sejam bem-vindos ao Palco Principal...".
-3. PROIBIDO citar números internos de jogo como "força 76", "OVR", "rating" ou "ELO"! Fale 100% como uma transmissão real de esports.
-4. USE A MEMÓRIA GLOBAL DO SIMULADOR (Hall da Fama, títulos anteriores, GOATs, Lei do Ex) de forma cirúrgica para dar peso real.
-5. CURTO E DE IMPACTO (SEM TEXTÃO!): cada palavra precisa bater forte. Vá direto ao ponto, estilo chamada oficial de transmissão.
+2. PROIBIDO usar clichês genéricos como "Duas potências frente a frente", "A hora da verdade", "Pela primeira vez frente a frente" ou "Sejam bem-vindos ao Palco Principal".
+3. PROIBIDO citar números internos de jogo como "força 76", "OVR", "rating" ou "ELO"! Fale 100% como um teaser cinematográfico oficial de transmissão.
+4. SE HOUVER ENREDOS HISTÓRICOS ACIMA (como jejum de anos de uma região, guerra civil de dois times da mesma região recuperando o trono, reedição de final, defesa de título ou campeão inédito), ELES DEVEM SER O TEMA CENTRAL do título e do monólogo — cite os anos de jejum, o último campeão regional e a recuperação histórica!
+5. Ritmo cinematográfico: 2 a 3 frases fortes e arrepiantes (40 a 75 palavras no total), com narrativa de superação, redenção, rivalidade ou dinastia.
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {
-  "title": "Título curto e forte fiel à etapa (máx 5 palavras)",
-  "monologue": "Chamada de pré-jogo CURTA e impactante: 1 frase direta (ou 2 bem curtas), NO MÁXIMO 28 palavras no total, respeitando a etapa (${params.stageLabel}) e citando os times/craques sem rodeios nem números de OVR.",
-  "keyStoryline": "Enredo em 1 linha bem curta (máx 14 palavras) sobre o que está em jogo agora."
+  "title": "Título cinematográfico curto e forte fiel à história real (máx 6 palavras)",
+  "monologue": "Narração oficial de teaser em 2 a 3 frases impactantes (40 a 75 palavras), explorando a história real, jejuns regionais, guerra civil, redenção ou revanche sem números de OVR.",
+  "keyStoryline": "Enredo central em 1 linha forte (máx 18 palavras) resumindo o peso histórico deste duelo."
 }`;
 
-  return callGeminiJson<{ title: string; monologue: string; keyStoryline: string }>(prompt, 220);
+  return callGeminiJson<{ title: string; monologue: string; keyStoryline: string }>(prompt, 480);
 }
 
 export async function generateFinalsMvpSpeechWithAI(params: {

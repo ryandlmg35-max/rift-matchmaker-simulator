@@ -36,6 +36,7 @@ import {
   isGeminiEnabled,
   type AITrashTalk,
 } from "@/lib/lol/ai-brain";
+import { buildMatchStorylineDossier } from "@/lib/lol/teaser-storylines";
 
 type TacticalCall = "neutral" | "early" | "scaling" | "star" | "mental";
 
@@ -945,6 +946,40 @@ export function LiveFinalModal({
     setPaused(false);
   };
 
+  const storylineDossier = useMemo(
+    () =>
+      buildMatchStorylineDossier({
+        championship,
+        championships,
+        career: storeCareer,
+        teamA,
+        teamB,
+        starA: starA?.ign,
+        starB: starB?.ign,
+        titlesA: historyDossier.titlesA,
+        titlesB: historyDossier.titlesB,
+        h2hWinsA: historyDossier.h2hWinsA,
+        h2hWinsB: historyDossier.h2hWinsB,
+        stageLabel,
+        isGrandFinal,
+      }),
+    [
+      championship,
+      championships,
+      storeCareer,
+      teamA,
+      teamB,
+      starA?.ign,
+      starB?.ign,
+      historyDossier.titlesA,
+      historyDossier.titlesB,
+      historyDossier.h2hWinsA,
+      historyDossier.h2hWinsB,
+      stageLabel,
+      isGrandFinal,
+    ],
+  );
+
   const handleGenerateTeaser = async () => {
     if (!isGeminiEnabled()) return;
     setAiTeaserLoading(true);
@@ -967,8 +1002,8 @@ export function LiveFinalModal({
         hostCity: championship.hostCity,
         teamAName: teamA.name,
         teamBName: teamB.name,
-        regionA: teamA.region,
-        regionB: teamB.region,
+        regionA: storylineDossier.regionA || teamA.region,
+        regionB: storylineDossier.regionB || teamB.region,
         titlesA: historyDossier.titlesA,
         titlesB: historyDossier.titlesB,
         ratingA: simContext.ratingA,
@@ -983,6 +1018,7 @@ export function LiveFinalModal({
         starB: starB?.ign,
         isGrandFinal,
         game: championship.game ?? "lol",
+        storylineFacts: storylineDossier.storylineFacts,
         universeContext,
       });
       setAiTeaser(res);
@@ -1498,11 +1534,21 @@ export function LiveFinalModal({
               </div>
 
               <h3 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wider text-bone">
-                {aiTeaser?.title ??
-                  (historyDossier.h2hWinsA + historyDossier.h2hWinsB > 0
-                    ? `${teamA.tag} × ${teamB.tag}: REVANCHE HISTÓRICA`
-                    : `${teamA.tag} × ${teamB.tag}: CONFRONTO INÉDITO`)}
+                {aiTeaser?.title ?? storylineDossier.localTeaser.title}
               </h3>
+
+              {storylineDossier.badges.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  {storylineDossier.badges.map((badge) => (
+                    <span
+                      key={badge}
+                      className="rounded-full border border-gold/50 bg-gold/15 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-gold"
+                    >
+                      {badge}
+                    </span>
+                  ))}
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] font-mono text-muted-foreground">
                 <span className="rounded border border-border/60 bg-black/50 px-2 py-0.5">
@@ -1517,31 +1563,29 @@ export function LiveFinalModal({
                     {teamA.tag} ({historyDossier.titlesA}) vs {teamB.tag} ({historyDossier.titlesB})
                   </strong>
                 </span>
-                {teamA.region && teamB.region && (
+                {(storylineDossier.regionA || teamA.region) && (storylineDossier.regionB || teamB.region) && (
                   <span className="rounded border border-border/60 bg-black/50 px-2 py-0.5">
-                    Regiões: <strong className="text-sky-300">{teamA.region} × {teamB.region}</strong>
+                    Regiões:{" "}
+                    <strong className="text-sky-300">
+                      {storylineDossier.regionA || teamA.region} × {storylineDossier.regionB || teamB.region}
+                    </strong>
                   </span>
                 )}
               </div>
 
               {aiTeaserLoading ? (
                 <p className="mx-auto max-w-xl text-xs font-mono text-gold animate-pulse py-2">
-                  ✨ IA Gemini analisando histórico, títulos e retrospecto de {teamA.name} × {teamB.name}...
+                  ✨ IA Gemini lendo a história completa, jejuns regionais e retrospecto de {teamA.name} × {teamB.name}...
                 </p>
               ) : (
                 <p className="mx-auto max-w-xl text-xs sm:text-sm italic leading-relaxed text-bone/90">
-                  “
-                  {aiTeaser?.monologue ??
-                    (historyDossier.h2hWinsA + historyDossier.h2hWinsB > 0
-                      ? `Com retrospecto de ${historyDossier.h2hWinsA}×${historyDossier.h2hWinsB} no histórico, ${teamA.name} (${historyDossier.titlesA} título(s)) e ${teamB.name} (${historyDossier.titlesB} título(s)) voltam a se cruzar no palco de ${championship.name} liderados por ${starA?.ign ?? teamA.tag} e ${starB?.ign ?? teamB.tag}.`
-                      : `Pela primeira vez frente a frente, ${teamA.name} (${teamA.region ?? "REG"}, ${historyDossier.titlesA} título(s)) encara ${teamB.name} (${teamB.region ?? "REG"}, ${historyDossier.titlesB} título(s)) com ${starA?.ign ?? teamA.tag} e ${starB?.ign ?? teamB.tag} disputando a glória em ${championship.name}.`)}
-                  ”
+                  “{aiTeaser?.monologue ?? storylineDossier.localTeaser.monologue}”
                 </p>
               )}
 
-              {aiTeaser?.keyStoryline && (
+              {(aiTeaser?.keyStoryline ?? storylineDossier.localTeaser.keyStoryline) && (
                 <p className="text-[11px] font-mono text-gold/90">
-                  🎬 {aiTeaser.keyStoryline}
+                  🎬 {aiTeaser?.keyStoryline ?? storylineDossier.localTeaser.keyStoryline}
                 </p>
               )}
 
