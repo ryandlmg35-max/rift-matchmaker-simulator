@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Crown, Flag, ShieldCheck, Sparkles, X, XCircle } from "lucide-react";
+import { Check, Crown, Flag, RefreshCw, ShieldCheck, Sparkles, X, XCircle } from "lucide-react";
 import type { Championship, Team } from "@/lib/lol/types";
 import { useStore } from "@/lib/lol/store";
 import { LOCAL_REGIONS } from "@/lib/lol/local-teams";
@@ -153,14 +153,31 @@ export function CblolConferencesModal({
   const [tab, setTab] = useState<"partners" | "applications">("partners");
   const [selectedOutId, setSelectedOutId] = useState<string>("");
 
-  const splitStorageKey = `cblol_br_rejected_${championship.id}_${championship.season ?? "default"}`;
-  const filledSlotsStorageKey = `cblol_br_filled_slots_${championship.id}_${championship.season ?? "default"}`;
+  // Identificador automático de split/ciclo: muda sempre que um novo split é criado,
+  // um campeão é arquivado no histórico ou as fases são resetadas!
+  const baseCycleId = `${championship.id}_${championship.season ?? "s"}_${championship.history?.length ?? 0}_${championship.phases[0]?.id ?? "p0"}`;
+  const nonceKey = `cblol_br_nonce_${baseCycleId}`;
+  const [windowNonce, setWindowNonce] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem(nonceKey) || "0") || 0;
+    } catch {
+      return 0;
+    }
+  });
+
+  const splitStorageKey = `cblol_br_rejected_${baseCycleId}_w${windowNonce}`;
+  const filledSlotsStorageKey = `cblol_br_filled_slots_${baseCycleId}_w${windowNonce}`;
   const [rejectedKeys, setRejectedKeys] = useState<Set<string>>(() =>
     loadRejectedSet(splitStorageKey),
   );
   const [filledSlotIds, setFilledSlotIds] = useState<Set<string>>(() =>
     loadRejectedSet(filledSlotsStorageKey),
   );
+
+  useEffect(() => {
+    setRejectedKeys(loadRejectedSet(splitStorageKey));
+    setFilledSlotIds(loadRejectedSet(filledSlotsStorageKey));
+  }, [splitStorageKey, filledSlotsStorageKey]);
 
   const isConferences = !!championship.conferencesEnabled;
   const partnerSet = useMemo(
@@ -301,7 +318,7 @@ export function CblolConferencesModal({
       });
     }
 
-    const splitKey = `${championship.id}|${championship.season ?? "2026"}`;
+    const splitKey = `${baseCycleId}|w${windowNonce}`;
     const candidates = Array.from(dedup.entries())
       .map(([stem, data]) => ({
         stem,
@@ -357,7 +374,7 @@ export function CblolConferencesModal({
         startingCulture: pitch.culture,
       };
     });
-  }, [championship.id, championship.season, championship.formerTeams, currentLeagueIndex]);
+  }, [baseCycleId, windowNonce, championship.formerTeams, currentLeagueIndex]);
 
   const visibleApplications = useMemo(
     () => brApplications.filter((app) => !rejectedKeys.has(app.key)),
@@ -584,9 +601,27 @@ export function CblolConferencesModal({
               </div>
 
               {visibleApplications.length === 0 ? (
-                <div className="rounded-xl border border-white/10 bg-white/[0.02] p-6 text-center text-xs text-muted-foreground">
-                  Todos os {MAX_APPLICANTS_PER_SPLIT} pedidos de organizações brasileiras deste split já foram
-                  avaliados. Novos pedidos chegarão automaticamente no próximo split.
+                <div className="rounded-xl border border-white/10 bg-white/[0.02] p-6 text-center space-y-3">
+                  <p className="text-xs text-muted-foreground">
+                    Todos os {MAX_APPLICANTS_PER_SPLIT} pedidos de organizações brasileiras desta janela já foram
+                    avaliados. Novos pedidos chegam automaticamente na virada do próximo split — ou abra uma nova rodada agora:
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = windowNonce + 1;
+                      setWindowNonce(next);
+                      try {
+                        localStorage.setItem(nonceKey, String(next));
+                      } catch {
+                        /* ignore */
+                      }
+                      toast.success("Nova janela aberta com 4 pedidos de organizações brasileiras!");
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> Receber 4 Novos Pedidos BR
+                  </button>
                 </div>
               ) : (
                 <div className="space-y-2.5">
