@@ -39,9 +39,11 @@ interface ResolvedStarter {
   mentality: number;
 }
 
-/** Ruído gaussiano aproximado (-1..+1 com média 0) — mais natural que Math.random() uniforme. */
+/** Ruído normal padrão real N(0, 1) via Box-Muller (média 0, desvio padrão 1.0). */
 function gaussianNoise(): number {
-  return (Math.random() + Math.random() + Math.random() - 1.5) * 0.95;
+  const u1 = Math.max(1e-7, Math.random());
+  const u2 = Math.random();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
 }
 
 function resolveFiveStarters(roster: Player[] | undefined, fallbackTag: string): Record<PlayerRole, ResolvedStarter> {
@@ -96,24 +98,25 @@ function rollPlayerDayForm(
   p: ResolvedStarter,
   opts: { isIntl?: boolean; isPlayoff?: boolean; isFinal?: boolean; isElimination?: boolean; teamForm: number },
 ): number {
-  // Variância individual inversamente proporcional à consistência (95 cons = ±2.5 | 60 cons = ±8.5)
-  const clampedCons = Math.max(30, Math.min(115, p.consistency));
-  const variance = Math.max(2.2, (115 - clampedCons) * 0.14);
+  // Variância individual realista de um jogo de LoL (mesmo craques de 95+ têm mapas de ±6..9 pontos):
+  // Consistência alta reduz a oscilação, mas nunca zera o fator humano de um mapa.
+  const clampedCons = Math.max(35, Math.min(100, p.consistency));
+  const variance = 7.5 + (100 - clampedCons) * 0.16; // cons 95 -> σ=8.3 | cons 70 -> σ=12.3
   let formShift = gaussianNoise() * variance;
 
-  // Forma/momentum do time influencia levemente o dia dos jogadores (±1.2)
-  formShift += ((opts.teamForm - 50) / 50) * 1.2;
+  // Forma/momentum do time influencia levemente o dia dos jogadores (±1.5)
+  formShift += ((opts.teamForm - 50) / 50) * 1.5;
 
   // Pressão de palco grande (Playoffs / Final / Jogo 5):
   if (opts.isPlayoff || opts.isFinal || opts.isElimination) {
-    const pressureWeight = opts.isElimination ? 1.35 : opts.isFinal ? 1.15 : 0.75;
-    const mentalEdge = ((p.mentality + p.clutch) / 2 - 72) * 0.08 * pressureWeight;
+    const pressureWeight = opts.isElimination ? 1.2 : opts.isFinal ? 1.0 : 0.65;
+    const mentalEdge = ((p.mentality + p.clutch) / 2 - 72) * 0.055 * pressureWeight;
     formShift += mentalEdge;
   }
 
   // Palco internacional: experiência internacional ajuda a manter a calma
   if (opts.isIntl) {
-    const intlEdge = (p.intlExperience - 55) * 0.045;
+    const intlEdge = (p.intlExperience - 55) * 0.035;
     formShift += intlEdge;
   }
 
@@ -169,17 +172,17 @@ export function simulateMapByPlayers(ctx: MatchEngineContext): SimulatedMapOutco
   const avgIqA = roles.reduce((s, r) => s + sA[r].gameIq, 0) / 5;
   const avgIqB = roles.reduce((s, r) => s + sB[r].gameIq, 0) / 5;
 
-  // Quem perdeu o mapa anterior escolhe lado azul e pode ajustar o draft (proporcional à sua adaptabilidade)
+  // Quem perdeu o mapa anterior escolhe lado azul e ajusta o draft (Side Selection real de MD3/MD5)
   let sideSelectionBonus = 0;
   if ((ctx.gameNumber ?? 1) > 1 && ctx.lastWinner) {
-    sideSelectionBonus = ctx.lastWinner === "b" ? 2.4 : -2.4;
+    sideSelectionBonus = ctx.lastWinner === "b" ? 5.5 : -5.5;
   }
 
   const draftEdgeA =
-    (avgAdaptA - avgAdaptB) * 0.25 +
-    (avgIqA - avgIqB) * 0.15 +
+    (avgAdaptA - avgAdaptB) * 0.16 +
+    (avgIqA - avgIqB) * 0.1 +
     sideSelectionBonus +
-    gaussianNoise() * 3.5;
+    gaussianNoise() * 7.5;
 
   // =========================================================================
   // FASE 2: FASE DE ROTAS (0–14 min) — 3 Lanes + Impacto da Jungle
@@ -187,14 +190,14 @@ export function simulateMapByPlayers(ctx: MatchEngineContext): SimulatedMapOutco
   // Top 1v1 (mecânica + agressividade + leitura)
   const topScoreA = sA.top.mechanics * 0.65 + sA.top.aggression * 0.2 + sA.top.gameIq * 0.15 + dayA.top;
   const topScoreB = sB.top.mechanics * 0.65 + sB.top.aggression * 0.2 + sB.top.gameIq * 0.15 + dayB.top;
-  const topDiff = topScoreA - topScoreB + draftEdgeA * 0.2;
+  const topDiff = topScoreA - topScoreB + draftEdgeA * 0.25;
   impactA.top += topDiff;
   impactB.top -= topDiff;
 
   // Mid 1v1 (prioridade de rota + mecânica + roaming)
   const midScoreA = sA.mid.mechanics * 0.6 + sA.mid.gameIq * 0.25 + sA.mid.aggression * 0.15 + dayA.mid;
   const midScoreB = sB.mid.mechanics * 0.6 + sB.mid.gameIq * 0.25 + sB.mid.aggression * 0.15 + dayB.mid;
-  const midDiff = midScoreA - midScoreB + draftEdgeA * 0.25;
+  const midDiff = midScoreA - midScoreB + draftEdgeA * 0.3;
   impactA.mid += midDiff * 1.15;
   impactB.mid -= midDiff * 1.15;
 
@@ -207,7 +210,7 @@ export function simulateMapByPlayers(ctx: MatchEngineContext): SimulatedMapOutco
     (sB.adc.mechanics * 0.65 + sB.adc.consistency * 0.2 + sB.adc.aggression * 0.15 + dayB.adc) * 0.58 +
     (sB.support.gameIq * 0.45 + sB.support.mechanics * 0.35 + sB.support.aggression * 0.2 + dayB.support) * 0.42 +
     synergyB * 0.04;
-  const botDiff = botScoreA - botScoreB + draftEdgeA * 0.2;
+  const botDiff = botScoreA - botScoreB + draftEdgeA * 0.25;
   impactA.adc += botDiff * 0.7;
   impactA.support += botDiff * 0.5;
   impactB.adc -= botDiff * 0.7;
@@ -219,24 +222,24 @@ export function simulateMapByPlayers(ctx: MatchEngineContext): SimulatedMapOutco
     sA.jungle.mechanics * 0.35 +
     sA.jungle.aggression * 0.2 +
     dayA.jungle +
-    Math.max(-3, Math.min(3, midDiff * 0.18));
+    Math.max(-2.5, Math.min(2.5, midDiff * 0.12));
   const jngScoreB =
     sB.jungle.gameIq * 0.45 +
     sB.jungle.mechanics * 0.35 +
     sB.jungle.aggression * 0.2 +
     dayB.jungle -
-    Math.max(-3, Math.min(3, midDiff * 0.18));
+    Math.max(-2.5, Math.min(2.5, midDiff * 0.12));
   const jngDiff = jngScoreA - jngScoreB;
   impactA.jungle += jngDiff * 1.1;
   impactB.jungle -= jngDiff * 1.1;
 
-  // Ouro acumulado aos 14 minutos (em unidades de ouro real: 1 ponto de diff ≈ 210g)
-  let goldDiffA = Math.round((topDiff * 0.9 + midDiff * 1.15 + botDiff * 1.1 + jngDiff * 1.15) * 185);
+  // Ouro acumulado aos 14 minutos (média ponderada das 4 frentes, evitando inflar 4x o mesmo diff)
+  const laneAvgDiff = topDiff * 0.22 + midDiff * 0.28 + botDiff * 0.26 + jngDiff * 0.24;
+  let goldDiffA = Math.round(laneAvgDiff * 240);
 
   // =========================================================================
   // FASE 3: MID-GAME MACRO & OBJETIVOS (14–26 min — Dragões, Arauto, Pickoffs)
   // =========================================================================
-  // Macro de rotações (Jungle + Support + Mid Game IQ + Sinergia)
   const macroA =
     sA.jungle.gameIq * 0.35 +
     sA.support.gameIq * 0.35 +
@@ -256,43 +259,42 @@ export function simulateMapByPlayers(ctx: MatchEngineContext): SimulatedMapOutco
   let objectivesA = 0;
   let objectivesB = 0;
   for (let obj = 0; obj < 3; obj++) {
-    const goldFactor = Math.max(-9, Math.min(9, goldDiffA / 650));
+    const goldFactor = Math.max(-4, Math.min(4, goldDiffA / 1400));
     const skirmishA =
-      macroA * 0.55 +
-      ((sA.jungle.mechanics + sA.mid.mechanics + sA.support.clutch) / 3) * 0.45 +
+      macroA * 0.5 +
+      ((sA.jungle.mechanics + sA.mid.mechanics + sA.support.clutch) / 3) * 0.5 +
       goldFactor +
-      gaussianNoise() * 5.2;
+      draftEdgeA * 0.18 +
+      gaussianNoise() * 12.0;
     const skirmishB =
-      macroB * 0.55 +
-      ((sB.jungle.mechanics + sB.mid.mechanics + sB.support.clutch) / 3) * 0.45 +
-      gaussianNoise() * 5.2;
+      macroB * 0.5 +
+      ((sB.jungle.mechanics + sB.mid.mechanics + sB.support.clutch) / 3) * 0.5 +
+      gaussianNoise() * 12.0;
 
     if (skirmishA >= skirmishB) {
       objectivesA++;
-      goldDiffA += 950 + Math.round(Math.max(0, skirmishA - skirmishB) * 65);
+      goldDiffA += 750;
       impactA.jungle += 3;
       impactA.support += 2.5;
     } else {
       objectivesB++;
-      goldDiffA -= 950 + Math.round(Math.max(0, skirmishB - skirmishA) * 65);
+      goldDiffA -= 750;
       impactB.jungle += 3;
       impactB.support += 2.5;
     }
   }
 
-  // Decisão de risco / Pickoff no Mid-Game:
-  // Time atrás tenta forçar jogada — se o líder vacilar em consistência/mentalidade, sofre virada de ouro!
-  const throwCheck = gaussianNoise() * 4.5;
-  if (goldDiffA > 2000 && sA.adc.consistency + sA.mid.mentality < sB.support.gameIq + sB.jungle.clutch + throwCheck * 3) {
-    goldDiffA -= 1800; // Pickoff encontrou o carry adversário!
+  // Decisão de risco / Pickoff no Mid-Game (shutdown de ouro real!)
+  if (goldDiffA > 2200 && gaussianNoise() > 0.75) {
+    goldDiffA -= 1500;
     impactB.support += 4;
-  } else if (goldDiffA < -2000 && sB.adc.consistency + sB.mid.mentality < sA.support.gameIq + sA.jungle.clutch + throwCheck * 3) {
-    goldDiffA += 1800;
+  } else if (goldDiffA < -2200 && gaussianNoise() > 0.75) {
+    goldDiffA += 1500;
     impactA.support += 4;
   }
 
-  // Se um time já abriu stomp absurdo (> 7.5k de ouro aos 25 min), fecha o jogo rápido!
-  if (Math.abs(goldDiffA) >= 7500) {
+  // Stomp rápido só acontece quando realmente passou de 8.5k de ouro aos 25 min!
+  if (Math.abs(goldDiffA) >= 8500) {
     const winner: "a" | "b" = goldDiffA > 0 ? "a" : "b";
     const mvp = pickMapMvp(winner === "a" ? sA : sB, winner === "a" ? impactA : impactB);
     return {
@@ -309,30 +311,30 @@ export function simulateMapByPlayers(ctx: MatchEngineContext): SimulatedMapOutco
   // FASE 4: LATE-GAME TEAMFIGHTS, BARÃO & ANCIÃO (26–42 min — Clutch decide!)
   // =========================================================================
   const teamfightPower = (s: Record<PlayerRole, ResolvedStarter>, d: Record<PlayerRole, number>, syn: number) =>
-    (s.adc.mechanics * 0.55 + s.adc.clutch * 0.45 + d.adc * 0.6) * 0.28 +
-    (s.mid.mechanics * 0.5 + s.mid.clutch * 0.5 + d.mid * 0.6) * 0.25 +
-    (s.top.clutch * 0.45 + s.top.mechanics * 0.35 + s.top.mentality * 0.2 + d.top * 0.5) * 0.17 +
-    (s.jungle.clutch * 0.5 + s.jungle.gameIq * 0.5 + d.jungle * 0.5) * 0.16 +
-    (s.support.clutch * 0.5 + s.support.gameIq * 0.5 + d.support * 0.5) * 0.14 +
-    syn * 0.08;
+    (s.adc.mechanics * 0.55 + s.adc.clutch * 0.45 + d.adc * 0.55) * 0.28 +
+    (s.mid.mechanics * 0.5 + s.mid.clutch * 0.5 + d.mid * 0.55) * 0.25 +
+    (s.top.clutch * 0.45 + s.top.mechanics * 0.35 + s.top.mentality * 0.2 + d.top * 0.45) * 0.17 +
+    (s.jungle.clutch * 0.5 + s.jungle.gameIq * 0.5 + d.jungle * 0.45) * 0.16 +
+    (s.support.clutch * 0.5 + s.support.gameIq * 0.5 + d.support * 0.45) * 0.14 +
+    syn * 0.06;
 
   // Até 2 lutas decisivas (Barão + Alma/Ancião)
   let tfWinsA = 0;
   let tfWinsB = 0;
   for (let fight = 0; fight < 2; fight++) {
-    const goldEdge = Math.max(-11, Math.min(11, goldDiffA / 680));
-    const soulEdge = (objectivesA - objectivesB) * 1.1;
-    const tfA = teamfightPower(sA, dayA, synergyA) + goldEdge + soulEdge + gaussianNoise() * 5.8;
-    const tfB = teamfightPower(sB, dayB, synergyB) + gaussianNoise() * 5.8;
+    const goldEdge = Math.max(-4.5, Math.min(4.5, goldDiffA / 1400));
+    const soulEdge = (objectivesA - objectivesB) * 0.65;
+    const tfA = teamfightPower(sA, dayA, synergyA) + goldEdge + soulEdge + draftEdgeA * 0.16 + gaussianNoise() * 14.5;
+    const tfB = teamfightPower(sB, dayB, synergyB) + gaussianNoise() * 14.5;
 
     if (tfA >= tfB) {
       tfWinsA++;
-      goldDiffA += 2200;
+      goldDiffA += 1800;
       impactA.adc += 4.5;
       impactA.mid += 4;
     } else {
       tfWinsB++;
-      goldDiffA -= 2200;
+      goldDiffA -= 1800;
       impactB.adc += 4.5;
       impactB.mid += 4;
     }
@@ -349,10 +351,11 @@ export function simulateMapByPlayers(ctx: MatchEngineContext): SimulatedMapOutco
     durationMin = 37 + Math.floor(Math.random() * 8);
     const elderA =
       teamfightPower(sA, dayA, synergyA) +
-      Math.max(-8, Math.min(8, goldDiffA / 800)) +
-      ((sA.adc.clutch + sA.mid.clutch) / 2 - (sB.adc.clutch + sB.mid.clutch) / 2) * 0.25 +
-      gaussianNoise() * 6.0;
-    const elderB = teamfightPower(sB, dayB, synergyB) + gaussianNoise() * 6.0;
+      Math.max(-4, Math.min(4, goldDiffA / 1500)) +
+      ((sA.adc.clutch + sA.mid.clutch) / 2 - (sB.adc.clutch + sB.mid.clutch) / 2) * 0.18 +
+      draftEdgeA * 0.12 +
+      gaussianNoise() * 15.0;
+    const elderB = teamfightPower(sB, dayB, synergyB) + gaussianNoise() * 15.0;
     winner = elderA >= elderB ? "a" : "b";
   }
 
