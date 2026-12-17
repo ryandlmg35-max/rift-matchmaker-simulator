@@ -309,9 +309,11 @@ function levelCombatPower(level: number): number {
  * tático e decisões no Rift podem superar um gap técnico e gerar zebras legítimas!
  */
 function skillScale(attr: number): number {
-  // Escala suave por jogador: +10 OVR dá vantagem técnica real sem anular itens, comp e decisões.
+  // Escala suave por jogador (inclusive em saves sem teto de evolução 150–220+):
+  // mantém jogos parelhos (ex.: 190 vs 203 = ~6% de gap) realmente disputados como 90 vs 95.
   if (attr <= 85) return attr * 0.24;
-  return 85 * 0.24 + (attr - 85) * 0.16;
+  if (attr <= 115) return 85 * 0.24 + (attr - 85) * 0.16;
+  return 85 * 0.24 + 30 * 0.16 + (attr - 115) * 0.06;
 }
 
 function resolveRawStarters(
@@ -474,15 +476,15 @@ function rollDayForm(
   // Postura mental do coach estabiliza o vestiário
   if (opts.tactic === "mental") shift += 1.1;
 
-  // Pressão de Playoff / Final / Jogo 5
+  // Pressão de Playoff / Final / Jogo 5 (limitado para não saturar em saves sem teto de OVR)
   if (opts.isPlayoff || opts.isFinal || opts.isElimination) {
     const mult = opts.isElimination ? 1.25 : opts.isFinal ? 1.0 : 0.6;
-    shift += ((p.mentality + p.clutch) / 2 - 74) * 0.045 * mult;
+    shift += clamp(((p.mentality + p.clutch) / 2 - 74) * 0.045 * mult, -2.6, 3.2);
   }
 
   // Palco internacional
   if (opts.isIntl) {
-    shift += (p.intlExperience - 58) * 0.03;
+    shift += clamp((p.intlExperience - 58) * 0.03, -2.0, 2.5);
   }
 
   return clamp(shift, -12, 13);
@@ -1812,7 +1814,12 @@ export function simulateMapByPlayers(ctx: MatchEngineContext): SimulatedMapOutco
   const kA = teamKills(pA);
   const kB = teamKills(pB);
   const wasComeback = (winner === "a" && peakLeadB >= 3200) || (winner === "b" && peakLeadA >= 3200);
-  const wasUpset = (winner === "a" && ovrB - ovrA >= 4.5) || (winner === "b" && ovrA - ovrB >= 4.5);
+  // Zebra real só acontece quando o vencedor é MUITO inferior (mínimo 12 pts E >= 14% abaixo do favorito).
+  // Ex.: 190 vs 203 (6,4% de diferença) é duelo parelho, NÃO zebra; 165 vs 203 (18,7%) ou 80 vs 96 (16,7%) é ZEBRA.
+  const loserOvr = winner === "a" ? ovrB : ovrA;
+  const winnerOvr = winner === "a" ? ovrA : ovrB;
+  const ovrGap = loserOvr - winnerOvr;
+  const wasUpset = ovrGap >= 12 && ovrGap / Math.max(60, loserOvr) >= 0.14;
 
   const summary = hadBaronSteal
     ? `Virada com roubo de Barão! ${mvpEntry.ign} (${mvpEntry.champion}) fechou ${mvpEntry.kills}/${mvpEntry.deaths}/${mvpEntry.assists} em ${finalMinute}m.`
