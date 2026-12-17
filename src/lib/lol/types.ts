@@ -46,6 +46,8 @@ export interface Player {
   real?: string;
   /** Potencial de evolução (teto de crescimento do jogador). */
   pot?: number;
+  /** Histórico permanente de clubes pelos quais o jogador já passou (nunca se perde ao podar transferHistory). */
+  teamHistory?: string[];
   /** Salário negociado em $k por split (se definido pelo usuário). */
   salary?: number;
 }

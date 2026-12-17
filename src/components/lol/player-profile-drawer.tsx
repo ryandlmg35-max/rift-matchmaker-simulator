@@ -93,7 +93,8 @@ export function PlayerProfileDrawer({
     return map;
   }, [championships, game]);
 
-  // Histórico completo de times que já jogou
+  // Histórico completo de times que já jogou (varre TODAS as fontes do simulador,
+  // incluindo teamHistory permanente, todas as edições/elencos, transferHistory, MVPs e banco base)
   const teamsHistory = useMemo(() => {
     const entries = new Map<
       string,
@@ -102,47 +103,86 @@ export function PlayerProfileDrawer({
 
     const addClub = (name: string | undefined, badge: string, isCurrent = false) => {
       const clean = (name ?? "").trim();
-      if (!clean) return;
+      if (!clean || /^agente livre$|^free agent$/i.test(clean)) return;
       const k = clean.toLowerCase();
       const existing = entries.get(k);
       if (existing) {
-        if (!existing.badges.includes(badge)) existing.badges.push(badge);
+        if (badge && !existing.badges.includes(badge)) existing.badges.push(badge);
         if (isCurrent) existing.isCurrent = true;
       } else {
         entries.set(k, {
           teamName: clean,
           team: teamMetaByName.get(k),
-          badges: [badge],
+          badges: badge ? [badge] : [],
           isCurrent,
         });
       }
     };
 
     if (currentTeam) {
-      addClub(currentTeam.name, currentTeam.region ? `Elenco Atual (${currentTeam.region})` : "Elenco Atual", true);
+      addClub(
+        currentTeam.name,
+        currentTeam.region ? `Elenco Atual (${currentTeam.region})` : "Elenco Atual",
+        true,
+      );
     }
 
-    // Transferências registradas nos campeonatos
+    // 1) Histórico permanente gravado no próprio objeto Player
+    for (const pastClub of player.teamHistory ?? []) {
+      addClub(pastClub, "Passagem registrada");
+    }
+
+    // 2) Varre todos os campeonatos do jogo (elencos ativos, Série B, formerTeams, transferHistory, MVPs e aposentados)
     for (const c of championships) {
       if ((c.game ?? "lol") !== game) continue;
+      const editionTag = c.season || c.name;
+
+      for (const t of [...c.teams, ...(c.serieB?.teams ?? [])]) {
+        const matchP = t.roster?.find((p) => p.ign.trim().toLowerCase() === ignKey);
+        if (matchP) {
+          addClub(t.name, `Elenco · ${editionTag}`, currentTeam?.name.trim().toLowerCase() === t.name.trim().toLowerCase());
+          for (const hClub of matchP.teamHistory ?? []) {
+            addClub(hClub, "Passagem registrada");
+          }
+        }
+      }
+
+      for (const ft of c.formerTeams ?? []) {
+        if (ft.roster?.some((p) => p.ign.trim().toLowerCase() === ignKey)) {
+          addClub(ft.name, `Ex-elenco · ${editionTag}`);
+        }
+      }
+
       for (const tr of c.transferHistory ?? []) {
         if (tr.playerIgn.trim().toLowerCase() !== ignKey) continue;
         if (tr.fromTeam) {
-          addClub(tr.fromTeam, tr.date ? `Saída (${tr.date})` : "Ex-clube");
+          addClub(tr.fromTeam, "Ex-clube");
         }
         if (tr.toTeam) {
-          addClub(tr.toTeam, tr.date ? `Contratação (${tr.date})` : "Contratação");
+          addClub(tr.toTeam, "Contratação");
         }
       }
-      // Times arquivados (formerTeams) onde o jogador atuou
-      for (const ft of c.formerTeams ?? []) {
-        if (ft.roster?.some((p) => p.ign.trim().toLowerCase() === ignKey)) {
-          addClub(ft.name, `Elenco em ${c.season || c.name}`);
+
+      for (const ret of c.retiredPlayers ?? []) {
+        if (ret.ign.trim().toLowerCase() === ignKey && ret.teamName) {
+          addClub(ret.teamName, `Aposentadoria · ${ret.splitLabel || editionTag}`);
+        }
+      }
+
+      // MVPs de partidas disputadas (recupera passagens mesmo após transferHistory podado)
+      const allLookup = [...c.teams, ...(c.serieB?.teams ?? []), ...(c.formerTeams ?? [])];
+      const byId = new Map(allLookup.map((t) => [t.id, t]));
+      for (const p of c.phases) {
+        for (const m of p.matches) {
+          if (m.mvp?.playerName?.trim().toLowerCase() === ignKey && m.mvp.teamId) {
+            const mvpTeam = byId.get(m.mvp.teamId);
+            if (mvpTeam) addClub(mvpTeam.name, `MVP · ${editionTag}`);
+          }
         }
       }
     }
 
-    // Banco original do simulador (clube de origem)
+    // 3) Banco original do simulador (clube de origem)
     if (game === "lol") {
       for (const [reg, list] of Object.entries(REAL_ROSTERS)) {
         for (const st of list) {
@@ -160,8 +200,14 @@ export function PlayerProfileDrawer({
       }
     }
 
-    return Array.from(entries.values()).sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
-  }, [championships, currentTeam, game, ignKey, teamMetaByName]);
+    return Array.from(entries.values())
+      .map((e) => ({
+        ...e,
+        // Mantém no máximo 3 badges limpos por clube para não poluir
+        badges: e.badges.slice(0, 3),
+      }))
+      .sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
+  }, [championships, currentTeam, game, ignKey, player.teamHistory, teamMetaByName]);
 
   // Títulos conquistados (pelos times pelos quais o jogador atuou + Hall da Fama)
   const titlesWon = useMemo(() => {
@@ -241,6 +287,70 @@ export function PlayerProfileDrawer({
     [player, currentTeam, career, game],
   );
 
+  // Agrupa títulos de forma limpa: Internacionais vs Ligas Regionais, agrupados por torneio
+  const organizedTitles = useMemo(() => {
+    const isIntlTourney = (name: string) =>
+      /\bworlds?\b|mundial|\bmsi\b|mid.?season|first stand|intercontinental|copa do mundo|world cup|major|iem|blast|esl pro/i.test(
+        name,
+      );
+
+    type GroupedRow = {
+      tourney: string;
+      count: number;
+      items: Array<{ split: string; teamName: string; teamLogo?: string }>;
+    };
+
+    const intlMap = new Map<string, GroupedRow>();
+    const regionalMap = new Map<string, GroupedRow>();
+
+    for (const t of titlesWon) {
+      const target = isIntlTourney(t.tourney) ? intlMap : regionalMap;
+      const key = t.tourney.trim().toLowerCase();
+      const cur = target.get(key);
+      if (!cur) {
+        target.set(key, {
+          tourney: t.tourney,
+          count: 1,
+          items: [{ split: t.split, teamName: t.teamName, teamLogo: t.teamLogo }],
+        });
+      } else {
+        cur.count += 1;
+        cur.items.push({ split: t.split, teamName: t.teamName, teamLogo: t.teamLogo });
+      }
+    }
+
+    const sortGroups = (m: Map<string, GroupedRow>) =>
+      Array.from(m.values()).sort((a, b) => b.count - a.count || a.tourney.localeCompare(b.tourney));
+
+    return {
+      international: sortGroups(intlMap),
+      regional: sortGroups(regionalMap),
+    };
+  }, [titlesWon]);
+
+  // Patrimônio acumulado estimado na carreira (1 número limpo e fácil de ler: ex. $4.2M ou $680K)
+  const careerNetWorthLabel = useMemo(() => {
+    const yearsPro = Math.max(1, (player.age ?? 21) - 17);
+    const salaryEarningsK = Math.round(yearsPro * salary * 0.8);
+    let prizeEarningsK = 0;
+    for (const g of organizedTitles.international) {
+      const isWorlds = /\bworlds?\b|mundial|major/i.test(g.tourney);
+      prizeEarningsK += g.count * (isWorlds ? 450 : 180);
+    }
+    for (const g of organizedTitles.regional) {
+      prizeEarningsK += g.count * 65;
+    }
+    const awardsEarningsK =
+      awards.splitMvpTitles.length * 35 +
+      awards.allProSelections.length * 15 +
+      awards.matchMvpCount * 5;
+    const totalK = Math.max(50, salaryEarningsK + prizeEarningsK + awardsEarningsK);
+    if (totalK >= 1000) {
+      return `$${(totalK / 1000).toFixed(1)}M`;
+    }
+    return `$${Math.round(totalK)}K`;
+  }, [player.age, salary, organizedTitles, awards]);
+
   const attrRows = [
     { label: "Mecânica", val: attrs.mechanics },
     { label: "Game IQ", val: attrs.gameIq },
@@ -315,7 +425,7 @@ export function PlayerProfileDrawer({
         </div>
 
         {/* Resumo rápido */}
-        <div className="grid grid-cols-3 divide-x divide-border/50 border-b border-border/60 bg-background/25 text-center">
+        <div className="grid grid-cols-4 divide-x divide-border/50 border-b border-border/60 bg-background/25 text-center">
           <div className="py-2.5">
             <span className="block text-[10px] font-mono uppercase text-muted-foreground">Títulos</span>
             <span className="font-display text-lg font-extrabold text-gold">{titlesWon.length}</span>
@@ -325,9 +435,15 @@ export function PlayerProfileDrawer({
             <span className="font-display text-lg font-extrabold text-foreground">{teamsHistory.length}</span>
           </div>
           <div className="py-2.5">
-            <span className="block text-[10px] font-mono uppercase text-muted-foreground">MVPs / Prêmios</span>
+            <span className="block text-[10px] font-mono uppercase text-muted-foreground">MVPs</span>
             <span className="font-display text-lg font-extrabold text-gold">
               {awards.splitMvpTitles.length + awards.allProSelections.length + awards.matchMvpCount}
+            </span>
+          </div>
+          <div className="py-2.5" title="Patrimônio acumulado estimado na carreira (salários + premiações de títulos e MVPs)">
+            <span className="block text-[10px] font-mono uppercase text-muted-foreground">Patrimônio</span>
+            <span className="font-display text-lg font-extrabold text-emerald-400">
+              {careerNetWorthLabel}
             </span>
           </div>
         </div>
@@ -483,52 +599,133 @@ export function PlayerProfileDrawer({
           )}
 
           {activeTab === "titles" && (
-            <div className="space-y-2.5">
-              {titlesWon.length === 0 ? (
+            <div className="space-y-4">
+              {titlesWon.length === 0 &&
+              awards.splitMvpTitles.length === 0 &&
+              awards.allProSelections.length === 0 &&
+              awards.matchMvpCount === 0 ? (
                 <div className="rounded-lg border border-border/50 bg-card/30 p-6 text-center text-xs text-muted-foreground">
                   <Trophy className="mx-auto mb-2 h-7 w-7 opacity-30" />
                   Nenhum título oficial registrado ainda para os clubes deste jogador.
                 </div>
               ) : (
-                titlesWon.map((t, i) => (
-                  <div
-                    key={`${t.tourney}-${t.split}-${i}`}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-gold/30 bg-card/40 p-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="rounded-lg border border-gold/40 bg-gold/15 p-2 text-gold shrink-0">
-                        <Trophy className="h-4 w-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <span className="font-display text-sm font-bold text-foreground block truncate">
-                          {t.tourney}
+                <>
+                  {/* 1. Torneios Internacionais */}
+                  {organizedTitles.international.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between font-mono text-[10px] font-bold uppercase tracking-widest text-gold">
+                        <span>🌎 Torneios Internacionais</span>
+                        <span>
+                          {organizedTitles.international.reduce((s, g) => s + g.count, 0)} título(s)
                         </span>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                          <span className="font-semibold text-gold/90">{t.split}</span>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1">
-                            {t.teamLogo ? (
-                              <img src={t.teamLogo} alt="" className="h-3.5 w-3.5 object-contain" />
-                            ) : null}
-                            {t.teamName}
-                          </span>
-                          {t.at ? (
-                            <>
-                              <span>·</span>
-                              <span className="inline-flex items-center gap-1 font-mono text-[10px]">
-                                <Calendar className="h-3 w-3 text-gold/80" />
-                                {new Date(t.at).toLocaleDateString("pt-BR")}
+                      </div>
+                      {organizedTitles.international.map((group) => (
+                        <div
+                          key={group.tourney}
+                          className="rounded-lg border border-gold/40 bg-gold/5 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display text-sm font-bold uppercase tracking-wide text-gold">
+                              🏆 {group.tourney}
+                            </span>
+                            <span className="rounded bg-gold/20 px-2 py-0.5 font-mono text-[11px] font-black text-gold">
+                              {group.count}×
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {group.items.map((it, idx) => (
+                              <span
+                                key={`${it.split}-${idx}`}
+                                className="inline-flex items-center gap-1 rounded border border-gold/25 bg-black/40 px-2 py-0.5 font-mono text-[10px] text-foreground"
+                              >
+                                {it.teamLogo ? (
+                                  <img src={it.teamLogo} alt="" className="h-3 w-3 object-contain" />
+                                ) : null}
+                                <strong className="text-gold/90">{it.split}</strong>
+                                <span className="text-muted-foreground">· {it.teamName}</span>
                               </span>
-                            </>
-                          ) : null}
+                            ))}
+                          </div>
                         </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* 2. Ligas Regionais */}
+                  {organizedTitles.regional.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between font-mono text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                        <span>🏛️ Ligas Regionais</span>
+                        <span>
+                          {organizedTitles.regional.reduce((s, g) => s + g.count, 0)} título(s)
+                        </span>
+                      </div>
+                      {organizedTitles.regional.map((group) => (
+                        <div
+                          key={group.tourney}
+                          className="rounded-lg border border-border/60 bg-card/40 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display text-sm font-bold uppercase tracking-wide text-foreground">
+                              {group.tourney}
+                            </span>
+                            <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-[11px] font-bold text-bone">
+                              {group.count}×
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {group.items.map((it, idx) => (
+                              <span
+                                key={`${it.split}-${idx}`}
+                                className="inline-flex items-center gap-1 rounded border border-border/50 bg-background/40 px-2 py-0.5 font-mono text-[10px] text-muted-foreground"
+                              >
+                                {it.teamLogo ? (
+                                  <img src={it.teamLogo} alt="" className="h-3 w-3 object-contain" />
+                                ) : null}
+                                <strong className="text-foreground">{it.split}</strong>
+                                <span>· {it.teamName}</span>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* 3. Prêmios Individuais */}
+                  {(awards.splitMvpTitles.length > 0 ||
+                    awards.allProSelections.length > 0 ||
+                    awards.matchMvpCount > 0) && (
+                    <div className="space-y-2">
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-sky-300">
+                        🏅 Prêmios Individuais
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 rounded-lg border border-border/50 bg-card/30 p-3">
+                        {awards.splitMvpTitles.map((label, i) => (
+                          <span
+                            key={`mvp-${i}`}
+                            className="inline-flex items-center gap-1 rounded border border-gold/40 bg-gold/10 px-2 py-1 font-mono text-[10px] font-bold text-gold"
+                          >
+                            ⭐ MVP · {label}
+                          </span>
+                        ))}
+                        {awards.allProSelections.map((label, i) => (
+                          <span
+                            key={`ap-${i}`}
+                            className="inline-flex items-center gap-1 rounded border border-sky-400/35 bg-sky-500/10 px-2 py-1 font-mono text-[10px] font-bold text-sky-300"
+                          >
+                            🏅 All-Pro · {label}
+                          </span>
+                        ))}
+                        {awards.matchMvpCount > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded border border-border bg-background/40 px-2 py-1 font-mono text-[10px] text-muted-foreground">
+                            🎖️ {awards.matchMvpCount}× MVP de Série
+                          </span>
+                        )}
                       </div>
                     </div>
-                    <span className="shrink-0 rounded border border-gold/40 bg-gold/20 px-2 py-0.5 text-[11px] font-mono font-bold text-gold">
-                      🏆 Campeão
-                    </span>
-                  </div>
-                ))
+                  )}
+                </>
               )}
             </div>
           )}

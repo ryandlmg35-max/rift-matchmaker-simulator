@@ -4030,11 +4030,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 if (shouldStart && existingStarterIdx >= 0) {
                   cur[existingStarterIdx] = { ...cur[existingStarterIdx], sub: true };
                 }
+                const prevHistory = soldPlayer.teamHistory ?? [];
+                const withHistory = Array.from(
+                  new Set([...prevHistory, club.teamName, buyerTeamName].filter(Boolean)),
+                );
                 const joined: Player = {
                   ...soldPlayer,
                   id: uid(),
                   sub: !shouldStart,
                   contractSplits: 2,
+                  teamHistory: withHistory,
                 };
                 const nextRoster = [...cur, joined];
                 return {
