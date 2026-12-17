@@ -55,6 +55,7 @@ import {
   runRiotGlobalCouncilAI,
 } from "./ai-brain";
 import { electMatchMvp } from "./mvp";
+import { getCachedSeriesReport } from "./match-engine";
 import {
   addClubCashDelta,
   applyControlledMatchOutcome,
@@ -2795,19 +2796,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               let matches = p.matches.map((m) => {
                 if (m.id !== matchId) return m;
                 let mvp = m.mvp;
-                if (winnerId) {
-                  const winnerTeam = allTeams.find((t) => t.id === winnerId);
-                  if (winnerTeam) {
-                    mvp = electMatchMvp({
-                      winnerTeam,
-                      scoreA: score?.a,
-                      scoreB: score?.b,
-                      isWinnerA: winnerId === m.teamAId,
-                      game: c.game ?? "lol",
-                      isPlayoff: p.kind === "bracket",
-                    });
-                  }
-                } else {
+                  if (winnerId) {
+                    const cachedMvp = getCachedSeriesReport(matchId)?.mvp;
+                    if (cachedMvp && cachedMvp.teamId === winnerId) {
+                      mvp = cachedMvp;
+                    } else {
+                      const winnerTeam = allTeams.find((t) => t.id === winnerId);
+                      if (winnerTeam) {
+                        mvp = electMatchMvp({
+                          winnerTeam,
+                          scoreA: score?.a,
+                          scoreB: score?.b,
+                          isWinnerA: winnerId === m.teamAId,
+                          game: c.game ?? "lol",
+                          isPlayoff: p.kind === "bracket",
+                        });
+                      }
+                    }
+                  } else {
                   mvp = undefined;
                 }
                 return { ...m, winnerId, scoreA: score?.a, scoreB: score?.b, mvp };
@@ -3154,16 +3160,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                   if (m.id !== matchId) return m;
                   let mvp = m.mvp;
                   if (winnerId) {
-                    const winnerTeam = allTeams.find((t) => t.id === winnerId);
-                    if (winnerTeam) {
-                      mvp = electMatchMvp({
-                        winnerTeam,
-                        scoreA: score?.a,
-                        scoreB: score?.b,
-                        isWinnerA: winnerId === m.teamAId,
-                        game: updated.game ?? "lol",
-                        isPlayoff: p.kind === "bracket",
-                      });
+                    const cachedMvp = getCachedSeriesReport(matchId)?.mvp;
+                    if (cachedMvp && cachedMvp.teamId === winnerId) {
+                      mvp = cachedMvp;
+                    } else {
+                      const winnerTeam = allTeams.find((t) => t.id === winnerId);
+                      if (winnerTeam) {
+                        mvp = electMatchMvp({
+                          winnerTeam,
+                          scoreA: score?.a,
+                          scoreB: score?.b,
+                          isWinnerA: winnerId === m.teamAId,
+                          game: updated.game ?? "lol",
+                          isPlayoff: p.kind === "bracket",
+                        });
+                      }
                     }
                   } else {
                     mvp = undefined;

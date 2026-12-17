@@ -1,15 +1,17 @@
 import { useEffect, useState, useMemo, memo } from "react";
-import { Check, Dices, Mic, Radio, RotateCcw, Swords, Star } from "lucide-react";
+import { BarChart3, Check, Dices, Mic, Radio, RotateCcw, Swords, Star } from "lucide-react";
 import type { Match, SwissConfig, Team } from "@/lib/lol/types";
 import { TeamLogo } from "./team-logo";
 import { useStore } from "@/lib/lol/store";
 import { Button } from "@/components/ui/button";
 import { randomResult } from "@/lib/lol/generate";
 import { getMomentumState, simulateForMatch } from "@/lib/lol/momentum";
+import { getCachedSeriesReport } from "@/lib/lol/match-engine";
 import { HeadToHeadModal } from "./head-to-head-modal";
 import { TeamProfileDrawer } from "./team-profile-drawer";
 import { LiveFinalModal } from "./live-final-modal";
 import { PressConferenceModal } from "./press-conference-modal";
+import { MatchBoxscoreModal } from "./match-boxscore-modal";
 
 const MOOD_ICON: Record<string, string> = {
   hot: "🔥",
@@ -54,7 +56,9 @@ function MatchCardComponent({
   const [h2hOpen, setH2hOpen] = useState(false);
   const [liveOpen, setLiveOpen] = useState(false);
   const [pressOpen, setPressOpen] = useState(false);
+  const [boxscoreOpen, setBoxscoreOpen] = useState(false);
   const [profileTeam, setProfileTeam] = useState<Team | null>(null);
+  const cachedReport = match.winnerId ? getCachedSeriesReport(match.id) : undefined;
 
   useEffect(() => {
     setScoreA(match.scoreA?.toString() ?? "");
@@ -353,6 +357,16 @@ function MatchCardComponent({
               <Swords className="h-2.5 w-2.5" /> H2H
             </button>
           ) : null}
+          {cachedReport ? (
+            <button
+              type="button"
+              onClick={() => setBoxscoreOpen(true)}
+              className="inline-flex items-center gap-0.5 rounded border border-sky-400/40 bg-sky-500/15 px-1.5 py-0.5 text-[8px] font-extrabold tracking-normal text-sky-300 hover:bg-sky-500 hover:text-ink transition-colors"
+              title="Abrir Boxscore 5v5, Draft, Ouro, Objetivos e Linha do Tempo real da partida"
+            >
+              <BarChart3 className="h-2.5 w-2.5" /> Boxscore
+            </button>
+          ) : null}
           {isEliminationOrFinalMatch && winnerTeam && loserTeam ? (
             <button
               type="button"
@@ -407,6 +421,15 @@ function MatchCardComponent({
             applyResult(winnerId, score);
           }}
           onClose={() => setLiveOpen(false)}
+        />
+      ) : null}
+
+      {boxscoreOpen && cachedReport ? (
+        <MatchBoxscoreModal
+          report={cachedReport}
+          teamA={teamA}
+          teamB={teamB}
+          onClose={() => setBoxscoreOpen(false)}
         />
       ) : null}
 

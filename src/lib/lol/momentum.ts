@@ -12,7 +12,7 @@ import type {
 import { uid } from "./generate";
 import { detectEliteEventType, inferTeamRegion, normalizeRegion } from "./international";
 import { effectiveRating, ensureRoster, rosterAverageAttrs } from "./players";
-import { simulateMapByPlayers } from "./match-engine";
+import { cacheSeriesReport, simulateFullSeries } from "./match-engine";
 
 export const NEUTRAL_FORM = 50;
 
@@ -216,6 +216,7 @@ export function simulateSeriesGames(
   bestOf: BestOf,
   probA: number,
   ctx?: MatchSimulationContext,
+  matchIdForCache?: string,
 ): { a: number; b: number } {
   const needed = Math.ceil(bestOf / 2);
   let scoreA = 0;
@@ -225,45 +226,36 @@ export function simulateSeriesGames(
   const attrsA = ctx?.rosterA ? rosterAverageAttrs(ctx.rosterA) : undefined;
   const attrsB = ctx?.rosterB ? rosterAverageAttrs(ctx.rosterB) : undefined;
 
+  const isLoL = (ctx?.game ?? "lol") === "lol";
   const hasFullRosters =
+    isLoL &&
     Boolean(ctx?.rosterA && ctx.rosterA.length >= 5) &&
     Boolean(ctx?.rosterB && ctx.rosterB.length >= 5);
 
+  // MOTOR REAL MINUTO A MINUTO DE 10 JOGADORES (LEAGUE OF LEGENDS):
+  // Simula Draft, Composições, Fase de Rotas (1v1/2v2/Jungle), Vastilarvas, Arauto,
+  // Dragões/Alma, Pickoffs, Shutdowns, Barão (com roubos 50/50!), Ancião, Inibidores e Nexus.
+  if (hasFullRosters && ctx) {
+    const report = simulateFullSeries(bestOf, {
+      rosterA: ctx.rosterA,
+      rosterB: ctx.rosterB,
+      teamA: ctx.teamA,
+      teamB: ctx.teamB,
+      isIntl: ctx.isIntl,
+      isPlayoff: ctx.isPlayoff,
+      isFinal: ctx.isFinal,
+      isEliteEvent: ctx.isEliteEvent,
+      formA: ctx.formA,
+      formB: ctx.formB,
+    });
+    if (matchIdForCache) {
+      cacheSeriesReport(matchIdForCache, report);
+    }
+    return { a: report.a, b: report.b };
+  }
+
   while (scoreA < needed && scoreB < needed) {
     const gameNum = scoreA + scoreB + 1;
-    const isEliminationGame = scoreA === needed - 1 || scoreB === needed - 1;
-    const lastWinner = history.length > 0 ? history[history.length - 1] : undefined;
-
-    // MOTOR REAL DE 10 JOGADORES:
-    // Quando ambos os elencos existem, cada mapa é jogado em 4 fases reais
-    // (Draft → Fase de Rotas 1v1/2v2/Jungle → Macro & Objetivos → Teamfights/Barão/Ancião)
-    // decididas pelos 10 jogadores, sem depender de uma rolagem simples de %.
-    if (hasFullRosters && ctx) {
-      const mapOutcome = simulateMapByPlayers({
-        rosterA: ctx.rosterA,
-        rosterB: ctx.rosterB,
-        teamA: ctx.teamA,
-        teamB: ctx.teamB,
-        isIntl: ctx.isIntl,
-        isPlayoff: ctx.isPlayoff,
-        isFinal: ctx.isFinal,
-        isEliteEvent: ctx.isEliteEvent,
-        formA: ctx.formA,
-        formB: ctx.formB,
-        gameNumber: gameNum,
-        isEliminationGame,
-        lastWinner,
-      });
-      if (mapOutcome.winner === "a") {
-        scoreA++;
-        history.push("a");
-      } else {
-        scoreB++;
-        history.push("b");
-      }
-      continue;
-    }
-
     let gameProbA = probA;
 
     // ADAPTAÇÃO INTRA-SÉRIE + LADO AZUL PÓS-DERROTA:
@@ -319,8 +311,9 @@ export function simulatedResult(
   bestOf: BestOf,
   probA: number,
   ctx?: MatchSimulationContext,
+  matchIdForCache?: string,
 ): { a: number; b: number } {
-  return simulateSeriesGames(bestOf, probA, ctx);
+  return simulateSeriesGames(bestOf, probA, ctx, matchIdForCache);
 }
 
 /**
@@ -406,7 +399,7 @@ export function simulateForMatch(
     ctx,
   );
 
-  return simulatedResult(match.bestOf, probA, ctx);
+  return simulatedResult(match.bestOf, probA, ctx, match.id);
 }
 
 /** Resultados recentes (W/L) por time, ordenados por rodada. */

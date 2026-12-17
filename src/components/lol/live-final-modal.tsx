@@ -37,8 +37,13 @@ import {
   type AITrashTalk,
 } from "@/lib/lol/ai-brain";
 import { buildMatchStorylineDossier } from "@/lib/lol/teaser-storylines";
-
-type TacticalCall = "neutral" | "early" | "scaling" | "star" | "mental";
+import {
+  cacheSeriesReport,
+  simulateMapByPlayers,
+  type LivePlayerSnapshot,
+  type SimulatedMapOutcome,
+  type TacticalCall,
+} from "@/lib/lol/match-engine";
 
 interface LiveFeedItem {
   id: string;
@@ -53,6 +58,10 @@ interface FinishedMapSummary {
   winnerSide: "A" | "B";
   detail: string;
   mvpName?: string;
+  mvpChampion?: string;
+  wasUpset?: boolean;
+  wasComeback?: boolean;
+  hadBaronSteal?: boolean;
 }
 
 interface MapStepSnapshot {
@@ -60,6 +69,17 @@ interface MapStepSnapshot {
   inGameB: number;
   clockMins: number;
   liveProbA: number;
+  goldA?: number;
+  goldB?: number;
+  goldDiffA?: number;
+  towersA?: number;
+  towersB?: number;
+  drakesA?: number;
+  drakesB?: number;
+  baronsA?: number;
+  baronsB?: number;
+  playersA?: LivePlayerSnapshot[];
+  playersB?: LivePlayerSnapshot[];
 }
 
 interface MapPlan {
@@ -75,6 +95,7 @@ interface MapPlan {
   targetRoundsA: number;
   targetRoundsB: number;
   mvpName?: string;
+  lolReport?: SimulatedMapOutcome;
   snapshots: MapStepSnapshot[]; // índice 0..10
   events: { atStep: number; timeLabel: string; side: "A" | "B" | "neutral"; text: string; important?: boolean }[];
 }
@@ -111,9 +132,140 @@ function buildMapPlan(params: {
   isCs2: boolean;
   isGrandFinal: boolean;
   ctx: MatchSimulationContext;
+  tacticA?: TacticalCall;
+  tacticB?: TacticalCall;
+  psychBonusA?: number;
+  psychBonusB?: number;
+  seriesBansA?: string[];
+  seriesBansB?: string[];
 }): MapPlan {
-  const { mapNumber, scoreA, scoreB, needed, baseProbA, lastWinner, teamA, teamB, isCs2, isGrandFinal, ctx } =
-    params;
+  const {
+    mapNumber,
+    scoreA,
+    scoreB,
+    needed,
+    baseProbA,
+    lastWinner,
+    teamA,
+    teamB,
+    isCs2,
+    isGrandFinal,
+    ctx,
+    tacticA,
+    tacticB,
+    psychBonusA,
+    psychBonusB,
+    seriesBansA,
+    seriesBansB,
+  } = params;
+
+  const isSilverScrapes = scoreA === needed - 1 && scoreB === needed - 1 && needed > 1;
+
+  // =========================================================================
+  // LEAGUE OF LEGENDS: MOTOR REAL MINUTO A MINUTO DOS 10 JOGADORES!
+  // Draft real, campeões, composições, rotas, ganks, objetivos, Barão 50/50,
+  // Ancião, ouro/itens/KDA dos 10 titulares e destruição real do Nexus.
+  // =========================================================================
+  if (!isCs2) {
+    const lolReport = simulateMapByPlayers({
+      rosterA: ctx.rosterA,
+      rosterB: ctx.rosterB,
+      teamA,
+      teamB,
+      isIntl: ctx.isIntl,
+      isPlayoff: ctx.isPlayoff,
+      isFinal: isGrandFinal || ctx.isFinal,
+      isEliteEvent: ctx.isEliteEvent,
+      formA: ctx.formA,
+      formB: ctx.formB,
+      gameNumber: mapNumber,
+      scoreA,
+      scoreB,
+      needed,
+      isEliminationGame: scoreA === needed - 1 || scoreB === needed - 1,
+      lastWinner: lastWinner === "A" ? "a" : lastWinner === "B" ? "b" : undefined,
+      seriesBansA,
+      seriesBansB,
+      tacticA,
+      tacticB,
+      psychBonusA,
+      psychBonusB,
+    });
+
+    const winnerSide: "A" | "B" = lolReport.winner === "a" ? "A" : "B";
+    const adaptNote =
+      mapNumber > 1 && lastWinner
+        ? `${lastWinner === "A" ? teamB.tag : teamA.tag} escolheu Lado Azul e adaptou os bans (${
+            lastWinner === "A"
+              ? (seriesBansA?.slice(-1)[0] ? `baniu ${seriesBansA.slice(-1)[0]}` : "novo plano de draft")
+              : (seriesBansB?.slice(-1)[0] ? `baniu ${seriesBansB.slice(-1)[0]}` : "novo plano de draft")
+          })`
+        : undefined;
+
+    const snapshots: MapStepSnapshot[] = lolReport.snapshots.map((s) => ({
+      inGameA: s.killsA,
+      inGameB: s.killsB,
+      clockMins: s.clockMins,
+      liveProbA: s.liveProbA,
+      goldA: s.goldA,
+      goldB: s.goldB,
+      goldDiffA: s.goldDiffA,
+      towersA: s.towersA,
+      towersB: s.towersB,
+      drakesA: s.drakesA,
+      drakesB: s.drakesB,
+      baronsA: s.baronsA,
+      baronsB: s.baronsB,
+      playersA: s.playersA,
+      playersB: s.playersB,
+    }));
+
+    const events: MapPlan["events"] = [];
+    if (isSilverScrapes) {
+      events.push({
+        atStep: 1,
+        timeLabel: "00:00",
+        side: "neutral",
+        text: `⚡ SILVER SCRAPES! Jogo decisivo (${scoreA}×${scoreB}) — Clutch e Mentalidade no limite!`,
+        important: true,
+      });
+    } else if (adaptNote) {
+      events.push({
+        atStep: 1,
+        timeLabel: "00:00",
+        side: "neutral",
+        text: `📋 Adaptação Mapa ${mapNumber}: ${adaptNote}`,
+      });
+    }
+
+    for (const ev of lolReport.events) {
+      events.push({
+        atStep: ev.atStep,
+        timeLabel: ev.timeLabel,
+        side: ev.side,
+        text: ev.text,
+        important: ev.important,
+      });
+    }
+
+    return {
+      mapNumber,
+      winnerSide,
+      gameProbA: baseProbA,
+      isSilverScrapes,
+      isComeback: lolReport.wasComeback,
+      adaptNote,
+      durationMins: lolReport.durationMin,
+      targetKillsA: lolReport.killsA,
+      targetKillsB: lolReport.killsB,
+      targetRoundsA: 0,
+      targetRoundsB: 0,
+      mvpName: lolReport.mvpIgn,
+      lolReport,
+      snapshots,
+      events,
+    };
+  }
 
   let gameProbA = baseProbA;
   let adaptNote: string | undefined;
@@ -142,7 +294,6 @@ function buildMapPlan(params: {
     }
   }
 
-  const isSilverScrapes = scoreA === needed - 1 && scoreB === needed - 1 && needed > 1;
   if (isSilverScrapes && attrsA && attrsB) {
     const clutchEdge = ((attrsA.clutch - attrsB.clutch) / 100) * 0.08;
     const mentEdge = ((attrsA.mentality - attrsB.mentality) / 100) * 0.06;
@@ -705,6 +856,8 @@ export function LiveFinalModal({
       rosterB: ensureRoster(teamB),
       teamA,
       teamB,
+      formA: getMomentumState(m, teamA.id).form,
+      formB: getMomentumState(m, teamB.id).form,
     };
     const baseProbA = winProbability(
       rec.get(teamA.id),
@@ -886,6 +1039,18 @@ export function LiveFinalModal({
   const [step, setStep] = useState(0); // 0..10 dentro do mapa atual
   const [finishedMaps, setFinishedMaps] = useState<FinishedMapSummary[]>([]);
   const [feed, setFeed] = useState<LiveFeedItem[]>([]);
+  const [showLiveTab, setShowLiveTab] = useState(true);
+  const completedLolMapsRef = useRef<SimulatedMapOutcome[]>([]);
+  const seriesBansARef = useRef<string[]>([]);
+  const seriesBansBRef = useRef<string[]>([]);
+
+  const resolveTacticParams = () => ({
+    tacticA: userSide === "A" ? effectiveTactic : ("neutral" as TacticalCall),
+    tacticB: userSide === "B" ? effectiveTactic : ("neutral" as TacticalCall),
+    psychBonusA: userSide === "A" && trashTalkBonusForSide > 0 ? trashTalkBonusForSide * 45 : 0,
+    psychBonusB: userSide === "B" && trashTalkBonusForSide > 0 ? trashTalkBonusForSide * 45 : 0,
+  });
+
   const [currentPlan, setCurrentPlan] = useState<MapPlan>(() =>
     buildMapPlan({
       mapNumber: 1,
@@ -928,6 +1093,9 @@ export function LiveFinalModal({
 
   const handleStartBroadcast = () => {
     setShowPreMatch(false);
+    completedLolMapsRef.current = [];
+    seriesBansARef.current = [];
+    seriesBansBRef.current = [];
     setCurrentPlan(
       buildMapPlan({
         mapNumber: 1,
@@ -941,6 +1109,7 @@ export function LiveFinalModal({
         isCs2,
         isGrandFinal,
         ctx: simContext.ctx,
+        ...resolveTacticParams(),
       }),
     );
     setPaused(false);
@@ -1113,6 +1282,19 @@ export function LiveFinalModal({
           const newB = scoreB + (currentPlan.winnerSide === "B" ? 1 : 0);
           const winTeam = currentPlan.winnerSide === "A" ? teamA : teamB;
 
+          if (currentPlan.lolReport) {
+            completedLolMapsRef.current.push(currentPlan.lolReport);
+            if (currentPlan.lolReport.winner === "a") {
+              if (!seriesBansARef.current.includes(currentPlan.lolReport.mvpChampion)) {
+                seriesBansARef.current.push(currentPlan.lolReport.mvpChampion);
+              }
+            } else {
+              if (!seriesBansBRef.current.includes(currentPlan.lolReport.mvpChampion)) {
+                seriesBansBRef.current.push(currentPlan.lolReport.mvpChampion);
+              }
+            }
+          }
+
           setScoreA(newA);
           setScoreB(newB);
           setFinishedMaps((prev) => [
@@ -1124,6 +1306,10 @@ export function LiveFinalModal({
                 ? `${currentPlan.targetRoundsA} × ${currentPlan.targetRoundsB}`
                 : `${currentPlan.targetKillsA} × ${currentPlan.targetKillsB} abates (${currentPlan.durationMins}:00)`,
               mvpName: currentPlan.mvpName,
+              mvpChampion: currentPlan.lolReport?.mvpChampion,
+              wasUpset: currentPlan.lolReport?.wasUpset,
+              wasComeback: currentPlan.lolReport?.wasComeback,
+              hadBaronSteal: currentPlan.lolReport?.hadBaronSteal,
             },
           ]);
 
@@ -1141,6 +1327,9 @@ export function LiveFinalModal({
                 isCs2,
                 isGrandFinal,
                 ctx: simContext.ctx,
+                ...resolveTacticParams(),
+                seriesBansA: [...seriesBansARef.current],
+                seriesBansB: [...seriesBansBRef.current],
               }),
             );
             return 0;
@@ -1165,13 +1354,27 @@ export function LiveFinalModal({
     }, tickMs);
 
     return () => window.clearInterval(timer);
-  }, [paused, speed, seriesWinnerSide, currentPlan, scoreA, scoreB, needed, teamA, teamB, isCs2, simContext]);
+  }, [paused, speed, seriesWinnerSide, currentPlan, scoreA, scoreB, needed, teamA, teamB, isCs2, simContext, effectiveTactic]);
 
   const finishCurrentMapNow = () => {
     if (seriesWinnerSide) return;
     const newA = scoreA + (currentPlan.winnerSide === "A" ? 1 : 0);
     const newB = scoreB + (currentPlan.winnerSide === "B" ? 1 : 0);
     const winTeam = currentPlan.winnerSide === "A" ? teamA : teamB;
+
+    if (currentPlan.lolReport) {
+      completedLolMapsRef.current.push(currentPlan.lolReport);
+      if (currentPlan.lolReport.winner === "a") {
+        if (!seriesBansARef.current.includes(currentPlan.lolReport.mvpChampion)) {
+          seriesBansARef.current.push(currentPlan.lolReport.mvpChampion);
+        }
+      } else {
+        if (!seriesBansBRef.current.includes(currentPlan.lolReport.mvpChampion)) {
+          seriesBansBRef.current.push(currentPlan.lolReport.mvpChampion);
+        }
+      }
+    }
+
     setScoreA(newA);
     setScoreB(newB);
     setFinishedMaps((prev) => [
@@ -1183,6 +1386,10 @@ export function LiveFinalModal({
           ? `${currentPlan.targetRoundsA} × ${currentPlan.targetRoundsB}`
           : `${currentPlan.targetKillsA} × ${currentPlan.targetKillsB} abates (${currentPlan.durationMins}:00)`,
         mvpName: currentPlan.mvpName,
+        mvpChampion: currentPlan.lolReport?.mvpChampion,
+        wasUpset: currentPlan.lolReport?.wasUpset,
+        wasComeback: currentPlan.lolReport?.wasComeback,
+        hadBaronSteal: currentPlan.lolReport?.hadBaronSteal,
       },
     ]);
     setFeed((prev) => [
@@ -1209,6 +1416,9 @@ export function LiveFinalModal({
           isCs2,
           isGrandFinal,
           ctx: simContext.ctx,
+          ...resolveTacticParams(),
+          seriesBansA: [...seriesBansARef.current],
+          seriesBansB: [...seriesBansBRef.current],
         }),
       );
       setStep(0);
@@ -1221,6 +1431,72 @@ export function LiveFinalModal({
     if (seriesWinnerSide && !committedRef.current) {
       committedRef.current = true;
       const winnerId = seriesWinnerSide === "A" ? teamA.id : teamB.id;
+      // Grava o Boxscore completo da transmissão ao vivo no cache da sessão (inclui o MVP real!)
+      if (!isCs2 && completedLolMapsRef.current.length > 0) {
+        const maps = completedLolMapsRef.current;
+        const winSideKey = seriesWinnerSide === "A" ? "a" : "b";
+        const winTeam = seriesWinnerSide === "A" ? teamA : teamB;
+        const agg = new Map<
+          string,
+          { playerId?: string; ign: string; role: Player["role"]; k: number; d: number; a: number; rSum: number; mvpCount: number; champ: string; bestR: number }
+        >();
+        for (const mp of maps) {
+          const list = winSideKey === "a" ? mp.playersA : mp.playersB;
+          for (const p of list) {
+            const cur = agg.get(p.ign) ?? {
+              playerId: p.playerId,
+              ign: p.ign,
+              role: p.role,
+              k: 0,
+              d: 0,
+              a: 0,
+              rSum: 0,
+              mvpCount: 0,
+              champ: p.champion,
+              bestR: -1,
+            };
+            cur.k += p.kills;
+            cur.d += p.deaths;
+            cur.a += p.assists;
+            cur.rSum += p.rating;
+            if (p.isMvp && mp.winner === winSideKey) cur.mvpCount++;
+            if (p.rating > cur.bestR) {
+              cur.bestR = p.rating;
+              cur.champ = p.champion;
+            }
+            agg.set(p.ign, cur);
+          }
+        }
+        const best = [...agg.values()].sort(
+          (x, y) =>
+            y.rSum / maps.length * 10 + y.mvpCount * 8 + y.k - y.d -
+            (x.rSum / maps.length * 10 + x.mvpCount * 8 + x.k - x.d),
+        )[0];
+
+        cacheSeriesReport(match.id, {
+          a: scoreA,
+          b: scoreB,
+          winner: winSideKey,
+          teamATag: teamA.tag,
+          teamBTag: teamB.tag,
+          teamAName: teamA.name,
+          teamBName: teamB.name,
+          maps,
+          mvp: best
+            ? {
+                playerId: best.playerId,
+                playerName: best.ign,
+                role: best.role,
+                teamId: winTeam.id,
+                teamTag: winTeam.tag,
+                kda: `${best.k}/${best.d}/${best.a}`,
+                rating: Number(Math.min(9.9, Math.max(7.8, best.rSum / maps.length)).toFixed(1)),
+                champion: best.champ,
+                highlight: `MVP da transmissão ao vivo jogando de ${best.champ}.`,
+              }
+            : undefined,
+        });
+      }
       onFinish(winnerId, { a: scoreA, b: scoreB });
     }
     onClose();
@@ -1282,7 +1558,7 @@ export function LiveFinalModal({
         />
       ) : null}
       <div role="dialog" aria-modal="true" aria-label={`Transmissão ao vivo — ${championship.name}`} data-arena={eliteEventType ?? undefined}
-        className={`relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden border-2 border-gold bg-background text-foreground ${eliteEventType ? "elite-arena live-elite-arena" : ""}`}>
+        className={`relative flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden border-2 border-gold bg-background text-foreground ${eliteEventType ? "elite-arena live-elite-arena" : ""}`}>
         {eliteEventType ? <img aria-hidden="true" alt="" src={eliteEventType === "worlds" ? worldsArena.url : msiArena.url} className="pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover opacity-20" /> : null}
         {/* Top Broadcast Bar */}
         <div className={`flex items-center justify-between gap-2 border-b border-gold/30 px-5 py-3 ${eliteEventType ? "elite-arena-heading" : "bg-gradient-to-r from-blood/25 via-gold/10 to-blood/25"}`}>
@@ -1483,6 +1759,59 @@ export function LiveFinalModal({
                   style={{ width: `${step * 10}%` }}
                 />
               </div>
+
+              {/* Telemetria ao Vivo de Summoner's Rift (Draft, Ouro, Torres, Dragões, Barões) */}
+              {!isCs2 && currentPlan.lolReport ? (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-black/55 px-3 py-1.5 font-mono text-[10px]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                        currentPlan.lolReport.blueSide === "a"
+                          ? "bg-sky-500/20 text-sky-300 border border-sky-400/40"
+                          : "bg-rose-500/20 text-rose-300 border border-rose-400/40"
+                      }`}
+                    >
+                      {teamA.tag}: {currentPlan.lolReport.compLabelA}
+                    </span>
+                    <span className="text-muted-foreground">vs</span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                        currentPlan.lolReport.blueSide === "b"
+                          ? "bg-sky-500/20 text-sky-300 border border-sky-400/40"
+                          : "bg-rose-500/20 text-rose-300 border border-rose-400/40"
+                      }`}
+                    >
+                      {teamB.tag}: {currentPlan.lolReport.compLabelB}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5 text-bone/90">
+                    <span className="text-gold font-bold">
+                      💰 {((snapshot.goldA ?? 2500) / 1000).toFixed(1)}k × {((snapshot.goldB ?? 2500) / 1000).toFixed(1)}k
+                      {Math.abs(snapshot.goldDiffA ?? 0) >= 400 ? (
+                        <span className="ml-1 text-[9px] text-emerald-300">
+                          ({(snapshot.goldDiffA ?? 0) > 0 ? teamA.tag : teamB.tag} +
+                          {(Math.abs(snapshot.goldDiffA ?? 0) / 1000).toFixed(1)}k)
+                        </span>
+                      ) : null}
+                    </span>
+                    <span>🗼 {snapshot.towersA ?? 0}×{snapshot.towersB ?? 0}</span>
+                    <span>🐉 {snapshot.drakesA ?? 0}×{snapshot.drakesB ?? 0}</span>
+                    <span>👾 {snapshot.baronsA ?? 0}×{snapshot.baronsB ?? 0}</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowLiveTab((v) => !v)}
+                      className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase transition-colors ${
+                        showLiveTab
+                          ? "border-gold bg-gold/20 text-gold"
+                          : "border-border/50 bg-black/40 text-muted-foreground hover:text-bone"
+                      }`}
+                    >
+                      {showLiveTab ? "Ocultar TAB 5v5" : "Mostrar TAB 5v5"}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
 
               {/* Intervenção Tática do Coach — aparece SOMENTE quando o clube controlado pelo usuário está jogando */}
               {userSide ? (
@@ -1762,6 +2091,57 @@ export function LiveFinalModal({
               )}
             </div>
           ) : null}
+          {/* Placar TAB Ao Vivo dos 10 Jogadores (Campeão, Nível, KDA, CS, Ouro e Itens) */}
+          {!isCs2 && showLiveTab && snapshot.playersA && snapshot.playersB ? (
+            <div className="md:col-span-5 grid grid-cols-1 gap-2 lg:grid-cols-2">
+              {[
+                { label: teamA.tag, isBlue: currentPlan.lolReport?.blueSide === "a", list: snapshot.playersA },
+                { label: teamB.tag, isBlue: currentPlan.lolReport?.blueSide === "b", list: snapshot.playersB },
+              ].map((side) => (
+                <div
+                  key={side.label}
+                  className="overflow-hidden rounded-lg border border-border/60 bg-black/50"
+                >
+                  <div className="flex items-center justify-between border-b border-border/40 bg-black/60 px-2.5 py-1 font-mono text-[10px]">
+                    <span className="font-bold text-bone">
+                      {side.label}{" "}
+                      <span className={side.isBlue ? "text-sky-300" : "text-rose-300"}>
+                        ({side.isBlue ? "BLUE" : "RED"})
+                      </span>
+                    </span>
+                    <span className="text-[9px] text-muted-foreground">CAMP · KDA · CS · OURO · ITENS</span>
+                  </div>
+                  <div className="divide-y divide-border/25 font-mono text-[10px]">
+                    {side.list.map((p) => (
+                      <div
+                        key={`${side.label}-${p.role}`}
+                        className="flex items-center justify-between gap-1.5 px-2.5 py-1 hover:bg-white/5"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="w-7 shrink-0 text-[9px] font-bold uppercase text-muted-foreground">
+                            {p.role === "jungle" ? "JNG" : p.role === "support" ? "SUP" : p.role.toUpperCase()}
+                          </span>
+                          <span className="truncate font-semibold text-bone">{p.ign}</span>
+                          <span className="truncate text-[9px] text-sky-300/90">
+                            {p.champion} <span className="text-muted-foreground">Lv{p.level}</span>
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2 text-[10px] tabular-nums">
+                          <span className="font-bold text-bone">
+                            {p.kills}/{p.deaths}/{p.assists}
+                          </span>
+                          <span className="w-8 text-right text-muted-foreground">{p.cs}cs</span>
+                          <span className="w-10 text-right text-gold">{(p.gold / 1000).toFixed(1)}k</span>
+                          <span className="w-7 text-right text-emerald-300">{p.items}it</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
           {/* Lado Esquerdo: Narração ao Vivo */}
           <div className="flex flex-col md:col-span-3">
             <h4 className="mb-2 flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-widest text-gold">
@@ -1816,13 +2196,23 @@ export function LiveFinalModal({
                         </span>
                         <TeamLogo team={wTeam} size={20} />
                         <div>
-                          <div className="font-bold text-bone">{wTeam.tag} venceu</div>
+                          <div className="flex flex-wrap items-center gap-1 font-bold text-bone">
+                            <span>{wTeam.tag} venceu</span>
+                            {m.wasUpset ? (
+                              <span className="rounded bg-amber-500/20 px-1 text-[8px] font-bold text-amber-300">ZEBRA</span>
+                            ) : null}
+                            {m.hadBaronSteal ? (
+                              <span className="rounded bg-purple-500/20 px-1 text-[8px] font-bold text-purple-300">STEAL</span>
+                            ) : m.wasComeback ? (
+                              <span className="rounded bg-emerald-500/20 px-1 text-[8px] font-bold text-emerald-300">VIRADA</span>
+                            ) : null}
+                          </div>
                           <div className="text-[10px] text-muted-foreground">{m.detail}</div>
                         </div>
                       </div>
                       {m.mvpName ? (
-                        <span className="rounded bg-gold/15 px-1.5 py-0.5 font-mono text-[10px] text-gold">
-                          ★ {m.mvpName}
+                        <span className="rounded bg-gold/15 px-1.5 py-0.5 font-mono text-[10px] text-gold whitespace-nowrap">
+                          ★ {m.mvpName}{m.mvpChampion ? ` (${m.mvpChampion})` : ""}
                         </span>
                       ) : null}
                     </div>
