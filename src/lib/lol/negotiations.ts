@@ -213,6 +213,7 @@ export function evaluateBuyNegotiationRound(params: {
   buyerStrength: number;
   buyerTitles: number;
   buyerIsSerieB: boolean;
+  buyerGoldenRoadCount?: number;
   reluctanceReason?: string;
   offer: BuyOfferPackage;
   round: number;
@@ -229,6 +230,7 @@ export function evaluateBuyNegotiationRound(params: {
     buyerStrength,
     buyerTitles,
     buyerIsSerieB,
+    buyerGoldenRoadCount = 0,
     reluctanceReason,
     offer,
     round,
@@ -329,7 +331,8 @@ export function evaluateBuyNegotiationRound(params: {
   // 3) AVALIAÇÃO DO PROJETO ESPORTIVO (checa contra força REAL do clube!)
   let projectScore = 0;
   let projectOk = true;
-  const isStrongClub = buyerStrength >= 82 || buyerTitles >= 2;
+  const hasGoldenRoad = buyerGoldenRoadCount > 0;
+  const isStrongClub = buyerStrength >= 82 || buyerTitles >= 2 || hasGoldenRoad;
   if (offer.projectPitch === "worlds_title") {
     if (buyerIsSerieB || buyerStrength < 74) {
       projectScore = -22; // Blefe detectado!
@@ -407,7 +410,9 @@ export function evaluateBuyNegotiationRound(params: {
   const weightedFinance = Math.round(financeScore * (0.7 + profile.moneyWeight * 0.5));
   const financeOk = effectiveRatio >= (reluctanceReason ? 1.12 : 0.96);
 
-  const totalScore = 50 + roleScore + projectScore + clausesScore + weightedFinance;
+  // Privilégio de Imortal da Golden Road: +12 de aura de prestígio global em negociações
+  const goldenRoadAura = hasGoldenRoad ? 12 : 0;
+  const totalScore = 50 + roleScore + projectScore + clausesScore + weightedFinance + goldenRoadAura;
   const hardBlocker =
     !roleOk ||
     (profile.id === "title_hunter" && !projectOk) ||
@@ -419,11 +424,14 @@ export function evaluateBuyNegotiationRound(params: {
       decision: "accept",
       speaker: "Agente & Jogador",
       mood: totalScore >= 90 ? "Empolgado" : "Convencido",
-      quote:
-        totalScore >= 90
+      quote: hasGoldenRoad
+        ? `Quando um clube imortal da Golden Road como a ${buyerTeamName} chama, é impossível ignorar o peso dessa camisa. ${player.ign} aceita assinar agora!`
+        : totalScore >= 90
           ? `Fechado! A proposta da ${buyerTeamName} acertou em cheio no papel, no projeto e nas condições. ${player.ign} está pronto para assinar agora!`
           : `Conversamos bastante e o pacote faz sentido. ${player.ign} aceita o projeto da ${buyerTeamName} nesses termos.`,
-      reasoning: `Perfil ${profile.label}: todos os pilares principais foram atendidos (score ${totalScore}/100).`,
+      reasoning: `Perfil ${profile.label}: todos os pilares principais foram atendidos${
+        hasGoldenRoad ? " (+12 Aura Golden Road)" : ""
+      } (score ${totalScore}/100).`,
       nextPatience: Math.min(100, currentPatience + 8),
       score: Math.min(100, totalScore),
       breakdown: { clubOk, roleOk, projectOk, clausesOk, financeOk },

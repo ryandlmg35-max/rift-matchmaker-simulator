@@ -44,6 +44,7 @@ import { canonicalTournamentName, extractSeasonFromChampName } from "@/lib/lol/i
 import { useStore } from "@/lib/lol/store";
 import { computeTeamDivisionMovements } from "@/lib/lol/promotion";
 import { getPlayerCareerAwards } from "@/lib/lol/mvp";
+import { getTeamGoldenRoads } from "@/lib/lol/golden-road";
 import {
   buildSimulatorUniverseContext,
   evaluateContractWithAI,
@@ -205,6 +206,11 @@ export function TeamProfileDrawer({
       .find((t) => t.name.trim().toLowerCase() === normKey) ??
     team;
 
+  const teamGoldenRoad = useMemo(
+    () => getTeamGoldenRoads(liveTeam.name, effectiveChampionships, activeGame),
+    [liveTeam.name, effectiveChampionships, activeGame],
+  );
+
   const roster = liveTeam.roster && liveTeam.roster.length > 0
     ? liveTeam.roster
     : isEffectiveManage
@@ -337,6 +343,7 @@ export function TeamProfileDrawer({
       buyerStrength: currentStrength,
       buyerTitles: careerEntry?.titles ?? 0,
       buyerIsSerieB: isSerieB,
+      buyerGoldenRoadCount: teamGoldenRoad.records.length,
       reluctanceReason: negotiatingItem.status === "uninterested" ? negotiatingItem.reason : undefined,
       offer: {
         offeredBuyoutK: negotiatingItem.isFree ? 0 : offeredBuyout,
@@ -1432,6 +1439,56 @@ export function TeamProfileDrawer({
           {/* TAB 1: TROFÉUS */}
           {activeTab === "trophies" && (
             <div className="space-y-4">
+              {teamGoldenRoad.records.length > 0 ? (
+                <div className="rounded-xl border-2 border-gold/70 bg-gradient-to-r from-amber-500/20 via-yellow-400/15 to-amber-500/20 p-4 text-gold shadow-[0_0_20px_rgba(234,179,8,0.2)] space-y-2">
+                  <div className="flex items-center gap-3">
+                    <Trophy className="h-8 w-8 shrink-0 text-gold" />
+                    <div>
+                      <h4 className="font-display text-sm font-black uppercase tracking-wider">
+                        ✨ Imortal da Golden Road ({teamGoldenRoad.records.map((r) => r.year).join(", ")})
+                      </h4>
+                      <p className="text-xs text-amber-100/90">
+                        Venceu os 2 Splits da Liga Local, o MSI e o Worlds no mesmo ano.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 font-mono text-[10px] text-amber-200">
+                    <span className="rounded border border-gold/50 bg-black/40 px-2 py-0.5">
+                      👑 Privilégio: +12 Aura de Prestígio em Negociações
+                    </span>
+                    <span className="rounded border border-gold/50 bg-black/40 px-2 py-0.5">
+                      ✨ Badge Global ✨ GR nas Tabelas e Ranking
+                    </span>
+                  </div>
+                </div>
+              ) : teamGoldenRoad.currentTracker && teamGoldenRoad.currentTracker.legsCount >= 1 ? (
+                <div className="rounded-xl border border-gold/40 bg-gold/10 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between font-mono text-[11px] font-bold uppercase text-gold">
+                    <span>🔥 Corrida pela Golden Road ({teamGoldenRoad.currentTracker.year})</span>
+                    <span>{teamGoldenRoad.currentTracker.legsCount}/4 Títulos</span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5 font-mono text-[10px]">
+                    {[
+                      { label: "Split 1", done: teamGoldenRoad.currentTracker.localSplitsWon.length >= 1 },
+                      { label: "Split 2", done: teamGoldenRoad.currentTracker.localSplitsWon.length >= 2 },
+                      { label: "MSI", done: teamGoldenRoad.currentTracker.hasMsi },
+                      { label: "Worlds", done: teamGoldenRoad.currentTracker.hasWorlds },
+                    ].map((leg) => (
+                      <div
+                        key={leg.label}
+                        className={`rounded border px-2 py-1 text-center font-bold ${
+                          leg.done
+                            ? "border-gold/60 bg-gold/20 text-gold"
+                            : "border-white/10 bg-black/30 text-muted-foreground"
+                        }`}
+                      >
+                        {leg.done ? "✓" : "○"} {leg.label}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
               {titleList.length >= 3 ? (
                 <div className="flex items-center gap-3 rounded-xl border border-gold/50 bg-gold/15 p-4 text-gold">
                   <Award className="h-8 w-8 shrink-0" />

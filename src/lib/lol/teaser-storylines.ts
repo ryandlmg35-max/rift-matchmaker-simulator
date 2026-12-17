@@ -1,5 +1,6 @@
 import type { CareerLedger, Championship, GameId, Team } from "./types";
 import { canonicalTournamentName, normalizeRegion } from "./international";
+import { computeGoldenRoads } from "./golden-road";
 
 export interface MatchStorylineDossier {
   regionA: string;
@@ -204,6 +205,45 @@ export function buildMatchStorylineDossier(params: {
   const storylineFacts: string[] = [];
   const badges: string[] = [];
 
+  // Detecção de GOLDEN ROAD (a 1 vitória de completar o ano perfeito no Worlds, ou clube já Imortal!)
+  const grSummary = computeGoldenRoads(championships, game);
+  const isWorlds = /\bworlds?\b|mundial/i.test(championship.name) && !/copa do mundo|world cup/i.test(championship.name);
+  const grTrackerA = grSummary.trackerByTeamYear.get(`${keyA}|${currentYear}`);
+  const grTrackerB = grSummary.trackerByTeamYear.get(`${keyB}|${currentYear}`);
+  const chasingGoldenRoadA = Boolean(
+    isWorlds && isGrandFinal && grTrackerA && grTrackerA.localSplitsWon.length >= 2 && grTrackerA.hasMsi && !grTrackerA.hasWorlds,
+  );
+  const chasingGoldenRoadB = Boolean(
+    isWorlds && isGrandFinal && grTrackerB && grTrackerB.localSplitsWon.length >= 2 && grTrackerB.hasMsi && !grTrackerB.hasWorlds,
+  );
+  const pastGrA = grSummary.byTeam.get(keyA) ?? [];
+  const pastGrB = grSummary.byTeam.get(keyB) ?? [];
+
+  if (chasingGoldenRoadA) {
+    storylineFacts.push(
+      `GOLDEN ROAD EM JOGO: ${teamA.name} já venceu os 2 splits locais e o MSI em ${currentYear} — está a EXATAMENTE 1 VITÓRIA de completar a lendária GOLDEN ROAD (ganhar tudo no ano)!`,
+    );
+    badges.push(`✨ ${teamA.tag} VALE GOLDEN ROAD!`);
+  }
+  if (chasingGoldenRoadB) {
+    storylineFacts.push(
+      `GOLDEN ROAD EM JOGO: ${teamB.name} já venceu os 2 splits locais e o MSI em ${currentYear} — está a EXATAMENTE 1 VITÓRIA de completar a lendária GOLDEN ROAD (ganhar tudo no ano)!`,
+    );
+    badges.push(`✨ ${teamB.tag} VALE GOLDEN ROAD!`);
+  }
+  if (pastGrA.length > 0) {
+    storylineFacts.push(
+      `IMORTAL DA GOLDEN ROAD: ${teamA.name} carrega o status lendário de já ter completado a Golden Road (${pastGrA.map((r) => r.year).join(", ")}).`,
+    );
+    badges.push(`👑 ${teamA.tag} Imortal Golden Road`);
+  }
+  if (pastGrB.length > 0) {
+    storylineFacts.push(
+      `IMORTAL DA GOLDEN ROAD: ${teamB.name} carrega o status lendário de já ter completado a Golden Road (${pastGrB.map((r) => r.year).join(", ")}).`,
+    );
+    badges.push(`👑 ${teamB.tag} Imortal Golden Road`);
+  }
+
   if (isIntl && sameRegionDuel && sharedRegion) {
     if (dA.neverWon && tournamentEditionsCount >= 2) {
       storylineFacts.push(
@@ -291,7 +331,13 @@ export function buildMatchStorylineDossier(params: {
   let monologue = "";
   let keyStoryline = "";
 
-  if (isIntl && isGrandFinal && sameRegionDuel && sharedRegion) {
+  if (chasingGoldenRoadA || chasingGoldenRoadB) {
+    const grTeam = chasingGoldenRoadA ? teamA : teamB;
+    const spoilerTeam = chasingGoldenRoadA ? teamB : teamA;
+    title = `${grTeam.tag}: VALENDO A GOLDEN ROAD`;
+    monologue = `Dois splits locais. O MSI. Agora falta apenas um degrau para a imortalidade absoluta em ${currentYear}. ${grTeam.name} entra na Grande Final de ${championship.name} a uma série de completar a lendária Golden Road — e só ${spoilerTeam.name} pode impedir a história perfeita.`;
+    keyStoryline = `${grTeam.tag} a 1 vitória de fechar a Golden Road perfeita de ${currentYear} contra ${spoilerTeam.tag}.`;
+  } else if (isIntl && isGrandFinal && sameRegionDuel && sharedRegion) {
     if (dA.neverWon && tournamentEditionsCount >= 2) {
       title = `A ERA DA ${sharedRegion} CHEGOU`;
       monologue = `Durante ${tournamentEditionsCount} edições o mundo duvidou da ${sharedRegion}. Hoje, ${teamA.name} e ${teamB.name} transformam a Grande Final de ${championship.name} em uma guerra civil histórica — liderados por ${leadA} e ${leadB}, eles já garantiram o primeiro troféu da região.`;

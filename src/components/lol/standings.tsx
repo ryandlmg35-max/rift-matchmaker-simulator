@@ -4,6 +4,8 @@ import type { FranchiseGovernance, Phase, Group, Team } from "@/lib/lol/types";
 import { rankGroupStandings, type StandingsRow } from "@/lib/lol/generate";
 import { rosterStrength } from "@/lib/lol/players";
 import { isFranchiseTeam } from "@/lib/lol/promotion";
+import { computeGoldenRoads } from "@/lib/lol/golden-road";
+import { useStore } from "@/lib/lol/store";
 import { TeamLogo } from "./team-logo";
 import { TeamRosterInline } from "./team-roster-inline";
 
@@ -45,6 +47,11 @@ export const StandingsTable = memo(function StandingsTable({
    */
   classification?: Record<string, "qualified" | "eliminated">;
 }) {
+  const { championships } = useStore();
+  const goldenRoadByTeam = useMemo(
+    () => computeGoldenRoads(championships, teams[0]?.game ?? "lol").byTeam,
+    [championships, teams],
+  );
   const rows = useMemo(() => computeStandings(phase, group), [phase, group]);
   const teamById = useMemo(() => Object.fromEntries(teams.map((t) => [t.id, t])), [teams]);
   const relegateSet = useMemo(() => new Set(relegateTeamIds ?? []), [relegateTeamIds]);
@@ -139,8 +146,22 @@ export const StandingsTable = memo(function StandingsTable({
                       <div className="flex items-center gap-2">
                         <TeamLogo team={t} size={26} />
                         <div className="flex flex-col leading-tight">
-                          <span className="font-display text-base uppercase tracking-wider text-bone">
+                          <span className="inline-flex items-center gap-1.5 font-display text-base uppercase tracking-wider text-bone">
                             {t?.name}
+                            {(() => {
+                              const gr = t?.name
+                                ? goldenRoadByTeam.get(t.name.trim().toLowerCase())
+                                : undefined;
+                              if (!gr || gr.length === 0) return null;
+                              return (
+                                <span
+                                  title={`✨ Imortal da Golden Road (${gr.map((r) => r.year).join(", ")}) — Venceu 2 Splits + MSI + Worlds no mesmo ano`}
+                                  className="rounded border border-gold/70 bg-gradient-to-r from-amber-500/25 via-yellow-400/25 to-amber-500/25 px-1.5 py-0.5 font-mono text-[9px] font-black uppercase tracking-wider text-gold shadow-[0_0_8px_rgba(234,179,8,0.35)]"
+                                >
+                                  ✨ GR{gr.length > 1 ? ` ×${gr.length}` : ""}
+                                </span>
+                              );
+                            })()}
                           </span>
                           <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
                             {t?.tag}

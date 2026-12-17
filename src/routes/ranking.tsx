@@ -10,6 +10,7 @@ import { TeamProfileDrawer } from "@/components/lol/team-profile-drawer";
 import { Button } from "@/components/ui/button";
 import { LolGoatsView } from "@/components/lol/lol-goats-view";
 import { computeHeadToHead } from "@/lib/lol/h2h";
+import { computeGoldenRoads } from "@/lib/lol/golden-road";
 
 type Search = { game?: "lol" | "cs2"; tab?: "hall" | "goats" };
 
@@ -191,6 +192,10 @@ function RankingPage() {
 
   const h2hTeamA = allWorldTeams.find((t) => t.name.trim().toLowerCase() === effectiveKeyA) ?? null;
   const h2hTeamB = allWorldTeams.find((t) => t.name.trim().toLowerCase() === effectiveKeyB) ?? null;
+  const goldenRoads = useMemo(
+    () => computeGoldenRoads(championships, game),
+    [championships, game],
+  );
 
   const h2hStats = useMemo(() => {
     if (!h2hTeamA || !h2hTeamB || h2hTeamA.name.toLowerCase() === h2hTeamB.name.toLowerCase()) {
@@ -298,6 +303,86 @@ function RankingPage() {
             <RotateCcw className="h-3.5 w-3.5" /> Zerar tudo e recomeçar
           </button>
         </div>
+
+        {/* Imortais da Golden Road & Corrida do Ano */}
+        {game === "lol" && (goldenRoads.completed.length > 0 || goldenRoads.activeChasers.length > 0) ? (
+          <section className="rounded-xl border-2 border-gold/70 bg-gradient-to-br from-amber-500/15 via-black/70 to-yellow-500/10 p-5 shadow-[0_0_25px_rgba(234,179,8,0.18)] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/30 pb-3">
+              <div className="flex items-center gap-2.5">
+                <Crown className="h-6 w-6 text-gold" />
+                <div>
+                  <h2 className="font-display text-2xl font-black uppercase tracking-widest text-gold">
+                    ✨ Imortais da Golden Road
+                  </h2>
+                  <p className="font-mono text-[11px] text-amber-200/80">
+                    2 Splits da Liga Local + MSI + Worlds no mesmo ano · Privilégio: Aura Imortal (+12 prestígio em negociações) &amp; destaque global
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full border border-gold/60 bg-gold/20 px-3 py-1 font-mono text-xs font-bold text-gold">
+                {goldenRoads.completed.length} Golden Road{goldenRoads.completed.length === 1 ? "" : "s"} na história
+              </span>
+            </div>
+
+            {goldenRoads.completed.length > 0 ? (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {goldenRoads.completed.map((rec) => (
+                  <div
+                    key={`${rec.teamName}-${rec.year}`}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-gold/60 bg-black/55 p-3.5 shadow-[0_0_15px_rgba(234,179,8,0.15)]"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <TeamLogo
+                        team={teamFromCareer({ name: rec.teamName, tag: rec.teamTag, logo: rec.teamLogo })}
+                        size={38}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate font-display text-lg font-black uppercase tracking-wider text-gold">
+                            {rec.teamName}
+                          </span>
+                          <span className="rounded bg-gold px-1.5 py-0.5 font-mono text-[10px] font-black text-ink">
+                            {rec.year}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 font-mono text-[10px] text-amber-100/80">
+                          {rec.leagueName} (2+ Splits) · MSI · Worlds
+                        </div>
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-xl" title="Golden Road Completa">
+                      🏆
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            {goldenRoads.activeChasers.length > 0 ? (
+              <div className="space-y-2">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-amber-300">
+                  🔥 Na Corrida pela Golden Road ({goldenRoads.latestYear})
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {goldenRoads.activeChasers.slice(0, 4).map((ch) => (
+                    <div
+                      key={`${ch.teamName}-${ch.year}`}
+                      className="flex items-center gap-2 rounded-lg border border-gold/35 bg-black/50 px-3 py-1.5 font-mono text-xs"
+                    >
+                      <span className="font-bold text-bone">{ch.teamName}</span>
+                      <span className="text-gold font-bold">{ch.legsCount}/4</span>
+                      <span className="text-[10px] text-muted-foreground">
+                        ({ch.localSplitsWon.length >= 1 ? "S1✓" : "S1○"} ·{" "}
+                        {ch.localSplitsWon.length >= 2 ? "S2✓" : "S2○"} ·{" "}
+                        {ch.hasMsi ? "MSI✓" : "MSI○"} · {ch.hasWorlds ? "WLD✓" : "WLD○"})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
 
         {/* Gráfico Interativo de Evolução Regional */}
         <section>
@@ -824,9 +909,23 @@ function RankingPage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
                         <TeamLogo team={teamFromCareer(stats)} size={28} />
-                        <span className="font-display text-lg uppercase tracking-wider text-bone group-hover:text-gold transition-colors">
-                          {stats.tag ? `${stats.tag} · ` : ""}
-                          {stats.name}
+                        <span className="inline-flex flex-wrap items-center gap-2 font-display text-lg uppercase tracking-wider text-bone group-hover:text-gold transition-colors">
+                          <span>
+                            {stats.tag ? `${stats.tag} · ` : ""}
+                            {stats.name}
+                          </span>
+                          {(() => {
+                            const gr = goldenRoads.byTeam.get(stats.name.trim().toLowerCase());
+                            if (!gr || gr.length === 0) return null;
+                            return (
+                              <span
+                                title={`Imortal da Golden Road (${gr.map((r) => r.year).join(", ")})`}
+                                className="rounded border border-gold/70 bg-gold/20 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wider text-gold shadow-[0_0_8px_rgba(234,179,8,0.3)]"
+                              >
+                                ✨ GOLDEN ROAD{gr.length > 1 ? ` ×${gr.length}` : ""}
+                              </span>
+                            );
+                          })()}
                         </span>
                       </div>
                     </td>
