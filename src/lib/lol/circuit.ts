@@ -1486,6 +1486,16 @@ export function ensureDefaultLoLInternationalChampionships(
   const result = [...existing];
   const lolChamps = result.filter((c) => (c.game ?? "lol") === "lol");
 
+  // Torneios secundários removidos da criação automática na tela principal
+  // (continuam no circuito/histórico se já existirem, mas não são recriados no F5).
+  const SKIP_AUTO_SEED_IDS = new Set([
+    "rift-rivals",
+    "global-masters",
+    "supercopa",
+    "global-open-64",
+    "underdogs-cup",
+  ]);
+
   for (const def of ANNUAL_CIRCUIT) {
     const careerHistory = buildHistoryFromCareerTitles(def, career);
     const existingIdx = result.findIndex(
@@ -1502,6 +1512,8 @@ export function ensureDefaultLoLInternationalChampionships(
       }
       continue;
     }
+
+    if (SKIP_AUTO_SEED_IDS.has(def.id)) continue;
 
     // Cria o torneio internacional oficial configurado, pronto para o usuário puxar os times
     const fullName = `${def.name} ${year}`;

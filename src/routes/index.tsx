@@ -172,8 +172,13 @@ function Index() {
   const isWorldCupChamp = (c: { name?: string; logo?: string }) =>
     /copa do mundo|world cup|seleções|selecoes/i.test(c.name ?? "") ||
     c.logo === "/logos/world-cup-lol.jpg";
+  // Oculta da tela principal os 5 torneios secundários solicitados (sem apagar dados nem histórico).
+  const isHiddenFromHome = (c: { name?: string }) =>
+    /rift rivals|global masters|supercopa intercontinental|rift masters|copa dos desafiantes/i.test(
+      c.name ?? "",
+    );
   const allVisible = championships
-    .filter((c) => (c.game ?? "lol") === game)
+    .filter((c) => (c.game ?? "lol") === game && !isHiddenFromHome(c))
     .filter(isHomeChampionshipVisible)
     .slice()
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
