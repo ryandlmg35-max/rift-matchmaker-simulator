@@ -12,6 +12,7 @@ import type {
 import { uid } from "./generate";
 import { detectEliteEventType, inferTeamRegion, normalizeRegion } from "./international";
 import { effectiveRating, ensureRoster, rosterAverageAttrs } from "./players";
+import { simulateMapByPlayers } from "./match-engine";
 
 export const NEUTRAL_FORM = 50;
 
@@ -113,6 +114,8 @@ export interface MatchSimulationContext {
   rosterB?: Player[];
   teamA?: Team;
   teamB?: Team;
+  formA?: number;
+  formB?: number;
 }
 
 /**
@@ -222,8 +225,45 @@ export function simulateSeriesGames(
   const attrsA = ctx?.rosterA ? rosterAverageAttrs(ctx.rosterA) : undefined;
   const attrsB = ctx?.rosterB ? rosterAverageAttrs(ctx.rosterB) : undefined;
 
+  const hasFullRosters =
+    Boolean(ctx?.rosterA && ctx.rosterA.length >= 5) &&
+    Boolean(ctx?.rosterB && ctx.rosterB.length >= 5);
+
   while (scoreA < needed && scoreB < needed) {
     const gameNum = scoreA + scoreB + 1;
+    const isEliminationGame = scoreA === needed - 1 || scoreB === needed - 1;
+    const lastWinner = history.length > 0 ? history[history.length - 1] : undefined;
+
+    // MOTOR REAL DE 10 JOGADORES:
+    // Quando ambos os elencos existem, cada mapa é jogado em 4 fases reais
+    // (Draft → Fase de Rotas 1v1/2v2/Jungle → Macro & Objetivos → Teamfights/Barão/Ancião)
+    // decididas pelos 10 jogadores, sem depender de uma rolagem simples de %.
+    if (hasFullRosters && ctx) {
+      const mapOutcome = simulateMapByPlayers({
+        rosterA: ctx.rosterA,
+        rosterB: ctx.rosterB,
+        teamA: ctx.teamA,
+        teamB: ctx.teamB,
+        isIntl: ctx.isIntl,
+        isPlayoff: ctx.isPlayoff,
+        isFinal: ctx.isFinal,
+        isEliteEvent: ctx.isEliteEvent,
+        formA: ctx.formA,
+        formB: ctx.formB,
+        gameNumber: gameNum,
+        isEliminationGame,
+        lastWinner,
+      });
+      if (mapOutcome.winner === "a") {
+        scoreA++;
+        history.push("a");
+      } else {
+        scoreB++;
+        history.push("b");
+      }
+      continue;
+    }
+
     let gameProbA = probA;
 
     // ADAPTAÇÃO INTRA-SÉRIE + LADO AZUL PÓS-DERROTA:
@@ -352,6 +392,8 @@ export function simulateForMatch(
     rosterB,
     teamA,
     teamB,
+    formA: m[match.teamAId]?.form ?? NEUTRAL_FORM,
+    formB: m[match.teamBId]?.form ?? NEUTRAL_FORM,
   };
 
   const probA = winProbability(
