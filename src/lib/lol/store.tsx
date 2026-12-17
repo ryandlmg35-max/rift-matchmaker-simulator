@@ -4753,8 +4753,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       }
       const archived = archiveCompletedChampions(meritRes.championship);
-      const { next, externalUpdates } = advanceChampionshipWithGlobalMarket(archived, careerRef.current, prev);
-      if (!next) return prev;
+      // Registra o snapshot de V-D deste split por time (mantém os últimos 8 splits para a janela de 4 splits do CBLOL)
+      const splitRecords: Record<string, { w: number; l: number }> = {};
+      const teamNameById = new Map<string, string>();
+      for (const t of [...archived.teams, ...(archived.formerTeams ?? [])]) {
+        teamNameById.set(t.id, t.name.trim().toLowerCase());
+      }
+      for (const p of archived.phases) {
+        for (const m of p.matches) {
+          if (!m.winnerId || !m.teamAId || !m.teamBId || m.bye) continue;
+          const wName = teamNameById.get(m.winnerId);
+          const loserId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
+          const lName = teamNameById.get(loserId);
+          if (wName) {
+            splitRecords[wName] = splitRecords[wName] ?? { w: 0, l: 0 };
+            splitRecords[wName].w += 1;
+          }
+          if (lName) {
+            splitRecords[lName] = splitRecords[lName] ?? { w: 0, l: 0 };
+            splitRecords[lName].l += 1;
+          }
+        }
+      }
+      const nextSplitHistory =
+        Object.keys(splitRecords).length > 0
+          ? [
+              {
+                splitLabel: archived.season || `Split ${(archived.history?.length ?? 0) + 1}`,
+                savedAt: new Date().toISOString(),
+                records: splitRecords,
+              },
+              ...(archived.splitHistory ?? []),
+            ].slice(0, 8)
+          : archived.splitHistory;
+
+      const archivedWithSplitLog: Championship = {
+        ...archived,
+        splitHistory: nextSplitHistory,
+      };
+      const { next: rawNext, externalUpdates } = advanceChampionshipWithGlobalMarket(
+        archivedWithSplitLog,
+        careerRef.current,
+        prev,
+      );
+      if (!rawNext) return prev;
+      const next: Championship = { ...rawNext, splitHistory: nextSplitHistory };
       ok = true;
       setCareer((prevCareer) => {
         const sponsored = applyControlledSplitSponsor(

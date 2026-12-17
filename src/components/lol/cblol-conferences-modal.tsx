@@ -195,8 +195,9 @@ export function CblolConferencesModal({
     return map;
   }, [championship.phases]);
 
-  // Ranking automático dos PIORES times não-parceiros considerando TODOS os splits
-  // (histórico acumulado na carreira + campanha do split atual + títulos).
+  // Ranking automático dos PIORES times não-parceiros baseado na JANELA DOS ÚLTIMOS 4 SPLITS:
+  // O CBLOL dá 4 splits para um clube não-parceiro se estabilizar; só quem já completou 4 splits
+  // entra como elegível prioritário para corte!
   const worstNonPartners = useMemo(() => {
     const gameKey = (championship.game ?? "lol") as "lol" | "cs2";
     const ledger = career[gameKey] ?? {};
@@ -213,50 +214,97 @@ export function CblolConferencesModal({
       }
     }
 
+    const historySnapshots = championship.splitHistory ?? [];
+
     return championship.teams
       .filter((t) => !partnerSet.has(t.name.trim().toLowerCase()))
       .map((t) => {
-        const entry = ledger[t.name.trim().toLowerCase()];
+        const key = t.name.trim().toLowerCase();
+        const entry = ledger[key];
         const cW = curWins.get(t.id) ?? 0;
         const cL = curLosses.get(t.id) ?? 0;
-        // A carreira já credita partidas em tempo real; usa o maior entre carreira e split atual
-        const totalW = Math.max(entry?.wins ?? 0, cW);
-        const totalL = Math.max(entry?.losses ?? 0, cL);
-        const totalPlayed = totalW + totalL;
-        const winRate = totalPlayed > 0 ? totalW / totalPlayed : 0.5;
+        const hasCurrentSplit = cW + cL > 0;
+
+        // Reúne os últimos splits reais registrados para este time (até 4 splits no total)
+        const teamSplits: Array<{ label: string; w: number; l: number }> = [];
+        if (hasCurrentSplit) {
+          teamSplits.push({ label: championship.season || "Atual", w: cW, l: cL });
+        }
+        for (const snap of historySnapshots) {
+          if (teamSplits.length >= 4) break;
+          const rec = snap.records[key];
+          if (rec && rec.w + rec.l > 0) {
+            teamSplits.push({ label: snap.splitLabel, w: rec.w, l: rec.l });
+          }
+        }
+
+        let splitsCount = teamSplits.length;
+        let windowW = teamSplits.reduce((s, r) => s + r.w, 0);
+        let windowL = teamSplits.reduce((s, r) => s + r.l, 0);
+
+        // Bootstrap para saves antigos (antes do splitHistory existir):
+        // se o clube já jogou vários splits na carreira e ainda não há snapshots gravados,
+        // estima os splits faltantes até 4 pela média recente da carreira.
+        const careerPlayed = (entry?.wins ?? 0) + (entry?.losses ?? 0);
+        if (historySnapshots.length === 0 && careerPlayed > cW + cL) {
+          const priorGames = careerPlayed - (cW + cL);
+          const estPriorSplits = Math.min(4 - splitsCount, Math.max(1, Math.round(priorGames / 12)));
+          if (estPriorSplits > 0) {
+            const estWr = careerPlayed > 0 ? (entry?.wins ?? 0) / careerPlayed : 0.5;
+            const estGames = Math.min(priorGames, estPriorSplits * 12);
+            const estW = Math.round(estGames * estWr);
+            const estL = Math.max(0, estGames - estW);
+            windowW += estW;
+            windowL += estL;
+            splitsCount = Math.min(4, splitsCount + estPriorSplits);
+          }
+        }
+
+        const windowPlayed = windowW + windowL;
+        const winRate = windowPlayed > 0 ? windowW / windowPlayed : 0.5;
         const titles = entry?.titles ?? 0;
-        const points = entry?.points ?? 0;
         const alreadyReplaced = filledSlotIds.has(t.id);
-        // Score composto: quanto MENOR, PIOR o desempenho geral (mais risco de perder a vaga)
-        const compositeScore =
-          winRate * 100 +
-          titles * 18 +
-          Math.max(-20, Math.min(25, points * 0.15)) +
-          (cW - cL) * 1.5;
+        const eligibleForCut = splitsCount >= 4 && !alreadyReplaced;
+
+        // Score dos últimos 4 splits: quanto MENOR, PIOR o desempenho na janela de 4 splits
+        const windowScore = winRate * 100 + (cW - cL) * 0.8;
 
         return {
           team: t,
           conference: conferenceOf.get(t.id) ?? "Liga",
-          totalW,
-          totalL,
-          totalPlayed,
+          windowW,
+          windowL,
+          windowPlayed,
+          splitsCount,
+          eligibleForCut,
           winRatePct: Math.round(winRate * 100),
           curW: cW,
           curL: cL,
           titles,
-          points,
           alreadyReplaced,
-          compositeScore,
+          windowScore,
         };
       })
-      .sort(
-        (a, b) =>
-          a.compositeScore - b.compositeScore ||
+      .sort((a, b) => {
+        // Times que já completaram os 4 splits (elegíveis para corte) aparecem PRIMEIRO!
+        if (a.eligibleForCut !== b.eligibleForCut) return a.eligibleForCut ? -1 : 1;
+        return (
+          a.windowScore - b.windowScore ||
           a.winRatePct - b.winRatePct ||
-          a.titles - b.titles ||
-          a.totalW - b.totalW,
-      );
-  }, [championship.teams, championship.phases, championship.game, career, partnerSet, filledSlotIds, conferenceOf]);
+          a.windowW - b.windowW
+        );
+      });
+  }, [
+    championship.teams,
+    championship.phases,
+    championship.splitHistory,
+    championship.season,
+    championship.game,
+    career,
+    partnerSet,
+    filledSlotIds,
+    conferenceOf,
+  ]);
 
   // Exclui equipes parceiras E vagas que já receberam um novo clube neste split,
   // já ordenadas do PIOR para o MELHOR desempenho geral!
@@ -655,7 +703,7 @@ export function CblolConferencesModal({
                         .filter((r) => !r.alreadyReplaced)
                         .map((row, idx) => (
                           <option key={row.team.id} value={row.team.id}>
-                            #{idx + 1} Pior · {row.team.name} ({row.winRatePct}% WR · {row.totalW}V-{row.totalL}D · {row.conference})
+                            #{idx + 1} · {row.team.name} ({row.winRatePct}% WR · {row.windowW}V-{row.windowL}D · {row.splitsCount}/4 splits{row.eligibleForCut ? " · ELEGÍVEL CORTE" : " · Em Estabilização"})
                           </option>
                         ))}
                     </select>
@@ -663,23 +711,23 @@ export function CblolConferencesModal({
                 )}
               </div>
 
-              {/* Ranking Automático dos Piores Não-Parceiros (Todos os Splits) */}
+              {/* Ranking Automático dos Piores Não-Parceiros (Janela dos Últimos 4 Splits) */}
               {worstNonPartners.length > 0 && (
                 <div className="rounded-xl border border-red-500/35 bg-red-950/15 p-3.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-red-300">
                       <TrendingDown className="h-4 w-4" />
-                      Ranking dos Piores Não-Parceiros (Todos os Splits)
+                      Avaliação de 4 Splits · Piores Não-Parceiros
                     </div>
                     <span className="font-mono text-[10px] text-muted-foreground">
-                      Ordenado do pior para o melhor · Clique para marcar corte
+                      4 splits p/ estabilizar · Só quem fecha 4/4 entra na Zona de Corte
                     </span>
                   </div>
 
-                  <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                  <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
                     {worstNonPartners.map((row, idx) => {
                       const isSelected = effectiveOutId === row.team.id;
-                      const isDanger = idx < 3 && !row.alreadyReplaced;
+                      const isDanger = row.eligibleForCut && idx < 3;
                       return (
                         <div
                           key={row.team.id}
@@ -700,28 +748,37 @@ export function CblolConferencesModal({
                                   ? "bg-emerald-500/20 text-emerald-300"
                                   : isDanger
                                     ? "bg-red-500/25 text-red-300"
-                                    : "bg-white/10 text-muted-foreground"
+                                    : !row.eligibleForCut
+                                      ? "bg-sky-500/20 text-sky-300"
+                                      : "bg-white/10 text-muted-foreground"
                               }`}
                             >
                               {row.alreadyReplaced ? "NOVO" : `#${idx + 1}`}
                             </span>
                             <TeamLogo team={row.team} size={22} />
                             <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="truncate font-bold text-white">{row.team.name}</span>
-                                {isDanger ? (
-                                  <span className="rounded bg-red-500/20 px-1 py-0.5 font-mono text-[9px] font-bold uppercase text-red-300">
-                                    Zona de Corte
+                                {!row.alreadyReplaced && !row.eligibleForCut ? (
+                                  <span className="rounded border border-sky-400/40 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-sky-300">
+                                    🛡️ Estabilização ({row.splitsCount}/4 splits)
+                                  </span>
+                                ) : isDanger ? (
+                                  <span className="rounded border border-red-400/50 bg-red-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-red-300">
+                                    🔴 Zona de Corte (4/4 splits)
+                                  </span>
+                                ) : !row.alreadyReplaced ? (
+                                  <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-muted-foreground">
+                                    4/4 splits
                                   </span>
                                 ) : null}
                               </div>
                               <div className="font-mono text-[10px] text-muted-foreground">
-                                {row.conference} · Geral:{" "}
+                                {row.conference} · Últimos 4 splits:{" "}
                                 <strong className={row.winRatePct < 45 ? "text-red-300" : "text-white"}>
-                                  {row.totalW}V-{row.totalL}D ({row.winRatePct}%)
+                                  {row.windowW}V-{row.windowL}D ({row.winRatePct}%)
                                 </strong>
-                                {" · "}Split atual: {row.curW}V-{row.curL}D
-                                {row.titles > 0 ? ` · ${row.titles}🏆` : ""}
+                                {" · "}Atual: {row.curW}V-{row.curL}D
                               </div>
                             </div>
                           </div>

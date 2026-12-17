@@ -622,6 +622,12 @@ export interface Championship {
   conferencesEnabled?: boolean;
   /** Nomes normalizados das Equipes Parceiras (recebem 200M/mês e não perdem a vaga) */
   partnerTeamNames?: string[];
+  /** Histórico dos últimos splits (V-D por nome de time normalizado) para janela de avaliação de 4 splits */
+  splitHistory?: Array<{
+    splitLabel: string;
+    savedAt: string;
+    records: Record<string, { w: number; l: number }>;
+  }>;
   /** Sistema de momentum: forma por time (id do time → estado). */
   momentum?: Record<string, MomentumState>;
   /** Log de eventos narrativos de momentum (mais recentes primeiro). */
