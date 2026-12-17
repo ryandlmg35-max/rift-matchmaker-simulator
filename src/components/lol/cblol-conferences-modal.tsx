@@ -215,24 +215,45 @@ export function CblolConferencesModal({
     }
 
     const historySnapshots = championship.splitHistory ?? [];
+    const ledgerEntries = Object.entries(ledger);
 
     return championship.teams
       .filter((t) => !partnerSet.has(t.name.trim().toLowerCase()))
       .map((t) => {
         const key = t.name.trim().toLowerCase();
-        const entry = ledger[key];
+        const plainKey = normPlain(t.name);
+        const tagKey = (t.tag ?? "").trim().toUpperCase();
+        const entry =
+          ledger[key] ??
+          ledgerEntries.find(
+            ([k, v]) =>
+              normPlain(k) === plainKey ||
+              (tagKey.length >= 2 && (v.tag ?? "").trim().toUpperCase() === tagKey && normPlain(v.name).includes(plainKey)),
+          )?.[1];
+
         const cW = curWins.get(t.id) ?? 0;
         const cL = curLosses.get(t.id) ?? 0;
         const hasCurrentSplit = cW + cL > 0;
+
+        // Se o clube entrou recentemente via pedido de entrada no CBLOL (`joinedAtSplitCount`),
+        // só conta os splits realizados APÓS sua entrada na liga!
+        const eligibleSnapshots =
+          typeof t.joinedAtSplitCount === "number"
+            ? historySnapshots.slice(0, Math.max(0, historySnapshots.length - t.joinedAtSplitCount))
+            : historySnapshots;
 
         // Reúne os últimos splits reais registrados para este time (até 4 splits no total)
         const teamSplits: Array<{ label: string; w: number; l: number }> = [];
         if (hasCurrentSplit) {
           teamSplits.push({ label: championship.season || "Atual", w: cW, l: cL });
         }
-        for (const snap of historySnapshots) {
+        for (const snap of eligibleSnapshots) {
           if (teamSplits.length >= 4) break;
-          const rec = snap.records[key];
+          let rec = snap.records[key];
+          if (!rec) {
+            const matchKey = Object.keys(snap.records).find((rk) => normPlain(rk) === plainKey);
+            if (matchKey) rec = snap.records[matchKey];
+          }
           if (rec && rec.w + rec.l > 0) {
             teamSplits.push({ label: snap.splitLabel, w: rec.w, l: rec.l });
           }
@@ -242,16 +263,21 @@ export function CblolConferencesModal({
         let windowW = teamSplits.reduce((s, r) => s + r.w, 0);
         let windowL = teamSplits.reduce((s, r) => s + r.l, 0);
 
-        // Bootstrap para saves antigos (antes do splitHistory existir):
-        // se o clube já jogou vários splits na carreira e ainda não há snapshots gravados,
-        // estima os splits faltantes até 4 pela média recente da carreira.
-        const careerPlayed = (entry?.wins ?? 0) + (entry?.losses ?? 0);
-        if (historySnapshots.length === 0 && careerPlayed > cW + cL) {
-          const priorGames = careerPlayed - (cW + cL);
-          const estPriorSplits = Math.min(4 - splitsCount, Math.max(1, Math.round(priorGames / 12)));
+        // Bootstrap/recuperação para clubes veteranos de saves anteriores ao `splitHistory`
+        // (ou que tiveram splits resetados antes da gravação automática):
+        // só NÃO aplica para clubes recém-aprovados (`joinedAtSplitCount != null`), que têm 4 splits novos garantidos.
+        const isFreshApplicant = typeof t.joinedAtSplitCount === "number" || filledSlotIds.has(t.id);
+        const careerW = entry?.wins ?? 0;
+        const careerL = entry?.losses ?? 0;
+        const careerPlayed = careerW + careerL;
+        const unrecordedCareerGames = Math.max(0, careerPlayed - (windowW + windowL));
+
+        if (!isFreshApplicant && splitsCount < 4 && unrecordedCareerGames > 0) {
+          const missingSplits = 4 - splitsCount;
+          const estPriorSplits = Math.min(missingSplits, Math.max(1, Math.round(unrecordedCareerGames / 9)));
           if (estPriorSplits > 0) {
-            const estWr = careerPlayed > 0 ? (entry?.wins ?? 0) / careerPlayed : 0.5;
-            const estGames = Math.min(priorGames, estPriorSplits * 12);
+            const estWr = careerPlayed > 0 ? careerW / careerPlayed : 0.5;
+            const estGames = Math.min(unrecordedCareerGames, estPriorSplits * 10);
             const estW = Math.round(estGames * estWr);
             const estL = Math.max(0, estGames - estW);
             windowW += estW;

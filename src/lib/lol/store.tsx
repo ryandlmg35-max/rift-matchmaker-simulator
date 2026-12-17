@@ -368,6 +368,45 @@ function upsertIntlPlayerRecord(
   return { ...ledger, intlPlayers: map };
 }
 
+/**
+ * Grava o snapshot de V-D do split atual no `splitHistory` do campeonato antes
+ * de zerar ou avançar de temporada (mantém até 12 splits para a janela de 4 splits do CBLOL).
+ */
+function appendSplitHistorySnapshot(c: Championship): Championship["splitHistory"] {
+  const splitRecords: Record<string, { w: number; l: number }> = {};
+  const teamNameById = new Map<string, string>();
+  for (const t of [...c.teams, ...(c.formerTeams ?? []), ...(c.serieB?.teams ?? [])]) {
+    teamNameById.set(t.id, t.name.trim().toLowerCase());
+  }
+  for (const p of c.phases) {
+    for (const m of p.matches) {
+      if (!m.winnerId || !m.teamAId || !m.teamBId || m.bye) continue;
+      const wName = teamNameById.get(m.winnerId);
+      const loserId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
+      const lName = teamNameById.get(loserId);
+      if (wName) {
+        splitRecords[wName] = splitRecords[wName] ?? { w: 0, l: 0 };
+        splitRecords[wName].w += 1;
+      }
+      if (lName) {
+        splitRecords[lName] = splitRecords[lName] ?? { w: 0, l: 0 };
+        splitRecords[lName].l += 1;
+      }
+    }
+  }
+  if (Object.keys(splitRecords).length === 0) return c.splitHistory;
+  const splitLabel = c.season || `Split ${(c.history?.length ?? 0) + 1}`;
+  const prevHistory = c.splitHistory ?? [];
+  return [
+    {
+      splitLabel,
+      savedAt: new Date().toISOString(),
+      records: splitRecords,
+    },
+    ...prevHistory,
+  ].slice(0, 12);
+}
+
 export function creditMatch(
   ledger: CareerLedger,
   c: Championship,
@@ -3409,6 +3448,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           });
         }
         let updated = archiveCompletedChampions(meritRes.championship);
+        // Salva o snapshot real de V-D deste split ANTES de limpar os placares!
+        const nextSplitHistory = appendSplitHistorySnapshot(updated);
+        updated = { ...updated, splitHistory: nextSplitHistory };
         let momentum = updated.momentum ?? {};
         let log = updated.momentumLog ?? [];
         const revertAll = (phases: Phase[]) => {
@@ -4833,39 +4875,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       }
       const archived = archiveCompletedChampions(meritRes.championship);
-      // Registra o snapshot de V-D deste split por time (mantém os últimos 8 splits para a janela de 4 splits do CBLOL)
-      const splitRecords: Record<string, { w: number; l: number }> = {};
-      const teamNameById = new Map<string, string>();
-      for (const t of [...archived.teams, ...(archived.formerTeams ?? [])]) {
-        teamNameById.set(t.id, t.name.trim().toLowerCase());
-      }
-      for (const p of archived.phases) {
-        for (const m of p.matches) {
-          if (!m.winnerId || !m.teamAId || !m.teamBId || m.bye) continue;
-          const wName = teamNameById.get(m.winnerId);
-          const loserId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
-          const lName = teamNameById.get(loserId);
-          if (wName) {
-            splitRecords[wName] = splitRecords[wName] ?? { w: 0, l: 0 };
-            splitRecords[wName].w += 1;
-          }
-          if (lName) {
-            splitRecords[lName] = splitRecords[lName] ?? { w: 0, l: 0 };
-            splitRecords[lName].l += 1;
-          }
-        }
-      }
-      const nextSplitHistory =
-        Object.keys(splitRecords).length > 0
-          ? [
-              {
-                splitLabel: archived.season || `Split ${(archived.history?.length ?? 0) + 1}`,
-                savedAt: new Date().toISOString(),
-                records: splitRecords,
-              },
-              ...(archived.splitHistory ?? []),
-            ].slice(0, 8)
-          : archived.splitHistory;
+      const nextSplitHistory = appendSplitHistorySnapshot(archived);
 
       const archivedWithSplitLog: Championship = {
         ...archived,
@@ -5752,6 +5762,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       roster: mergedRoster,
       manualRoster: true,
       isPartner: false,
+      joinedAtSplitCount: champ.splitHistory?.length ?? 0,
       monthlyRevenueM: 8, // 96M/ano (cota reforçada de Vaga Aberta)
       parachuteActive: false,
       budget: applicant.startingBudgetK && applicant.startingBudgetK > 0 ? applicant.startingBudgetK : undefined,

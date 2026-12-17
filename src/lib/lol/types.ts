@@ -80,8 +80,10 @@ export interface Team {
   monthlyRevenueM?: number;
   /** True quando o clube caiu da Série A e recebe o paraquedas de 15M/mês na Série B */
   parachuteActive?: boolean;
-  /** True quando o clube é Equipe Parceira no formato de Conferências (recebe 200M/mês e tem vaga protegida). */
+  /** True quando o clube é Equipe Parceira no formato de Conferências (recebe 200M/ano e tem vaga protegida). */
   isPartner?: boolean;
+  /** Índice do histórico de splits em que o clube entrou via pedido no CBLOL (garante 4 splits reais de estabilização só para novatos). */
+  joinedAtSplitCount?: number;
 }
 
 export interface TransferNews {
