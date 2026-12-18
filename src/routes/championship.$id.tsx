@@ -1371,10 +1371,10 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/50 bg-amber-950/25 px-4 py-3">
                 <div>
                   <div className="font-display text-base font-bold uppercase tracking-wider text-amber-300">
-                    🏆 Copa Intercontinental · Mundial de Clubes de Fim de Ano
+                    🏆 Copa Intercontinental · Mundial de 6 Equipes (2 Américas · 2 Ásia · 2 Europa)
                   </div>
-                  <p className="text-[11px] font-mono text-amber-200/75">
-                    Ásia (LPL × LCP → LCK) · Américas (CBLOL × LCS) · Europa (LEC direto) → Grande Final MD5
+                  <p className="text-[11px] font-mono text-amber-200/80">
+                    Fase 1: Américas (CBLOL × LCS) · Ásia (LPL/LCK/LCP por 2 vagas) · Europa (2 finalistas da LEC direto) → Fase 2: Quartas (4 times) → Semis (Top 2 Campeões Continentais) → Final MD5
                   </p>
                 </div>
                 <button
@@ -1382,14 +1382,14 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                   onClick={() => {
                     const count = seedIntercontinentalFromChampions(championship.id);
                     if (count > 0) {
-                      toast.success(`🏆 ${count} campeões continentais classificados para a Copa Intercontinental!`);
+                      toast.success(`🏆 ${count} equipes puxadas para as Classificatórias & Mundial Intercontinental!`);
                     } else {
-                      toast.error("Nenhuma liga local encontrada para puxar os campeões.");
+                      toast.error("Nenhuma liga local encontrada para puxar os classificados.");
                     }
                   }}
                   className="rounded-lg border border-amber-400 bg-amber-500/20 px-4 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-amber-200 transition-colors hover:bg-amber-500/35"
                 >
-                  Puxar 6 Campeões Continentais
+                  Puxar Classificados Continentais
                 </button>
               </div>
             ) : null}

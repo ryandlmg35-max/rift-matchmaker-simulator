@@ -468,22 +468,35 @@ export const ANNUAL_CIRCUIT: CircuitEventDef[] = [
   {
     id: "intercontinental",
     name: "Copa Intercontinental",
-    shortName: "Intercontinental",
+    shortName: "Copa Intercontinental",
     month: 12, // Dezembro (Fechamento do ano pós-Worlds)
-    level: "minor",
+    level: "major",
     accentColor: "#f59e0b",
     logo: OFFICIAL_REGION_LOGOS.SuperCup,
-    category: "minor",
+    category: "major",
     cycle: 3,
-    qualifiesFrom: "Campeões das 6 Ligas (LCK · LPL · LCP · CBLOL · LCS · LEC)",
+    qualifiesFrom: "Américas (CBLOL × LCS) · Ásia (LPL · LCK · LCP) · Europa (2 Finalistas da LEC)",
     description:
-      "Mundial de Clubes de fim de ano! Ásia (LPL × LCP → LCK) e Américas (CBLOL × LCS) definem seus campeões continentais, a Europa entra direto com a campeã da LEC e os 3 continentes disputam a Grande Final Intercontinental em séries MD5.",
-    formatSummary: "Eliminatórias Continentais MD5 → Finais Continentais MD5 → Grande Final MD5",
+      "Mundial Intercontinental de 6 equipes (2 Américas, 2 Ásia, 2 Europa)! Classificatórias Continentais (Américas: CBLOL × LCS; Ásia: 3 campeões disputam 2 vagas; Europa: 2 finalistas da LEC direto) → Mundial de Eliminação Direta (Quartas com 4 times → Semis com os 2 campeões continentais melhor ranqueados → Final MD5).",
+    formatSummary: "Classificatórias Continentais → Mundial 6 Times (Quartas · Semis · Final MD5)",
     matchPatterns: ["copa intercontinental"],
-    suggestedTeamCount: 6,
+    suggestedTeamCount: 7,
     buildPhases: () => [
       {
-        name: "Copa Intercontinental",
+        name: "Classificatórias Continentais",
+        kind: "bracket",
+        config: {
+          kind: "bracket",
+          slots: 5,
+          type: "single",
+          defaultBestOf: 5,
+          finalBestOf: 5,
+          bracketReset: false,
+          mode: "auto",
+        },
+      },
+      {
+        name: "Mundial Intercontinental (6 Times)",
         kind: "bracket",
         config: {
           kind: "bracket",
@@ -503,94 +516,170 @@ export function isIntercontinentalChampName(name?: string): boolean {
   return /copa intercontinental/i.test(name ?? "");
 }
 
+function teamRankingScore(team: Team | undefined, career?: CareerLedger): number {
+  if (!team) return -1;
+  const entry = career?.lol?.[team.name.trim().toLowerCase()];
+  if (!entry) return 0;
+  return (entry.points ?? 0) * 1000 + (entry.rating ?? 50) * 10 + (entry.wins ?? 0);
+}
+
 /**
- * Monta a chave oficial de 5 séries MD5 da Copa Intercontinental:
- * - Rodada 0 (Eliminatórias Continentais): LPL × LCP (Pré-Ásia) e CBLOL × LCS (Final das Américas)
- * - Rodada 1 (Finais Continentais): LCK × Venc(LPL/LCP) (Final da Ásia) e LEC × Venc(CBLOL/LCS) (Europa × Américas)
- * - Rodada 2 (Grande Final Intercontinental): Campeão da Ásia × Venc(Europa/Américas)
+ * Monta as 2 fases oficiais da Copa Intercontinental:
+ *
+ * FASE 1 — Classificatórias Continentais (3 séries MD5):
+ * - Ásia (LPL, LCK, LCP -> 2 vagas): #2 Ásia × #3 Ásia na Semifinal da Ásia (perdedor eliminado);
+ *   Vencedor enfrenta #1 Ásia na Final Continental da Ásia (OS DOIS FINALISTAS avançam!).
+ * - Américas (CBLOL × LCS -> 2 vagas): Final Continental das Américas (OS DOIS FINALISTAS avançam!).
+ * - Europa (2 vagas): os 2 finalistas da LEC entram DIRETAMENTE na Fase 2!
+ *
+ * FASE 2 — Mundial Intercontinental (6 Equipes · Eliminação Direta MD5):
+ * - Quartas de Final (4 times disputam 2 vagas): 3º melhor campeão continental + 3 vices continentais.
+ * - Semifinais: entram de Bye os 2 campeões continentais com melhor desempenho no Ranking Global.
+ * - Grande Final Intercontinental (MD5): Campeão Intercontinental de League of Legends!
  */
-export function buildIntercontinentalPhases(teams: Team[]): Phase[] {
-  const byRegion = (reg: string) =>
-    teams.find((t) => (t.region ?? "").trim().toUpperCase() === reg);
+export function buildIntercontinentalPhases(teams: Team[], career?: CareerLedger): Phase[] {
   const used = new Set<string>();
-  const take = (reg: string): Team | undefined => {
-    const found = byRegion(reg);
-    if (found && !used.has(found.id)) {
+  const takeRegion = (reg: string): Team | undefined => {
+    const found = teams.find(
+      (t) => !used.has(t.id) && (t.region ?? "").trim().toUpperCase() === reg,
+    );
+    if (found) {
       used.add(found.id);
       return found;
     }
-    const fallback = teams.find((t) => !used.has(t.id));
-    if (fallback) {
-      used.add(fallback.id);
-      return fallback;
-    }
     return undefined;
   };
+  const takeFallback = (): Team | undefined => {
+    const fb = teams.find((t) => !used.has(t.id));
+    if (fb) used.add(fb.id);
+    return fb;
+  };
 
-  const lck = take("LCK");
-  const lpl = take("LPL");
-  const lcp = take("LCP");
-  const cblol = take("CBLOL");
-  const lcs = take("LCS");
-  const lec = take("LEC");
+  // Américas: CBLOL + LCS
+  const cblol = takeRegion("CBLOL") ?? takeFallback();
+  const lcs = takeRegion("LCS") ?? takeFallback();
 
-  const mAsiaPreId = uid();
-  const mAmericasId = uid();
+  // Ásia: LCK, LPL, LCP (melhor ranqueado entra direto na Final da Ásia; os outros 2 jogam a Semi da Ásia)
+  const asiaRaw = [takeRegion("LCK"), takeRegion("LPL"), takeRegion("LCP")].filter(
+    (t): t is Team => !!t,
+  );
+  while (asiaRaw.length < 3) {
+    const fb = takeFallback();
+    if (!fb) break;
+    asiaRaw.push(fb);
+  }
+  const asiaSorted = [...asiaRaw].sort(
+    (a, b) => teamRankingScore(b, career) - teamRankingScore(a, career),
+  );
+  const asiaSeed1 = asiaSorted[0];
+  const asiaSeed2 = asiaSorted[1];
+  const asiaSeed3 = asiaSorted[2];
+
+  // Europa: 2 finalistas da LEC (1º = Campeão Europeu, 2º = Vice Europeu) entram direto na Fase 2!
+  const lec1 = takeRegion("LEC") ?? takeFallback();
+  const lec2 = takeRegion("LEC") ?? takeFallback();
+  const europeDirectIds = [lec1?.id, lec2?.id].filter((id): id is string => !!id);
+
+  // Fase 1: Classificatórias Continentais
+  const mAsiaSemiId = uid();
   const mAsiaFinalId = uid();
-  const mSemiIntlId = uid();
-  const mGrandFinalId = uid();
+  const mAmericasFinalId = uid();
 
-  const matches: Phase["matches"] = [
+  const qualMatches: Phase["matches"] = [
     {
-      id: mAsiaPreId,
-      teamAId: lpl?.id ?? null,
-      teamBId: lcp?.id ?? null,
+      id: mAsiaSemiId,
+      teamAId: asiaSeed2?.id ?? null,
+      teamBId: asiaSeed3?.id ?? null,
       winnerId: null,
       bestOf: 5,
       round: 0,
       slot: 0,
       bracketSide: "upper",
-      roundName: "Eliminatórias Continentais",
+      roundName: "Semifinal da Ásia (Eliminatória)",
       nextMatchId: mAsiaFinalId,
     },
     {
-      id: mAmericasId,
+      id: mAsiaFinalId,
+      teamAId: asiaSeed1?.id ?? null,
+      teamBId: null,
+      winnerId: null,
+      bestOf: 5,
+      round: 1,
+      slot: 0,
+      bracketSide: "upper",
+      roundName: "Final Continental da Ásia",
+    },
+    {
+      id: mAmericasFinalId,
       teamAId: cblol?.id ?? null,
       teamBId: lcs?.id ?? null,
       winnerId: null,
       bestOf: 5,
+      round: 1,
+      slot: 1,
+      bracketSide: "upper",
+      roundName: "Final Continental das Américas",
+    },
+  ];
+
+  // Fase 2: Mundial Intercontinental (6 Equipes — estrutura pronta para receber os 6 classificados!)
+  const qf1Id = uid();
+  const qf2Id = uid();
+  const sf1Id = uid();
+  const sf2Id = uid();
+  const gfId = uid();
+
+  const worldMatches: Phase["matches"] = [
+    {
+      id: qf1Id,
+      teamAId: null,
+      teamBId: null,
+      winnerId: null,
+      bestOf: 5,
+      round: 0,
+      slot: 0,
+      bracketSide: "upper",
+      roundName: "Quartas de Final",
+      nextMatchId: sf2Id,
+    },
+    {
+      id: qf2Id,
+      teamAId: null,
+      teamBId: null,
+      winnerId: null,
+      bestOf: 5,
       round: 0,
       slot: 1,
       bracketSide: "upper",
-      roundName: "Eliminatórias Continentais",
-      nextMatchId: mSemiIntlId,
+      roundName: "Quartas de Final",
+      nextMatchId: sf1Id,
     },
     {
-      id: mAsiaFinalId,
-      teamAId: lck?.id ?? null,
+      id: sf1Id,
+      teamAId: null,
       teamBId: null,
       winnerId: null,
       bestOf: 5,
       round: 1,
       slot: 0,
       bracketSide: "upper",
-      roundName: "Finais Continentais",
-      nextMatchId: mGrandFinalId,
+      roundName: "Semifinais",
+      nextMatchId: gfId,
     },
     {
-      id: mSemiIntlId,
-      teamAId: lec?.id ?? null,
+      id: sf2Id,
+      teamAId: null,
       teamBId: null,
       winnerId: null,
       bestOf: 5,
       round: 1,
       slot: 1,
       bracketSide: "upper",
-      roundName: "Finais Continentais",
-      nextMatchId: mGrandFinalId,
+      roundName: "Semifinais",
+      nextMatchId: gfId,
     },
     {
-      id: mGrandFinalId,
+      id: gfId,
       teamAId: null,
       teamBId: null,
       winnerId: null,
@@ -605,7 +694,26 @@ export function buildIntercontinentalPhases(teams: Team[]): Phase[] {
   return [
     {
       id: uid(),
-      name: "Copa Intercontinental",
+      name: "Classificatórias Continentais",
+      kind: "bracket",
+      config: {
+        kind: "bracket",
+        slots: 5,
+        type: "single",
+        defaultBestOf: 5,
+        finalBestOf: 5,
+        bracketReset: false,
+        mode: "auto",
+      },
+      matches: qualMatches,
+      seededTeamIds: [asiaSeed1, asiaSeed2, asiaSeed3, cblol, lcs]
+        .filter((t): t is Team => !!t)
+        .map((t) => t.id),
+      advanceCount: 4,
+    },
+    {
+      id: uid(),
+      name: "Mundial Intercontinental (6 Times)",
       kind: "bracket",
       config: {
         kind: "bracket",
@@ -616,10 +724,129 @@ export function buildIntercontinentalPhases(teams: Team[]): Phase[] {
         bracketReset: false,
         mode: "auto",
       },
-      matches,
-      seededTeamIds: [lck, lpl, lcp, cblol, lcs, lec].filter((t): t is Team => !!t).map((t) => t.id),
+      matches: worldMatches,
+      directTeamIds: europeDirectIds,
+      seededTeamIds: europeDirectIds,
     },
   ];
+}
+
+/**
+ * Assim que as Classificatórias Continentais (Fase 1) terminam, preenche automaticamente
+ * a Fase 2 (Mundial Intercontinental de 6 Equipes):
+ * - 3 Campeões Continentais (Américas, Ásia, Europa) ordenados pelo Ranking Global:
+ *   Top 2 entram direto nas Semifinais; o 3º campeão + os 3 vices disputam as Quartas de Final!
+ */
+export function populateIntercontinentalWorldPhase(
+  c: Championship,
+  career?: CareerLedger,
+): Championship {
+  if (!isIntercontinentalChampName(c.name) || c.phases.length < 2) return c;
+  const qualPhase = c.phases[0];
+  const worldPhase = c.phases[1];
+
+  // Não sobrescreve a Fase 2 se já houver partidas decididas nela
+  if (worldPhase.matches.some((m) => Boolean(m.winnerId))) return c;
+
+  const asiaFinal = qualPhase.matches.find((m) => /final continental da ásia/i.test(m.roundName ?? ""));
+  const americasFinal = qualPhase.matches.find((m) =>
+    /final continental das américas/i.test(m.roundName ?? ""),
+  );
+  if (
+    !asiaFinal?.winnerId ||
+    !asiaFinal.teamAId ||
+    !asiaFinal.teamBId ||
+    !americasFinal?.winnerId ||
+    !americasFinal.teamAId ||
+    !americasFinal.teamBId
+  ) {
+    return c;
+  }
+
+  const byId = new Map(c.teams.map((t) => [t.id, t]));
+  const asiaChampId = asiaFinal.winnerId;
+  const asiaViceId = asiaFinal.winnerId === asiaFinal.teamAId ? asiaFinal.teamBId : asiaFinal.teamAId;
+  const americasChampId = americasFinal.winnerId;
+  const americasViceId =
+    americasFinal.winnerId === americasFinal.teamAId ? americasFinal.teamBId : americasFinal.teamAId;
+
+  const directEu = (worldPhase.directTeamIds ?? []).filter((id) => byId.has(id));
+  const lecTeams =
+    directEu.length >= 2
+      ? directEu
+      : c.teams
+          .filter((t) => (t.region ?? "").trim().toUpperCase() === "LEC")
+          .map((t) => t.id);
+  const europeChampId = lecTeams[0];
+  const europeViceId = lecTeams[1];
+  if (!europeChampId || !europeViceId) return c;
+
+  const champions = [
+    { id: asiaChampId, continent: "asia" },
+    { id: americasChampId, continent: "americas" },
+    { id: europeChampId, continent: "europe" },
+  ].sort((a, b) => teamRankingScore(byId.get(b.id), career) - teamRankingScore(byId.get(a.id), career));
+
+  const vices = [
+    { id: asiaViceId, continent: "asia" },
+    { id: americasViceId, continent: "americas" },
+    { id: europeViceId, continent: "europe" },
+  ];
+
+  const topChamp1 = champions[0]; // Melhor campeão continental -> Bye na Semifinal 1
+  const topChamp2 = champions[1]; // 2º melhor campeão continental -> Bye na Semifinal 2
+  const thirdChamp = champions[2]; // 3º campeão continental -> Quartas de Final 1
+
+  // Evita confronto do mesmo continente nas Quartas de Final 1 sempre que possível
+  const qf1OppIdx = Math.max(
+    0,
+    vices.findIndex((v) => v.continent !== thirdChamp.continent),
+  );
+  const qf1Opp = vices[qf1OppIdx];
+  const remainingVices = vices.filter((_, i) => i !== qf1OppIdx);
+  const qf2A = remainingVices[0];
+  const qf2B = remainingVices[1];
+
+  const qf1 = worldPhase.matches.find((m) => m.round === 0 && m.slot === 0);
+  const qf2 = worldPhase.matches.find((m) => m.round === 0 && m.slot === 1);
+  const sf1 = worldPhase.matches.find((m) => m.round === 1 && m.slot === 0);
+  const sf2 = worldPhase.matches.find((m) => m.round === 1 && m.slot === 1);
+
+  if (!qf1 || !qf2 || !sf1 || !sf2) return c;
+
+  const updatedWorldMatches = worldPhase.matches.map((m) => {
+    if (m.id === qf1.id) {
+      return { ...m, teamAId: thirdChamp.id, teamBId: qf1Opp?.id ?? null };
+    }
+    if (m.id === qf2.id) {
+      return { ...m, teamAId: qf2A?.id ?? null, teamBId: qf2B?.id ?? null };
+    }
+    if (m.id === sf1.id) {
+      return { ...m, teamAId: topChamp1.id, teamBId: null };
+    }
+    if (m.id === sf2.id) {
+      return { ...m, teamAId: topChamp2.id, teamBId: null };
+    }
+    return m;
+  });
+
+  const nextWorldPhase: Phase = {
+    ...worldPhase,
+    matches: updatedWorldMatches,
+    seededTeamIds: [
+      topChamp1.id,
+      topChamp2.id,
+      thirdChamp.id,
+      qf1Opp?.id,
+      qf2A?.id,
+      qf2B?.id,
+    ].filter((id): id is string => !!id),
+  };
+
+  return {
+    ...c,
+    phases: [qualPhase, nextWorldPhase, ...c.phases.slice(2)],
+  };
 }
 
 export const MONTH_THEMES: Record<
@@ -1415,6 +1642,8 @@ export function advanceInternationalEdition(
 
 function matchesCircuitDef(champName: string, def: CircuitEventDef): boolean {
   const lower = champName.toLowerCase();
+  // Nunca confundir "Supercopa Intercontinental" (oculta) com a nova "Copa Intercontinental" oficial!
+  if (def.id === "intercontinental" && lower.includes("supercopa")) return false;
   return (
     def.matchPatterns.some((p) => lower.includes(p)) ||
     lower.includes(def.shortName.toLowerCase()) ||

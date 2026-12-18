@@ -91,6 +91,7 @@ import {
   isIntercontinentalChampName,
   isThreeStageSwissFormat,
   pickInternationalTeams,
+  populateIntercontinentalWorldPhase,
 } from "./circuit";
 import { compressExistingLogo, deepCompressLogos, getStorageUsage } from "./image";
 import {
@@ -2871,6 +2872,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             }),
           );
 
+          // Copa Intercontinental: ao fechar as Classificatórias Continentais (Fase 1),
+          // monta automaticamente a Fase 2 (Mundial de 6 equipes: Quartas -> Semis com Top 2 Campeões -> Final MD5)!
+          if (division === 1 && isIntercontinentalChampName(updated.name)) {
+            updated = populateIntercontinentalWorldPhase(updated, careerRef.current);
+          }
+
           // Psicologia DETERMINÍSTICA do time (substitui os Math.random da
           // antiga simulação): clutch médio dos titulares + cultura decide se
           // o gigante derrubado acorda ou tilta e que tipo de crise vem.
@@ -3233,6 +3240,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 return { ...p, matches };
               }),
             );
+
+            if (division === 1 && isIntercontinentalChampName(updated.name)) {
+              updated = populateIntercontinentalWorldPhase(updated, careerRef.current);
+            }
 
             const newMatch = divisionPhases(updated, division)
               .flatMap((p) => p.matches)
@@ -5368,7 +5379,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const seedIntercontinentalFromChampions = useCallback<StoreCtx["seedIntercontinentalFromChampions"]>(
     (championshipId) => {
-      const targetRegions = ["LCK", "LPL", "LCP", "CBLOL", "LCS", "LEC"] as const;
       const lolLocalChamps = championshipsRef.current.filter(
         (c) => (c.game ?? "lol") === "lol" && !isInternationalChamp(c) && c.teams.length > 0,
       );
@@ -5376,47 +5386,69 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const qualified: Team[] = [];
       const seenNames = new Set<string>();
 
-      for (const reg of targetRegions) {
-        const league = lolLocalChamps.find(
-          (c) => normalizeRegion(c.region || c.name) === reg,
-        );
-        if (!league) continue;
+      const sortByRanking = (list: Team[]) =>
+        [...list].sort((a, b) => {
+          const ca = careerTable[a.name.trim().toLowerCase()];
+          const cb = careerTable[b.name.trim().toLowerCase()];
+          return (cb?.points ?? 0) - (ca?.points ?? 0) || (cb?.rating ?? 50) - (ca?.rating ?? 50);
+        });
 
-        let champTeam: Team | undefined;
-        // 1) Campeão do split atual se os playoffs já terminaram
+      const pickRegionTop = (reg: string, count: number) => {
+        const league = lolLocalChamps.find((c) => normalizeRegion(c.region || c.name) === reg);
+        if (!league) return;
+
+        const pickedForReg: Team[] = [];
+        const addIfNew = (t?: Team) => {
+          if (!t || pickedForReg.length >= count) return;
+          const k = t.name.trim().toLowerCase();
+          if (seenNames.has(k)) return;
+          seenNames.add(k);
+          pickedForReg.push({ ...t, id: uid(), region: reg });
+        };
+
+        // 1) Finalistas reais do split atual (Campeão e Vice!)
         const fin = seriesFinalists(league.phases);
-        if (fin?.championId) {
-          champTeam = league.teams.find((t) => t.id === fin.championId);
-        }
+        if (fin?.championId) addIfNew(league.teams.find((t) => t.id === fin.championId));
+        if (count > 1 && fin?.runnerUpId) addIfNew(league.teams.find((t) => t.id === fin.runnerUpId));
+
         // 2) Último campeão salvo no histórico da liga
-        if (!champTeam && league.history && league.history.length > 0) {
-          const latest = league.history[league.history.length - 1];
+        if (pickedForReg.length === 0 && league.history && league.history.length > 0) {
+          const latest = league.history[0];
           const normLatest = latest.teamName.trim().toLowerCase();
-          champTeam = [...league.teams, ...(league.serieB?.teams ?? [])].find(
-            (t) => t.name.trim().toLowerCase() === normLatest,
+          addIfNew(
+            [...league.teams, ...(league.serieB?.teams ?? [])].find(
+              (t) => t.name.trim().toLowerCase() === normLatest,
+            ),
           );
         }
-        // 3) Fallback: melhor time da liga no Ranking/ELO
-        if (!champTeam) {
-          champTeam = [...league.teams].sort((a, b) => {
-            const ca = careerTable[a.name.trim().toLowerCase()];
-            const cb = careerTable[b.name.trim().toLowerCase()];
-            return (cb?.points ?? 0) - (ca?.points ?? 0) || (cb?.rating ?? 50) - (ca?.rating ?? 50);
-          })[0];
+
+        // 3) Classificação atual da fase / Ranking Global como complemento
+        if (pickedForReg.length < count) {
+          const ranked = seriesRanking(league.phases, league.teams, [
+            ...(league.serieB?.teams ?? []),
+            ...(league.formerTeams ?? []),
+          ]);
+          for (const t of ranked) addIfNew(t);
+        }
+        if (pickedForReg.length < count) {
+          for (const t of sortByRanking(league.teams)) addIfNew(t);
         }
 
-        if (champTeam && !seenNames.has(champTeam.name.trim().toLowerCase())) {
-          seenNames.add(champTeam.name.trim().toLowerCase());
-          qualified.push({
-            ...champTeam,
-            id: uid(),
-            region: reg,
-          });
-        }
-      }
+        qualified.push(...pickedForReg);
+      };
 
-      if (qualified.length < 2) return 0;
-      const nextPhases = buildIntercontinentalPhases(qualified);
+      // 1) Américas: Campeão CBLOL + Campeão LCS (disputam Final das Américas; ambos avançam!)
+      pickRegionTop("CBLOL", 1);
+      pickRegionTop("LCS", 1);
+      // 2) Ásia: Campeões LCK, LPL e LCP (3 campeões disputam 2 vagas no Torneio da Ásia!)
+      pickRegionTop("LCK", 1);
+      pickRegionTop("LPL", 1);
+      pickRegionTop("LCP", 1);
+      // 3) Europa: Os 2 finalistas da LEC avançam DIRETAMENTE para o Mundial Intercontinental!
+      pickRegionTop("LEC", 2);
+
+      if (qualified.length < 4) return 0;
+      const nextPhases = buildIntercontinentalPhases(qualified, careerRef.current);
 
       setChampionships((prev) =>
         prev.map((c) => {
@@ -5426,7 +5458,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               ...c,
               teams: qualified,
               phases: nextPhases,
-              internationalLevel: "minor",
+              internationalLevel: "major",
               isInternational: true,
               scheduledMonth: 12,
               updatedAt: Date.now(),

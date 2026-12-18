@@ -201,7 +201,7 @@ function Index() {
     if (c.internationalLevel === "none" || c.isInternational === false) return false;
     return (
       /internacional|international|global|world|mundial/i.test(c.region ?? "") ||
-      /worlds|msi|first stand|rift rivals|esports world cup|ewc|major|iem|blast|esl pro league|pgl/i.test(
+      /worlds|msi|first stand|copa intercontinental|rift rivals|esports world cup|ewc|major|iem|blast|esl pro league|pgl/i.test(
         c.name ?? "",
       )
     );
