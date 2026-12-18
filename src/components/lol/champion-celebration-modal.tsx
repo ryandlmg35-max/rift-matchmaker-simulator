@@ -26,8 +26,6 @@ export function ChampionCelebrationModal({
   onOpenPressConference?: () => void;
   onClose: () => void;
 }) {
-  const defaultLabel = `${championship.season ?? "Split Atual"}${division === 2 ? " (Série B)" : ""}`;
-  const [splitLabel, setSplitLabel] = useState(defaultLabel);
   const existingHistory = division === 2 ? (championship.serieB?.history ?? []) : (championship.history ?? []);
   const norm = (s: string) =>
     s
@@ -36,12 +34,56 @@ export function ChampionCelebrationModal({
       .replace(/\s+/g, " ")
       .trim()
       .toLowerCase();
-  const alreadySaved = existingHistory.some(
+
+  // Sugere automaticamente um nome de split ÚNICO (nunca fica travado em "Split Atual" repetido!)
+  const suggestNextSplitLabel = (): string => {
+    const suffix = division === 2 ? " (Série B)" : "";
+    const usedKeys = new Set(existingHistory.map((h) => norm(h.splitLabel || "")));
+    const bumpLabel = (label: string): string => {
+      const clean = label.replace(/\s*\(Série B\)\s*$/i, "").trim();
+      const yearSplit = clean.match(/^(\d{4})\s+split\s*(\d+)$/i);
+      if (yearSplit) {
+        const yr = Number(yearSplit[1]);
+        const sp = Number(yearSplit[2]);
+        return sp >= 2 ? `${yr + 1} Split 1` : `${yr} Split ${sp + 1}`;
+      }
+      const onlySplit = clean.match(/^split\s*(\d+)$/i);
+      if (onlySplit) {
+        return `Split ${Number(onlySplit[1]) + 1}`;
+      }
+      const onlyYear = clean.match(/^(\d{4})$/);
+      if (onlyYear) {
+        return `${Number(onlyYear[1]) + 1}`;
+      }
+      const paren = clean.match(/^(.*?)\s*\((\d+)\)$/);
+      if (paren) {
+        return `${paren[1]} (${Number(paren[2]) + 1})`;
+      }
+      return `${clean} (${existingHistory.length + 1})`;
+    };
+
+    let candidate = (championship.season ?? "").trim();
+    if (!candidate || candidate.toLowerCase() === "split atual") {
+      const latest = existingHistory[0]?.splitLabel?.trim();
+      candidate = latest ? bumpLabel(latest) : `Split ${existingHistory.length + 1}`;
+    }
+
+    let guard = 0;
+    while (usedKeys.has(norm(candidate)) && guard < 20) {
+      candidate = bumpLabel(candidate);
+      guard++;
+    }
+    return `${candidate}${suffix}`;
+  };
+
+  const [splitLabel, setSplitLabel] = useState<string>(() => suggestNextSplitLabel());
+  const [saved, setSaved] = useState(false);
+
+  const labelAlreadyInHistory = existingHistory.some(
     (h) =>
       h.teamName.trim().toLowerCase() === champion.name.trim().toLowerCase() &&
-      norm(h.splitLabel || "") === norm(defaultLabel),
+      norm(h.splitLabel || "") === norm(splitLabel),
   );
-  const [saved, setSaved] = useState(alreadySaved);
 
   useEffect(() => {
     // Fire festive celebratory confetti on mount
@@ -214,24 +256,31 @@ export function ChampionCelebrationModal({
             <input
               type="text"
               value={splitLabel}
-              onChange={(e) => setSplitLabel(e.target.value)}
-              disabled={saved}
+              onChange={(e) => {
+                setSplitLabel(e.target.value);
+                if (saved) setSaved(false);
+              }}
               placeholder="Ex: 2026 Split 1"
-              className="flex-1 rounded-lg border border-border bg-input px-3.5 py-2 text-sm text-foreground focus:border-gold focus:outline-none disabled:opacity-50"
+              className="flex-1 rounded-lg border border-border bg-input px-3.5 py-2 text-sm text-foreground focus:border-gold focus:outline-none"
             />
             <button
               type="button"
               onClick={handleSave}
-              disabled={saved}
+              disabled={saved || !splitLabel.trim()}
               className={`rounded-lg px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors ${
                 saved
                   ? "bg-emerald-600/20 border border-emerald-500 text-emerald-400 cursor-default"
-                  : "bg-gold text-ink hover:bg-gold/90 shadow-md"
+                  : "bg-gold text-ink hover:bg-gold/90 shadow-md disabled:opacity-40"
               }`}
             >
               {saved ? "✓ Salvo no Hall da Fama" : "Salvar Título"}
             </button>
           </div>
+          {!saved && labelAlreadyInHistory ? (
+            <p className="mt-1.5 text-[11px] text-amber-300">
+              ⚠️ Já existe um registro com este nome — troque o texto acima para salvar como um novo título.
+            </p>
+          ) : null}
         </div>
 
         {/* Ações Finais */}

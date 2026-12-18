@@ -5090,10 +5090,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const targetChamp = championshipsRef.current.find((c) => c.id === championshipId);
       if (targetChamp && division === 1) {
         const autoLabel = (targetChamp.season ?? "Atual").trim() || "Atual";
-        const autoKey = `title:${normKey(canonicalTournamentName(targetChamp.name))}|${normKey(autoLabel)}|${normKey(entry.teamName)}`;
+        const effectiveLabel = (entry.splitLabel || autoLabel).trim() || autoLabel;
+        const effectiveKey = `title:${normKey(canonicalTournamentName(targetChamp.name))}|${normKey(effectiveLabel)}|${normKey(entry.teamName)}`;
         setCareer((prev) => {
-          if (prev.seen?.[autoKey]) return prev;
-          return creditBonus(prev, targetChamp, "title", entry.splitLabel || autoLabel, {
+          if (prev.seen?.[effectiveKey]) return prev;
+          return creditBonus(prev, targetChamp, "title", effectiveLabel, {
             name: entry.teamName,
             tag: entry.teamTag,
             logo: entry.teamLogo,
