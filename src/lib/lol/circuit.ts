@@ -720,7 +720,7 @@ export function buildIntercontinentalPhases(teams: Team[], career?: CareerLedger
       slot: 0,
       bracketSide: "upper",
       roundName: "Quartas de Final",
-      nextMatchId: sf2Id,
+      nextMatchId: sf1Id,
     },
     {
       id: qf2Id,
@@ -732,7 +732,7 @@ export function buildIntercontinentalPhases(teams: Team[], career?: CareerLedger
       slot: 1,
       bracketSide: "upper",
       roundName: "Quartas de Final",
-      nextMatchId: sf1Id,
+      nextMatchId: sf2Id,
     },
     {
       id: sf1Id,
@@ -807,9 +807,6 @@ export function populateIntercontinentalWorldPhase(
   const europePhase = c.phases[2];
   const worldPhase = c.phases[3];
 
-  // Não sobrescreve o Mundial se já houver partidas decididas nele
-  if (worldPhase.matches.some((m) => Boolean(m.winnerId))) return c;
-
   const getFinalistPair = (phase: Phase): { champId: string; viceId: string } | null => {
     const fin =
       phase.matches.find((m) => m.bracketSide === "grand") ??
@@ -839,19 +836,19 @@ export function populateIntercontinentalWorldPhase(
     { id: euRes.viceId, continent: "europe" },
   ];
 
-  const topChamp1 = champions[0]; // Melhor campeão continental -> Bye na Semifinal 1
-  const topChamp2 = champions[1]; // 2º melhor campeão continental -> Bye na Semifinal 2
-  const thirdChamp = champions[2]; // 3º campeão continental -> Quartas de Final 1
+  const topChamp1 = champions[0]; // Melhor campeão continental -> Bye na Semifinal 1 (recebe venced. Quartas 1)
+  const topChamp2 = champions[1]; // 2º melhor campeão continental -> Bye na Semifinal 2 (recebe venced. Quartas 2)
+  const thirdChamp = champions[2]; // 3º campeão continental -> Quartas de Final 2
 
-  // Evita confronto do mesmo continente nas Quartas de Final 1
-  const qf1OppIdx = Math.max(
+  // Evita confronto do mesmo continente nas Quartas de Final 2 (thirdChamp × vice de outro continente)
+  const qf2OppIdx = Math.max(
     0,
     vices.findIndex((v) => v.continent !== thirdChamp.continent),
   );
-  const qf1Opp = vices[qf1OppIdx];
-  const remainingVices = vices.filter((_, i) => i !== qf1OppIdx);
-  const qf2A = remainingVices[0];
-  const qf2B = remainingVices[1];
+  const qf2Opp = vices[qf2OppIdx];
+  const remainingVices = vices.filter((_, i) => i !== qf2OppIdx);
+  const qf1A = remainingVices[0];
+  const qf1B = remainingVices[1];
 
   const qf1 = worldPhase.matches.find((m) => m.round === 0 && m.slot === 0);
   const qf2 = worldPhase.matches.find((m) => m.round === 0 && m.slot === 1);
@@ -860,12 +857,37 @@ export function populateIntercontinentalWorldPhase(
 
   if (!qf1 || !qf2 || !sf1 || !sf2) return c;
 
+  const worldHasResults = worldPhase.matches.some((m) => Boolean(m.winnerId));
+  // Auto-cura: se o Mundial já começou mas as Semifinais perderam os campeões de Bye pelo bug antigo de slotFedBy,
+  // restaura apenas os slots de Bye (teamAId) das Semis sem apagar os resultados das Quartas!
+  if (worldHasResults) {
+    const sf1MissingBye = sf1.teamAId !== topChamp1.id && !sf1.winnerId;
+    const sf2MissingBye = sf2.teamAId !== topChamp2.id && !sf2.winnerId;
+    if (!sf1MissingBye && !sf2MissingBye) return c;
+
+    const healedMatches = worldPhase.matches.map((m) => {
+      if (m.id === sf1.id && sf1MissingBye) {
+        const fedWinner = qf1.nextMatchId === sf1.id ? qf1.winnerId : qf2.winnerId;
+        return { ...m, teamAId: topChamp1.id, teamBId: fedWinner ?? m.teamBId ?? null };
+      }
+      if (m.id === sf2.id && sf2MissingBye) {
+        const fedWinner = qf2.nextMatchId === sf2.id ? qf2.winnerId : qf1.winnerId;
+        return { ...m, teamAId: topChamp2.id, teamBId: fedWinner ?? m.teamBId ?? null };
+      }
+      return m;
+    });
+    return {
+      ...c,
+      phases: [americasPhase, asiaPhase, europePhase, { ...worldPhase, matches: healedMatches }, ...c.phases.slice(4)],
+    };
+  }
+
   const updatedWorldMatches = worldPhase.matches.map((m) => {
     if (m.id === qf1.id) {
-      return { ...m, teamAId: thirdChamp.id, teamBId: qf1Opp?.id ?? null };
+      return { ...m, teamAId: qf1A?.id ?? null, teamBId: qf1B?.id ?? null, nextMatchId: sf1.id };
     }
     if (m.id === qf2.id) {
-      return { ...m, teamAId: qf2A?.id ?? null, teamBId: qf2B?.id ?? null };
+      return { ...m, teamAId: thirdChamp.id, teamBId: qf2Opp?.id ?? null, nextMatchId: sf2.id };
     }
     if (m.id === sf1.id) {
       return { ...m, teamAId: topChamp1.id, teamBId: null };
@@ -883,9 +905,9 @@ export function populateIntercontinentalWorldPhase(
       topChamp1.id,
       topChamp2.id,
       thirdChamp.id,
-      qf1Opp?.id,
-      qf2A?.id,
-      qf2B?.id,
+      qf2Opp?.id,
+      qf1A?.id,
+      qf1B?.id,
     ].filter((id): id is string => !!id),
   };
 

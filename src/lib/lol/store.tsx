@@ -2308,15 +2308,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           updated = { ...updated, franchise: undefined };
         }
         // Auto-atualiza edições vazias antigas da Copa Intercontinental (< 4 fases) para os 3 Playoffs Continentais + Mundial 6 Times
-        if (
-          isIntercontinentalChampName(updated.name) &&
-          updated.phases.length < 4 &&
-          !updated.phases.some((p) => p.matches.some((m) => !!m.winnerId))
-        ) {
-          updated = {
-            ...updated,
-            phases: buildIntercontinentalPhases(updated.teams, careerRef.current),
-          };
+        // e auto-cura Semifinais caso os campeões de Bye tenham sido limpos pelo bug antigo de slotFedBy!
+        if (isIntercontinentalChampName(updated.name)) {
+          if (
+            updated.phases.length < 4 &&
+            !updated.phases.some((p) => p.matches.some((m) => !!m.winnerId))
+          ) {
+            updated = {
+              ...updated,
+              phases: buildIntercontinentalPhases(updated.teams, careerRef.current),
+            };
+          } else if (updated.phases.length >= 4) {
+            updated = populateIntercontinentalWorldPhase(updated, careerRef.current);
+          }
         }
         const needsRevInit =
           updated.teams.some(

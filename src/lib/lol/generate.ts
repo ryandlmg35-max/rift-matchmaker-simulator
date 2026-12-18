@@ -1302,7 +1302,27 @@ function slotFedBy(matches: Match[], targetId: string, sourceId: string): "A" | 
     );
   const idx = feeders.findIndex((m) => m.id === sourceId);
   if (idx < 0) return null;
-  return feeders.length <= 1 || idx === 0 ? "A" : "B";
+
+  // Quando a partida destino tem APENAS 1 alimentador (ex.: Semifinal com 1 time de Bye
+  // pré-semeado em teamAId esperando o vencedor das Quartas), NUNCA sobrescreve o time de Bye!
+  if (feeders.length === 1) {
+    const target = matches.find((m) => m.id === targetId);
+    const source = feeders[0];
+    if (target) {
+      const sourceTeams = new Set(
+        [source.teamAId, source.teamBId].filter((x): x is string => !!x),
+      );
+      const aOccupiedByBye = Boolean(target.teamAId) && !sourceTeams.has(target.teamAId!);
+      const bOccupiedByBye = Boolean(target.teamBId) && !sourceTeams.has(target.teamBId!);
+      if (aOccupiedByBye && !bOccupiedByBye) return "B";
+      if (bOccupiedByBye && !aOccupiedByBye) return "A";
+      if (target.teamBId && sourceTeams.has(target.teamBId)) return "B";
+      if (target.teamAId && sourceTeams.has(target.teamAId)) return "A";
+    }
+    return "B";
+  }
+
+  return idx === 0 ? "A" : "B";
 }
 
 /**
