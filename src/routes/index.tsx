@@ -645,17 +645,28 @@ function Index() {
 
                 {internationalGroups.length > 0 && (
                   <section className="space-y-4">
-                    <div className="flex items-center justify-between border-b border-gold/40 pb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/40 pb-2">
                       <div className="flex items-center gap-2.5">
                         <span className="h-5 w-1 bg-gold" />
                         <h3 className="font-display text-xl uppercase tracking-[0.16em] text-gold">
                           🌍 Torneios Internacionais
                         </h3>
                       </div>
-                      <span className="rounded border border-gold/40 bg-gold/10 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase text-gold">
-                        {internationalGroups.length}{" "}
-                        {internationalGroups.length === 1 ? "torneio" : "torneios"}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {!isCs2 && !internationalGroups.some((g) => /copa intercontinental/i.test(g.current.name)) ? (
+                          <Link
+                            to="/create"
+                            search={{ game }}
+                            className="rounded border border-amber-400/70 bg-amber-500/20 px-2.5 py-0.5 font-display text-[11px] font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-500/35 transition-colors"
+                          >
+                            + Criar Copa Intercontinental
+                          </Link>
+                        ) : null}
+                        <span className="rounded border border-gold/40 bg-gold/10 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase text-gold">
+                          {internationalGroups.length}{" "}
+                          {internationalGroups.length === 1 ? "torneio" : "torneios"}
+                        </span>
+                      </div>
                     </div>
                     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                       {internationalGroups.map(renderCard)}

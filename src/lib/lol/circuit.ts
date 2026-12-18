@@ -1767,10 +1767,11 @@ export function ensureDefaultLoLInternationalChampionships(
       phases,
       countsTowardsRanking: def.id !== "world-cup",
       internationalLevel: def.level,
+      isInternational: true,
       scheduledMonth: def.month,
       history: careerHistory,
       ...venue,
-      updatedAt: Date.now() - lolChamps.length,
+      updatedAt: def.id === "intercontinental" ? Date.now() + 1000 : Date.now() - lolChamps.length,
     };
     result.push(created);
   }

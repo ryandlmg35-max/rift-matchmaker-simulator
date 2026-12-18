@@ -781,6 +781,55 @@ function CreatePage() {
                   >
                     ⚡ Mid-Season Invitational (MSI)
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applyTemplate(
+                        {
+                          name: "Copa Intercontinental",
+                          region: "Internacional",
+                          logo: OFFICIAL_REGION_LOGOS.SuperCup,
+                          accentColor: "#f59e0b",
+                          internationalLevel: "major",
+                        },
+                        [
+                          {
+                            id: uid(),
+                            name: "Classificatórias Continentais",
+                            kind: "bracket",
+                            config: {
+                              kind: "bracket",
+                              slots: 5,
+                              type: "single",
+                              defaultBestOf: 5,
+                              finalBestOf: 5,
+                              bracketReset: false,
+                              mode: "auto",
+                            },
+                          },
+                          {
+                            id: uid(),
+                            name: "Mundial Intercontinental (6 Times)",
+                            kind: "bracket",
+                            config: {
+                              kind: "bracket",
+                              slots: 6,
+                              type: "single",
+                              defaultBestOf: 5,
+                              finalBestOf: 5,
+                              bracketReset: false,
+                              mode: "auto",
+                            },
+                          },
+                        ],
+                      )
+                    }
+                    className="border-2 border-yellow-400/80 bg-black/50 px-3 py-1.5 text-xs font-bold uppercase tracking-widest text-yellow-300 hover:bg-yellow-400/20 transition-all shadow-[2px_2px_0_0_rgba(250,204,21,0.6)]"
+                    title="Américas (2) · Ásia (2) · Europa (2) = 6 times → Quartas, Semis com os 2 melhores campeões continentais e Final MD5"
+                  >
+                    🌎 Copa Intercontinental (6 Times)
+                  </button>
                 </div>
               </div>
 
