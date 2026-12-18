@@ -834,19 +834,37 @@ export function buildNextSplitWithGlobalMarket(
     }
   }
 
-  // Calcula o "teto" da liga (OVR médio do time mais forte da Série A, ex: um supertime como a Space)
-  // para que enfrentar esse nível toda semana puxe a evolução da liga inteira na virada de split.
+  // Calcula o "teto" e a média da liga (OVR médio dos titulares da Série A)
+  // e identifica quem chegou aos Playoffs neste split para premiar evolução e caixa!
+  const teamAOvrs: number[] = [];
   const leagueCeilingOvr = teamA.reduce((maxOvr, t) => {
     const starters = pickStarters(ensureRoster(t) ?? []);
     if (starters.length === 0) return maxOvr;
     const avg = starters.reduce((s, p) => s + playerOverall(p), 0) / starters.length;
+    teamAOvrs.push(avg);
     return Math.max(maxOvr, avg);
   }, 0);
+  const leagueAvgOvr =
+    teamAOvrs.length > 0 ? teamAOvrs.reduce((s, v) => s + v, 0) / teamAOvrs.length : 82;
+  const eraBudgetScale = leagueAvgOvr > 95 ? 1 + (leagueAvgOvr - 95) * 0.014 : 1;
+
+  const playoffTeamIds = new Set<string>();
+  const lastBracket = [...c.phases].reverse().find((p) => p.kind === "bracket");
+  if (lastBracket) {
+    for (const m of lastBracket.matches) {
+      if (m.teamAId) playoffTeamIds.add(m.teamAId);
+      if (m.teamBId) playoffTeamIds.add(m.teamBId);
+    }
+  }
+  const partnerSetNorm = new Set((c.partnerTeamNames ?? []).map((n) => n.trim().toLowerCase()));
 
   const evolveTeam = (t: Team, division: 1 | 2): Team => {
     const roster = ensureRoster(t);
     if (!roster || roster.length === 0) return t;
     const rec = (division === 1 ? recordsA : recordsB).get(t.id);
+    const isPartnerTeam = Boolean(t.isPartner) || partnerSetNorm.has(t.name.trim().toLowerCase());
+    const isSurvivalUrgency = division === 1 && Boolean(c.conferencesEnabled) && !isPartnerTeam;
+    const madePlayoffs = division === 1 && playoffTeamIds.has(t.id);
     const ctx = {
       splitLabel: nextLabel,
       winRate: rec ? rec.winRate : null,
@@ -856,6 +874,8 @@ export function buildNextSplitWithGlobalMarket(
       usedIgns,
       leagueCeilingOvr: leagueCeilingOvr > 0 ? leagueCeilingOvr : undefined,
       isSerieB: division === 2,
+      isSurvivalUrgency,
+      madePlayoffs,
     };
     const evolved = evolveRoster(roster, ctx);
     const nowIso = new Date().toISOString();
@@ -939,9 +959,26 @@ export function buildNextSplitWithGlobalMarket(
         delta: 0,
       });
     }
+    // Receita real de split + premiação por vitórias/Playoffs + Fundo de Urgência para clubes não-parceiros!
+    let nextBudget = t.budget;
+    if (division === 1) {
+      const baseCur = t.budget ?? Math.round((isPartnerTeam ? 2600 : 1800) * eraBudgetScale);
+      const quotaGain = Math.round(((t.monthlyRevenueM ?? (isPartnerTeam ? 17 : 8)) >= 15 ? 950 : 780) * eraBudgetScale);
+      const urgencyFund = isSurvivalUrgency ? Math.round(520 * eraBudgetScale) : 0;
+      const winBonus = Math.round((rec?.w ?? 0) * 45 * eraBudgetScale);
+      const playoffBonus = ctx.champion
+        ? Math.round(900 * eraBudgetScale)
+        : madePlayoffs
+          ? Math.round(480 * eraBudgetScale)
+          : 0;
+      const budgetCap = Math.round(12500 * eraBudgetScale);
+      nextBudget = Math.min(budgetCap, baseCur + quotaGain + urgencyFund + winBonus + playoffBonus);
+    }
+
     return {
       ...t,
       roster: evolved.roster,
+      budget: nextBudget,
       synergy: synergyForNewSplit(t.synergy, true),
       culture: updateCulture(t.culture, ctx),
     };

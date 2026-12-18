@@ -113,7 +113,8 @@ export function getPlayerSalary(
   );
 
   let baseSalary = 60;
-  if (overall >= 90) baseSalary = 500 + (overall - 90) * 35; // 500k - 800k
+  if (overall >= 100) baseSalary = 850 + Math.round((overall - 100) * 11); // escala suave em saves sem teto (100..220+)
+  else if (overall >= 90) baseSalary = 500 + (overall - 90) * 35; // 500k - 850k
   else if (overall >= 84) baseSalary = 280 + (overall - 84) * 30; // 280k - 460k
   else if (overall >= 78) baseSalary = 160 + (overall - 78) * 18; // 160k - 260k
   else if (overall >= 70) baseSalary = 90 + (overall - 70) * 8; // 90k - 150k
@@ -1322,6 +1323,8 @@ function moveSingleTeam(params: {
   usedIgns?: Set<string>;
   lockedIgns?: Set<string>;
   isMidSplit?: boolean;
+  /** Clube não-parceiro sob urgência da janela de 4 splits no CBLOL (investe pesado p/ buscar Playoffs). */
+  isUrgentSurvival?: boolean;
 }): {
   updatedTeam: Team;
   updatedAllTeams: Team[];
@@ -1340,6 +1343,7 @@ function moveSingleTeam(params: {
     usedIgns = collectUsedIgns(allLeagueTeams),
     lockedIgns,
     isMidSplit = false,
+    isUrgentSurvival = false,
   } = params;
   const roster = ensureRoster(team) ?? [];
   const starters = pickStarters(roster);
@@ -1347,7 +1351,8 @@ function moveSingleTeam(params: {
     return { updatedTeam: team, updatedAllTeams: allLeagueTeams, externalUpdates: [] };
   }
 
-  const budget = getTeamBaseBudget(team, region, false, isSerieB, career, game);
+  const baseBudget = getTeamBaseBudget(team, region, false, isSerieB, career, game);
+  const budget = isUrgentSurvival ? Math.round(baseBudget * 1.35) : baseBudget;
   const currentImports = starters.filter((p) => isPlayerImport(p, region)).length;
   const importCap = getEffectiveImportCap(career);
   const ownIgns = new Set(roster.map((p) => p.ign.trim().toLowerCase()));
@@ -1718,7 +1723,7 @@ function moveSingleTeam(params: {
     if (!target) continue;
 
     const candOvr = playerOverall(fa);
-    const minJump = isSerieB ? 1 : candOvr >= 82 ? 1.5 : 2;
+    const minJump = isSerieB || isUrgentSurvival ? 1 : candOvr >= 82 ? 1.5 : 2;
     if (candOvr <= target.ovr + minJump) continue;
 
     const isImp = isPlayerImport(fa, region);
@@ -1726,12 +1731,13 @@ function moveSingleTeam(params: {
     if (isImp && !targetIsImp && currentImports >= importCap) continue;
 
     const salary = getPlayerSalary(fa, region, career, game);
-    // Para estrelas (OVR 82+) ou Série B investindo cota de receita, aceita alocar até 58%
-    const maxShare = isSerieB ? 0.58 : candOvr >= 82 ? 0.54 : 0.45;
+    // Para clubes em modo urgência (4 splits), estrelas ou Série B, aceita comprometer parcela maior do caixa
+    const maxShare = isUrgentSurvival ? 0.72 : isSerieB ? 0.58 : candOvr >= 82 ? 0.54 : 0.45;
     if (salary > budget * maxShare) continue;
 
-    // Vontade do jogador: o atleta avalia o projeto esportivo, cultura e chance de título/evolução
+    // Vontade do jogador: em modo urgência com vaga titular garantida e projeto agressivo, agentes livres topam muito mais fácil
     if (
+      !isUrgentSurvival &&
       !doesPlayerAcceptMove({
         player: fa,
         targetTeam: team,
@@ -1782,9 +1788,11 @@ function moveSingleTeam(params: {
       const isImp = isPlayerImport(signed, region);
       newsItem = {
         id: uid(),
-        headline: isImp
-          ? `REFORÇO DE PESO (IMPORT): ${team.name} dispensa ${replacedStarter.ign} e contrata o gringo ${signed.ign} [${signed.country}] para buscar o título!`
-          : `${team.name} dispensa ${replacedStarter.ign} para o mercado livre e contrata ${signed.ign}!`,
+        headline: isUrgentSurvival
+          ? `🚨 PROJETO PLAYOFFS (URGÊNCIA): ${team.name} contrata ${signed.ign} (OVR ${Math.round(candOvr)}${isImp ? `, ${signed.country}` : ""}) no lugar de ${replacedStarter.ign} para brigar na conferência!`
+          : isImp
+            ? `REFORÇO DE PESO (IMPORT): ${team.name} dispensa ${replacedStarter.ign} e contrata o gringo ${signed.ign} [${signed.country}] para buscar o título!`
+            : `${team.name} dispensa ${replacedStarter.ign} para o mercado livre e contrata ${signed.ign}!`,
         fromTeam: "Agente Livre",
         toTeam: team.name,
         playerIgn: signed.ign,
@@ -1800,9 +1808,11 @@ function moveSingleTeam(params: {
       const isImp = isPlayerImport(signed, region);
       newsItem = {
         id: uid(),
-        headline: isImp
-          ? `REFORÇO IMPORT: ${team.name} contrata ${signed.ign} [${signed.country}] e assume a rota ${signed.role.toUpperCase()}!`
-          : `CONTRATAÇÃO: ${team.name} fecha com ${signed.ign} (Agente Livre) para assumir a titularidade!`,
+        headline: isUrgentSurvival
+          ? `🚨 PROJETO PLAYOFFS (URGÊNCIA): ${team.name} fecha com ${signed.ign} (OVR ${Math.round(candOvr)}${isImp ? `, ${signed.country}` : ""}) para reforçar o ${signed.role.toUpperCase()}!`
+          : isImp
+            ? `REFORÇO IMPORT: ${team.name} contrata ${signed.ign} [${signed.country}] e assume a rota ${signed.role.toUpperCase()}!`
+            : `CONTRATAÇÃO: ${team.name} fecha com ${signed.ign} (Agente Livre) para assumir a titularidade!`,
         fromTeam: "Agente Livre",
         toTeam: team.name,
         playerIgn: signed.ign,
@@ -1903,28 +1913,108 @@ export function runAutonomousMarket(params: {
     .filter((p) => !usedIgns.has(p.ign.trim().toLowerCase()))
     .sort(() => Math.random() - 0.5);
 
+  // Calcula o OVR real médio da Série A deste campeonato (ex: 82 em 2026 ou 175 em 2049)
+  // e injeta agentes livres / talentos no nível atual da era para o mercado NUNCA secar!
+  const tier1Ovrs: number[] = [];
+  for (const t of championship.teams) {
+    const st = pickStarters(ensureRoster(t) ?? []);
+    if (st.length > 0) {
+      tier1Ovrs.push(st.reduce((s, p) => s + playerOverall(p), 0) / st.length);
+    }
+  }
+  const leagueAvgOvr =
+    tier1Ovrs.length > 0 ? tier1Ovrs.reduce((s, v) => s + v, 0) / tier1Ovrs.length : 80;
+  const sortedTier1Ovrs = [...tier1Ovrs].sort((a, b) => b - a);
+  const playoffLineOvr =
+    sortedTier1Ovrs.length > 0
+      ? sortedTier1Ovrs[Math.min(sortedTier1Ovrs.length - 1, Math.floor(sortedTier1Ovrs.length * 0.5))]
+      : leagueAvgOvr;
+
+  // Injeta 18 agentes livres calibrados para a era atual da liga (nacionais + gringos)
+  {
+    const roles: PlayerRole[] = ["top", "jungle", "mid", "adc", "support"];
+    const scoutRegions = [region, region, region, region, "LCK", "LPL", "LEC", "LCS"];
+    const eraTag = `${championship.id}-${Date.now()}`;
+    for (let i = 0; i < 18; i++) {
+      const role = roles[i % roles.length];
+      const scoutReg = scoutRegions[i % scoutRegions.length];
+      const targetOvr = Math.max(
+        74,
+        Math.round(leagueAvgOvr - 8 + Math.random() * 12), // [avg-8 .. avg+4]
+      );
+      const prospect = generateAcademyRookie({
+        role,
+        region: scoutReg,
+        seedKey: `era-fa-${eraTag}-${i}`,
+        baseOverall: targetOvr,
+        usedIgns,
+      });
+      // Ajusta atributos para atingir exatamente o patamar competitivo da era atual (inclusive >100)
+      const curOvr = playerOverall(prospect);
+      const delta = targetOvr - curOvr;
+      const calibrated: Player =
+        delta > 1
+          ? {
+              ...prospect,
+              age: 19 + (i % 6),
+              attrs: {
+                ...prospect.attrs,
+                mechanics: Math.round(prospect.attrs.mechanics + delta),
+                gameIq: Math.round(prospect.attrs.gameIq + delta),
+                clutch: Math.round(prospect.attrs.clutch + delta),
+                consistency: Math.round((prospect.attrs.consistency ?? 74) + delta),
+                adaptability: Math.round((prospect.attrs.adaptability ?? 74) + delta),
+                mentality: Math.round((prospect.attrs.mentality ?? 74) + delta),
+                intlExperience: Math.round((prospect.attrs.intlExperience ?? 55) + delta * 0.7),
+              },
+            }
+          : prospect;
+      usedIgns.add(calibrated.ign.trim().toLowerCase());
+      pool.push(calibrated);
+    }
+    pool.sort(() => Math.random() - 0.5);
+  }
+
+  const partnerSet = new Set((championship.partnerTeamNames ?? []).map((n) => n.trim().toLowerCase()));
+  const controlledNormLocal = career?.controlledClub?.teamName.trim().toLowerCase() ?? "";
+
   const processTeamList = (
     teams: Team[],
     isSerieB = false,
     leagueSources: MutableExternalLeague[] = externalLeagues,
   ): Team[] => {
     let current = [...teams];
-    // Série A com 200M/mês atua com mais força na janela para proteger a elite;
-    // Série B mantém atividade alta dentro do teto de Fair Play Financeiro.
+    // Série A com receita anual atua com força na janela;
+    // clubes não-parceiros em ligas de Conferência (janela de 4 splits) têm PRIORIDADE E URGÊNCIA TOTAL!
     const moveChance = isSerieB ? 0.65 : intensity === "aggressive" ? 0.52 : 0.45;
     const maxMoves = isSerieB
       ? Math.max(4, Math.ceil(teams.length * 0.70))
       : Math.max(3, Math.ceil(teams.length * 0.50));
     let movesCount = 0;
 
-    // Embaralha a ordem para que toda a divisão tenha vez de contratar, não só os primeiros da lista
-    const shuffledOrder = [...teams].sort(() => Math.random() - 0.5);
+    const isUrgentClub = (t: Team): boolean =>
+      !isSerieB &&
+      Boolean(championship.conferencesEnabled) &&
+      !t.isPartner &&
+      !partnerSet.has(t.name.trim().toLowerCase()) &&
+      (!controlledNormLocal || t.name.trim().toLowerCase() !== controlledNormLocal);
+
+    // Ordena colocando clubes em modo urgência (4 splits) na frente para garantir acesso ao mercado
+    const shuffledOrder = [...teams].sort((a, b) => {
+      const uA = isUrgentClub(a) ? 0 : 1;
+      const uB = isUrgentClub(b) ? 0 : 1;
+      if (uA !== uB) return uA - uB;
+      return Math.random() - 0.5;
+    });
+
     for (const original of shuffledOrder) {
       const liveTeam = current.find((t) => t.id === original.id);
       if (!liveTeam) continue;
+      if (controlledNormLocal && liveTeam.name.trim().toLowerCase() === controlledNormLocal) continue;
+      const urgent = isUrgentClub(liveTeam);
       const isRichSerieB = isSerieB && (liveTeam.budget ?? 0) >= 2500;
-      if (!isRichSerieB && movesCount >= maxMoves) break;
-      if (!isRichSerieB && Math.random() > moveChance) continue;
+      if (!urgent && !isRichSerieB && movesCount >= maxMoves) break;
+      if (!urgent && !isRichSerieB && Math.random() > moveChance) continue;
       const res = moveSingleTeam({
         team: liveTeam,
         allLeagueTeams: current,
@@ -1936,15 +2026,53 @@ export function runAutonomousMarket(params: {
         externalLeagues: leagueSources,
         usedIgns,
         lockedIgns,
+        isUrgentSurvival: urgent,
       });
       current = res.updatedAllTeams;
       if (res.newsItem) {
         news.push(res.newsItem);
-        movesCount++;
+        if (!urgent) movesCount++;
       }
       for (const extUpd of res.externalUpdates) {
         if (extUpd.championshipId !== championship.id) {
           externalUpdates.push(extUpd);
+        }
+      }
+    }
+
+    // 2ª e 3ª rodadas de URGÊNCIA para clubes não-parceiros no CBLOL que ainda estão abaixo da linha de Playoffs!
+    // Quem só tem 4 splits para se estabilizar reforma o elenco de verdade para tentar pegar Playoffs.
+    if (!isSerieB && championship.conferencesEnabled) {
+      for (let pass = 0; pass < 2; pass++) {
+        for (const orig of current) {
+          const liveTeam = current.find((x) => x.id === orig.id);
+          if (!liveTeam || !isUrgentClub(liveTeam)) continue;
+          const st = pickStarters(ensureRoster(liveTeam) ?? []);
+          const teamAvg = st.length > 0 ? st.reduce((s, p) => s + playerOverall(p), 0) / st.length : 0;
+          // Se ainda está abaixo da linha de corte de Playoffs, vai agressivo pro mercado de novo!
+          if (teamAvg >= playoffLineOvr + 2) continue;
+          const res = moveSingleTeam({
+            team: liveTeam,
+            allLeagueTeams: current,
+            pool,
+            region,
+            career,
+            game,
+            isSerieB: false,
+            externalLeagues: leagueSources,
+            usedIgns,
+            lockedIgns,
+            isUrgentSurvival: true,
+          });
+          current = res.updatedAllTeams;
+          if (res.newsItem) {
+            news.push(res.newsItem);
+          }
+          for (const extUpd of res.externalUpdates) {
+            if (extUpd.championshipId !== championship.id) {
+              externalUpdates.push(extUpd);
+            }
+          }
         }
       }
     }
@@ -2084,10 +2212,20 @@ export function runMidSplitMarketTick(params: {
     };
   }
 
-  // Ritmo orgânico ao longo do split: apenas ajustes pontuais em crise real
+  // Ritmo orgânico ao longo do split: clubes não-parceiros no CBLOL (4 splits p/ sobreviver)
+  // reagem com URGÊNCIA quando entram em má fase para tentar buscar vaga nos Playoffs!
+  const partnerSetMid = new Set((championship.partnerTeamNames ?? []).map((n) => n.trim().toLowerCase()));
+  const loserTeam = loserTeamId ? list.find((t) => t.id === loserTeamId) : undefined;
+  const isLoserUrgent =
+    division === 1 &&
+    Boolean(championship.conferencesEnabled) &&
+    Boolean(loserTeam) &&
+    !loserTeam!.isPartner &&
+    !partnerSetMid.has(loserTeam!.name.trim().toLowerCase());
   const loserState = loserTeamId ? championship.momentum?.[loserTeamId] : undefined;
   const inCrisis = (loserState?.form ?? 50) < 44 || (loserState?.streak ?? 0) <= -3;
-  const triggerChance = inCrisis ? 0.14 : 0.04;
+  const urgentPressure = isLoserUrgent && ((loserState?.form ?? 50) < 49 || (loserState?.streak ?? 0) <= -2);
+  const triggerChance = urgentPressure ? 0.42 : inCrisis ? 0.16 : 0.04;
   if (Math.random() > triggerChance) {
     return {
       teams: championship.teams,
@@ -2109,17 +2247,56 @@ export function runMidSplitMarketTick(params: {
     .filter((p) => !usedIgns.has(p.ign.trim().toLowerCase()))
     .sort(() => Math.random() - 0.5);
 
-  // Escolhe preferencialmente o perdedor em crise ou um time aleatório da divisão
+  // Escolhe preferencialmente o perdedor em crise / urgência de 4 splits
+  const controlledNormMid = career?.controlledClub?.teamName.trim().toLowerCase() ?? "";
   const target =
-    (inCrisis && loserTeamId ? list.find((t) => t.id === loserTeamId) : undefined) ??
+    ((urgentPressure || inCrisis) && loserTeam ? loserTeam : undefined) ??
     list[Math.floor(Math.random() * list.length)];
-  if (!target) {
+  if (!target || (controlledNormMid && target.name.trim().toLowerCase() === controlledNormMid)) {
     return {
       teams: championship.teams,
       serieBTeams: championship.serieB?.teams,
       news: [],
       externalUpdates: [],
     };
+  }
+
+  // Se for reforço de urgência no meio do split, injeta opções calibradas para o OVR real da liga
+  if (urgentPressure) {
+    const allStartersOvr = list.flatMap((t) => pickStarters(ensureRoster(t) ?? []).map((p) => playerOverall(p)));
+    const avgLeague =
+      allStartersOvr.length > 0 ? allStartersOvr.reduce((s, v) => s + v, 0) / allStartersOvr.length : 82;
+    const roles: PlayerRole[] = ["top", "jungle", "mid", "adc", "support"];
+    for (let i = 0; i < 6; i++) {
+      const role = roles[i % roles.length];
+      const targetOvr = Math.max(76, Math.round(avgLeague - 5 + Math.random() * 8));
+      const p = generateAcademyRookie({
+        role,
+        region: i % 3 === 0 ? "LCK" : region,
+        seedKey: `mid-urgent-${championship.id}-${Date.now()}-${i}`,
+        baseOverall: targetOvr,
+        usedIgns,
+      });
+      const delta = targetOvr - playerOverall(p);
+      const ready: Player =
+        delta > 1
+          ? {
+              ...p,
+              age: 20 + (i % 5),
+              attrs: {
+                ...p.attrs,
+                mechanics: Math.round(p.attrs.mechanics + delta),
+                gameIq: Math.round(p.attrs.gameIq + delta),
+                clutch: Math.round(p.attrs.clutch + delta),
+                consistency: Math.round((p.attrs.consistency ?? 74) + delta),
+                adaptability: Math.round((p.attrs.adaptability ?? 74) + delta),
+                mentality: Math.round((p.attrs.mentality ?? 74) + delta),
+              },
+            }
+          : p;
+      usedIgns.add(ready.ign.trim().toLowerCase());
+      pool.push(ready);
+    }
   }
 
   const res = moveSingleTeam({
@@ -2133,6 +2310,7 @@ export function runMidSplitMarketTick(params: {
     externalLeagues,
     usedIgns,
     isMidSplit: true,
+    isUrgentSurvival: urgentPressure,
   });
 
   if (!res.newsItem) {

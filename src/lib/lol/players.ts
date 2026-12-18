@@ -749,6 +749,10 @@ export interface OffseasonContext {
   leagueCeilingOvr?: number;
   /** Time disputou a Série B (acelera desenvolvimento de jovens <= 22 anos). */
   isSerieB?: boolean;
+  /** Clube não-parceiro sob pressão da janela de 4 splits no CBLOL (treino intensivo / urgência por playoffs). */
+  isSurvivalUrgency?: boolean;
+  /** Time se classificou para os Playoffs neste split. */
+  madePlayoffs?: boolean;
 }
 
 export interface RetiredPlayerSummary {
@@ -1094,7 +1098,21 @@ export function evolveRoster(
       }
     }
 
-    // Campanha conta: campeão confia (clutch e mentalidade sobem), rebaixado afunda.
+    // MODO URGÊNCIA (4 SPLITS NO CBLOL): clubes não-parceiros lutando para não perder a vaga
+    // entram em regime de bootcamp pesado para fechar o abismo técnico e brigar por Playoffs!
+    if (ctx.isSurvivalUrgency && !ctx.relegated && leagueGap >= 4) {
+      const urgentPull = Math.min(8, Math.max(2, Math.round(leagueGap * 0.14)));
+      const ageFactor = age <= 24 ? 1 : age <= 27 ? 0.75 : 0.5;
+      mechanics += Math.round(urgentPull * ageFactor);
+      gameIq += Math.round(urgentPull * 0.9);
+      adaptability += Math.round(urgentPull * 0.85);
+      clutch += Math.max(1, Math.round(urgentPull * 0.7));
+      consistency += Math.max(1, Math.round(urgentPull * 0.7));
+      mentality += Math.max(1, Math.round(urgentPull * 0.7));
+      aggression += 1;
+    }
+
+    // Campanha conta: campeão e classificados aos Playoffs ganham casca; rebaixado afunda.
     if (ctx.champion) {
       clutch += 2;
       mentality += 2;
@@ -1102,12 +1120,16 @@ export function evolveRoster(
     } else if (ctx.relegated) {
       clutch -= 3;
       mentality -= 3;
+    } else if (ctx.madePlayoffs) {
+      clutch += 2;
+      mentality += 2;
+      gameIq += 1;
     } else if (ctx.winRate != null) {
       if (ctx.winRate >= 0.6) {
         clutch += 2;
         mentality += 2;
         consistency += 1;
-      } else if (ctx.winRate <= 0.3) {
+      } else if (ctx.winRate <= 0.3 && !ctx.isSurvivalUrgency) {
         clutch -= 1;
         mentality -= 1;
       }
@@ -1209,10 +1231,14 @@ export function updateCulture(culture: number | undefined, ctx: OffseasonContext
   const base = culture ?? 50;
   let delta = 0;
   if (ctx.champion) delta += 6;
+  if (ctx.madePlayoffs) delta += 3;
   if (ctx.relegated) delta -= 8;
   if (ctx.winRate != null) delta += (ctx.winRate - 0.5) * 10; // ±5
   if (ctx.leagueCeilingOvr && ctx.leagueCeilingOvr >= 82 && base < 75 && !ctx.relegated) {
     delta += 3;
+  }
+  if (ctx.isSurvivalUrgency && base < 72 && !ctx.relegated) {
+    delta += 4; // Fome de provar valor na janela de 4 splits
   }
   return Math.round(clampAttr(base + delta, 5, 100));
 }

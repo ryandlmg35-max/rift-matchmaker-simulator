@@ -5693,7 +5693,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
 
     // Se faltou completar os 3 reforços do Draft, revela agentes livres brasileiros de nível competitivo
-    const targetDraftOvr = Math.max(76, Math.round(leagueAvgOvr - 6));
+    const targetDraftOvr = Math.max(78, Math.round(leagueAvgOvr - 3));
     for (const role of rolesOrder) {
       if (draftedPlayers.length >= 3) break;
       if (draftedRoles.has(role)) continue;
@@ -5765,9 +5765,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       joinedAtSplitCount: champ.splitHistory?.length ?? 0,
       monthlyRevenueM: 8, // 96M/ano (cota reforçada de Vaga Aberta)
       parachuteActive: false,
-      budget: applicant.startingBudgetK && applicant.startingBudgetK > 0 ? applicant.startingBudgetK : undefined,
-      culture: applicant.startingCulture ?? 58,
-      synergy: 15,
+      budget: Math.max(
+        applicant.startingBudgetK && applicant.startingBudgetK > 0 ? applicant.startingBudgetK : 1600,
+        Math.round(2400 * (leagueAvgOvr > 95 ? 1 + (leagueAvgOvr - 95) * 0.014 : 1)),
+      ),
+      culture: Math.max(applicant.startingCulture ?? 62, 62),
+      synergy: 18,
     };
 
     const newsItem = {
