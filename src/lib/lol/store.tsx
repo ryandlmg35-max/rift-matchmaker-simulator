@@ -2307,6 +2307,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (updated.franchise?.enabled) {
           updated = { ...updated, franchise: undefined };
         }
+        // Auto-atualiza edições vazias antigas da Copa Intercontinental (< 4 fases) para os 3 Playoffs Continentais + Mundial 6 Times
+        if (
+          isIntercontinentalChampName(updated.name) &&
+          updated.phases.length < 4 &&
+          !updated.phases.some((p) => p.matches.some((m) => !!m.winnerId))
+        ) {
+          updated = {
+            ...updated,
+            phases: buildIntercontinentalPhases(updated.teams, careerRef.current),
+          };
+        }
         const needsRevInit =
           updated.teams.some(
             (t) =>
@@ -5437,15 +5448,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         qualified.push(...pickedForReg);
       };
 
-      // 1) Américas: Campeão CBLOL + Campeão LCS (disputam Final das Américas; ambos avançam!)
-      pickRegionTop("CBLOL", 1);
-      pickRegionTop("LCS", 1);
-      // 2) Ásia: Campeões LCK, LPL e LCP (3 campeões disputam 2 vagas no Torneio da Ásia!)
-      pickRegionTop("LCK", 1);
-      pickRegionTop("LPL", 1);
-      pickRegionTop("LCP", 1);
-      // 3) Europa: Os 2 finalistas da LEC avançam DIRETAMENTE para o Mundial Intercontinental!
-      pickRegionTop("LEC", 2);
+      // 1) Américas (4 times -> 2 vagas): Top 2 do CBLOL + Top 2 da LCS
+      pickRegionTop("CBLOL", 2);
+      pickRegionTop("LCS", 2);
+      // 2) Ásia (4 times -> 2 vagas): Campeão da LCK, LPL e LCP + 2º da melhor liga asiática no ranking!
+      const asiaRankingOrder = getOfficialRegionRanking(careerRef.current, "lol")
+        .map((r) => r.region)
+        .filter((r) => r === "LCK" || r === "LPL" || r === "LCP");
+      const topAsiaReg = asiaRankingOrder[0] ?? "LCK";
+      pickRegionTop("LCK", topAsiaReg === "LCK" ? 2 : 1);
+      pickRegionTop("LPL", topAsiaReg === "LPL" ? 2 : 1);
+      pickRegionTop("LCP", topAsiaReg === "LCP" ? 2 : 1);
+      // 3) Europa (4 times -> 2 vagas): Top 4 da LEC disputando o Playoff Europeu!
+      pickRegionTop("LEC", 4);
 
       if (qualified.length < 4) return 0;
       const nextPhases = buildIntercontinentalPhases(qualified, careerRef.current);

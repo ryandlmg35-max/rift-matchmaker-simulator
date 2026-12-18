@@ -1268,7 +1268,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                     <Users className="h-3 w-3" /> Sincronizar elencos
                   </button>
                 ) : null}
-                {currentPhaseIndex > 0 ? (
+                {currentPhaseIndex > 0 && !isIntercontinentalChampName(championship.name) ? (
                   <button
                     type="button"
                     onClick={async () => {
@@ -1371,10 +1371,10 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/50 bg-amber-950/25 px-4 py-3">
                 <div>
                   <div className="font-display text-base font-bold uppercase tracking-wider text-amber-300">
-                    🏆 Copa Intercontinental · Mundial de 6 Equipes (2 Américas · 2 Ásia · 2 Europa)
+                    🏆 Copa Intercontinental · Playoffs Continentais (Américas · Ásia · Europa) → Mundial 6 Times
                   </div>
                   <p className="text-[11px] font-mono text-amber-200/80">
-                    Fase 1: Américas (CBLOL × LCS) · Ásia (LPL/LCK/LCP por 2 vagas) · Europa (2 finalistas da LEC direto) → Fase 2: Quartas (4 times) → Semis (Top 2 Campeões Continentais) → Final MD5
+                    Aba 1: Playoffs das Américas (Top 2 CBLOL + Top 2 LCS → 2 vagas) · Aba 2: Playoffs da Ásia (LCK/LPL/LCP → 2 vagas) · Aba 3: Playoffs da Europa (Top 4 LEC → 2 vagas) · Aba 4: Mundial de 6 Times (Quartas → Semis com Top 2 Campeões Continentais → Final MD5)
                   </p>
                 </div>
                 <button
@@ -1382,14 +1382,14 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                   onClick={() => {
                     const count = seedIntercontinentalFromChampions(championship.id);
                     if (count > 0) {
-                      toast.success(`🏆 ${count} equipes puxadas para as Classificatórias & Mundial Intercontinental!`);
+                      toast.success(`🏆 ${count} equipes puxadas para os 3 Playoffs Continentais (Américas, Ásia e Europa)!`);
                     } else {
-                      toast.error("Nenhuma liga local encontrada para puxar os classificados.");
+                      toast.error("Nenhuma liga local encontrada para puxar os times.");
                     }
                   }}
                   className="rounded-lg border border-amber-400 bg-amber-500/20 px-4 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-amber-200 transition-colors hover:bg-amber-500/35"
                 >
-                  Puxar Classificados Continentais
+                  Puxar 12 Times (Playoffs Continentais)
                 </button>
               </div>
             ) : null}

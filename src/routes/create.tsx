@@ -57,7 +57,9 @@ import { ImportFromRanking } from "@/components/lol/import-from-ranking";
 import { ChampionshipLogoPicker } from "@/components/lol/championship-logo-picker";
 import {
   ANNUAL_CIRCUIT,
+  buildIntercontinentalPhases,
   buildThreeStageSwissPhases,
+  isIntercontinentalChampName,
   isThreeStageSwissFormat,
   pickInternationalTeams,
 } from "@/lib/lol/circuit";
@@ -497,6 +499,11 @@ function CreatePage() {
 
     // Campeonatos de 3 Stages Suíços (ex.: Rift Masters, CS2 Major, ou 3 fases suíças manuais):
     // divide automaticamente pelo Ranking Global (#17–#32 no Stage 1, #9–#16 aguardando no Stage 2,
+    // Copa Intercontinental: monta diretamente os 3 Playoffs Continentais (Américas, Ásia, Europa) + Mundial de 6 Times!
+    if (isIntercontinentalChampName(name) && poolTeams.length >= 4) {
+      return { teams: poolTeams, phases: buildIntercontinentalPhases(poolTeams, career) };
+    }
+
     // #1–#8 aguardando no Stage 3), preservando nomes e configurações das fases.
     if (!plan.active && isThreeStageSwissFormat(draftPhases) && poolTeams.length >= 12) {
       const builtThree = buildThreeStageSwissPhases(draftPhases, poolTeams, career, game);
@@ -796,11 +803,11 @@ function CreatePage() {
                         [
                           {
                             id: uid(),
-                            name: "Classificatórias Continentais",
+                            name: "🌎 Playoffs das Américas (2 Vagas)",
                             kind: "bracket",
                             config: {
                               kind: "bracket",
-                              slots: 5,
+                              slots: 4,
                               type: "single",
                               defaultBestOf: 5,
                               finalBestOf: 5,
@@ -810,7 +817,35 @@ function CreatePage() {
                           },
                           {
                             id: uid(),
-                            name: "Mundial Intercontinental (6 Times)",
+                            name: "🐉 Playoffs da Ásia (2 Vagas)",
+                            kind: "bracket",
+                            config: {
+                              kind: "bracket",
+                              slots: 4,
+                              type: "single",
+                              defaultBestOf: 5,
+                              finalBestOf: 5,
+                              bracketReset: false,
+                              mode: "auto",
+                            },
+                          },
+                          {
+                            id: uid(),
+                            name: "🇪🇺 Playoffs da Europa (2 Vagas)",
+                            kind: "bracket",
+                            config: {
+                              kind: "bracket",
+                              slots: 4,
+                              type: "single",
+                              defaultBestOf: 5,
+                              finalBestOf: 5,
+                              bracketReset: false,
+                              mode: "auto",
+                            },
+                          },
+                          {
+                            id: uid(),
+                            name: "🏆 Mundial Intercontinental (6 Times)",
                             kind: "bracket",
                             config: {
                               kind: "bracket",
