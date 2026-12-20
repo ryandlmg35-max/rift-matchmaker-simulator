@@ -87,7 +87,43 @@ function getTargetCountFor(
     };
   }
 
-  // 6. Supercopa: 1 vaga (Campeão), ou 2 para as top 2 regiões
+  // 6. Copa Intercontinental: Playoffs Continentais (Américas: 2 CBLOL + 2 LCS · Ásia: LCK/LPL/LCP · Europa: Top 4 LEC)
+  if (target.includes("copa intercontinental")) {
+    const regNorm = normalizeRegion(region, "lol");
+    if (regNorm === "CBLOL" || regNorm === "LCS") {
+      return {
+        to: 2,
+        label: `2 vagas da ${regNorm} (Top 2 → Playoffs das Américas; puxar Top 4 monta chave de 8)`,
+        tagBadge: `INTERCONTINENTAL · AMÉRICAS (2 VAGAS)`,
+        isDynamic: false,
+      };
+    }
+    if (regNorm === "LEC") {
+      return {
+        to: 4,
+        label: `4 vagas da LEC (Top 4 → Playoffs da Europa)`,
+        tagBadge: `INTERCONTINENTAL · EUROPA (4 VAGAS)`,
+        isDynamic: false,
+      };
+    }
+    if (regNorm === "LCK" || regNorm === "LPL" || regNorm === "LCP") {
+      const to = isTop2 ? 2 : 1;
+      return {
+        to,
+        label: `${to} vaga(s) da ${regNorm} (Playoffs da Ásia; puxar mais times amplia a chave automaticamente)`,
+        tagBadge: `INTERCONTINENTAL · ÁSIA (${to} VAGA${to > 1 ? "S" : ""})`,
+        isDynamic: isTop2,
+      };
+    }
+    return {
+      to: 2,
+      label: `2 vagas da ${region} (Playoffs Continentais)`,
+      tagBadge: `INTERCONTINENTAL (2 VAGAS)`,
+      isDynamic: false,
+    };
+  }
+
+  // 7. Supercopa: 1 vaga (Campeão), ou 2 para as top 2 regiões
   if (target.includes("supercopa") || target.includes("supercup") || target.includes("super cup")) {
     const to = isTop2 ? 2 : 1;
     return {
@@ -296,7 +332,16 @@ export function ImportLeagueTeams({
   const pickedCount = ranking.filter((t) => picked[t.id]).length;
 
   const confirm = () => {
-    const selected = ranking.filter((t) => picked[t.id]).map((t) => ({ ...t, id: uid() }));
+    const selected = ranking
+      .filter((t) => picked[t.id])
+      .map((t) => {
+        const canonicalReg = normalizeRegion(t.region, game as "lol" | "cs2") || sourceRegion || t.region;
+        return {
+          ...t,
+          id: uid(),
+          region: canonicalReg,
+        };
+      });
     if (selected.length === 0) return;
     onImport(selected);
     setOpen(false);

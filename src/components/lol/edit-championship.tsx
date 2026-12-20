@@ -16,7 +16,12 @@ import type {
 } from "@/lib/lol/types";
 import { useStore, type Division } from "@/lib/lol/store";
 import { buildPhaseMatches, emptyCustomSpec, shuffle, uid } from "@/lib/lol/generate";
-import { buildCopaGlobalClubCupPhases, isCopaGlobalChampName } from "@/lib/lol/circuit";
+import {
+  buildCopaGlobalClubCupPhases,
+  buildIntercontinentalPhases,
+  isCopaGlobalChampName,
+  isIntercontinentalChampName,
+} from "@/lib/lol/circuit";
 import { isPlayInPhase, planInternationalField } from "@/lib/lol/international";
 import { fileToLogo } from "@/lib/lol/image";
 import { LOCAL_REGIONS } from "@/lib/lol/local-teams";
@@ -467,6 +472,14 @@ export function EditChampionshipDialog({
 
       // A primeira fase da série é semeada com os times da PRÓPRIA série.
       const isFirst = idx === 0;
+
+      // Copa Intercontinental: sempre reconstrói os 3 Playoffs Continentais + Mundial de 6 Times
+      if (division === 1 && isIntercontinentalChampName(c.name) && poolTeams.length >= 2) {
+        return {
+          ...c,
+          phases: buildIntercontinentalPhases(poolTeams, career),
+        };
+      }
 
       // Rift Masters / Copa Global: preserva o escalonamento em 3 Stages (#17-#32, #9-#16, #1-#8)
       if (division === 1 && isFirst && isCopaGlobalChampName(c.name) && poolTeams.length >= 8) {

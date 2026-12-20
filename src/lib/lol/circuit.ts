@@ -13,13 +13,17 @@ import {
   adaptPlayoffConfig,
   buildPhaseMatches,
   createGroupsForTeams,
+  generateSingleElim,
   renameDecider,
+  resolveByes,
+  seedBracket,
   uid,
 } from "./generate";
 import {
   computeRegionSlots,
   getMsiChampionBonusRegion,
   getOfficialRegionRanking,
+  inferTeamRegion,
   normalizeRegion,
   pickInternationalHost,
   planInternationalField,
@@ -549,157 +553,279 @@ function teamRankingScore(team: Team | undefined, career?: CareerLedger): number
   return (entry.points ?? 0) * 1000 + (entry.rating ?? 50) * 10 + (entry.wins ?? 0);
 }
 
-function buildFourTeamContinentalPhase(params: {
-  name: string;
-  semiLabel: string;
-  finalLabel: string;
-  seed1?: Team;
-  seed2?: Team;
-  seed3?: Team;
-  seed4?: Team;
+export type IntercontinentalContinent = "americas" | "asia" | "europe" | "other";
+
+export function resolveIntercontinentalRegion(team: Team): string {
+  const direct = normalizeRegion(team.region ?? "", "lol");
+  if (direct && direct !== "INTERNACIONAL") return direct;
+  const inferred = inferTeamRegion(team.name, team.region);
+  return normalizeRegion(inferred, "lol") || direct;
+}
+
+export function classifyIntercontinentalContinent(team: Team): IntercontinentalContinent {
+  const reg = resolveIntercontinentalRegion(team).toUpperCase();
+  if (
+    reg === "CBLOL" ||
+    reg === "LCS" ||
+    reg === "LLA" ||
+    reg === "LTA" ||
+    reg === "LTAS" ||
+    reg === "LTAN" ||
+    reg === "BR" ||
+    reg === "NA" ||
+    reg === "LATAM" ||
+    reg === "AMERICAS"
+  ) {
+    return "americas";
+  }
+  if (
+    reg === "LCK" ||
+    reg === "LPL" ||
+    reg === "LCP" ||
+    reg === "PCS" ||
+    reg === "VCS" ||
+    reg === "LJL" ||
+    reg === "KR" ||
+    reg === "CN" ||
+    reg === "APAC" ||
+    reg === "ASIA"
+  ) {
+    return "asia";
+  }
+  if (reg === "LEC" || reg === "EMEA" || reg === "EU" || reg === "EULCS" || reg === "EUROPE") {
+    return "europe";
+  }
+  return "other";
+}
+
+function interleaveGroupsRoundRobin(buckets: Team[][]): Team[] {
+  const active = buckets.filter((b) => b.length > 0);
+  const out: Team[] = [];
+  let idx = 0;
+  let added = true;
+  while (added) {
+    added = false;
+    for (const bucket of active) {
+      if (idx < bucket.length) {
+        out.push(bucket[idx]);
+        added = true;
+      }
+    }
+    idx++;
+  }
+  return out;
+}
+
+/**
+ * Monta o chaveamento eliminatório de um Playoff Continental adaptando automaticamente
+ * o tamanho da chave (2, 4, 8 ou 16 vagas) para a quantidade real de times puxados.
+ * Nunca descarta times puxados pelo usuário e nunca vaza times para outro continente.
+ */
+function buildContinentalBracketPhase(params: {
+  baseTitle: string;
+  continentAdj: string;
+  orderedTeams: Team[];
+  avoidSameRegionRound1?: boolean;
 }): Phase {
-  const { name, semiLabel, finalLabel, seed1, seed2, seed3, seed4 } = params;
-  const sf1Id = uid();
-  const sf2Id = uid();
-  const finId = uid();
-  const matches: Phase["matches"] = [
-    {
-      id: sf1Id,
-      teamAId: seed1?.id ?? null,
-      teamBId: seed4?.id ?? null,
-      winnerId: null,
-      bestOf: 5,
-      round: 0,
-      slot: 0,
-      bracketSide: "upper",
-      roundName: semiLabel,
-      nextMatchId: finId,
-    },
-    {
-      id: sf2Id,
-      teamAId: seed2?.id ?? null,
-      teamBId: seed3?.id ?? null,
-      winnerId: null,
-      bestOf: 5,
-      round: 0,
-      slot: 1,
-      bracketSide: "upper",
-      roundName: semiLabel,
-      nextMatchId: finId,
-    },
-    {
-      id: finId,
-      teamAId: null,
-      teamBId: null,
-      winnerId: null,
-      bestOf: 5,
-      round: 1,
-      slot: 0,
-      bracketSide: "grand",
-      roundName: finalLabel,
-    },
-  ];
+  const { baseTitle, continentAdj, orderedTeams, avoidSameRegionRound1 } = params;
+  const n = orderedTeams.length;
+  const slots = n <= 2 ? (n === 2 ? 2 : 4) : n <= 4 ? 4 : n <= 8 ? 8 : 16;
+  const phaseName =
+    n > 0 ? `${baseTitle} (${n} Times → 2 Vagas)` : `${baseTitle} (2 Vagas)`;
+
+  const finalLabel = `Final Continental ${continentAdj}`;
+  const semiLabel = `Semifinal ${continentAdj} (Vale Vaga)`;
+  const qfLabel = `Quartas de Final ${continentAdj}`;
+  const r16Label = `Oitavas de Final ${continentAdj}`;
+
+  if (n < 2) {
+    const emptyBracket = generateSingleElim(4, 5, 5);
+    const maxR = emptyBracket.reduce((m, x) => Math.max(m, x.round ?? 0), 0);
+    const labeled = emptyBracket.map((m) => ({
+      ...m,
+      bracketSide: (m.round ?? 0) === maxR ? ("grand" as const) : m.bracketSide,
+      roundName: (m.round ?? 0) === maxR ? finalLabel : semiLabel,
+    }));
+    return {
+      id: uid(),
+      name: phaseName,
+      kind: "bracket",
+      config: {
+        kind: "bracket",
+        slots: 4,
+        type: "single",
+        defaultBestOf: 5,
+        finalBestOf: 5,
+        bracketReset: false,
+        mode: "auto",
+      },
+      matches: labeled,
+      seededTeamIds: orderedTeams.map((t) => t.id),
+      advanceCount: 2,
+    };
+  }
+
+  // Gera chave padrão de eliminação simples e semeia os times na ordem definida
+  const raw = generateSingleElim(slots, 5, 5);
+  const seeded = seedBracket(
+    raw,
+    orderedTeams.map((t) => t.id),
+  );
+
+  // Evita confrontos da mesma liga logo na 1ª rodada quando há adversário de outra liga disponível
+  if (avoidSameRegionRound1) {
+    const byId = new Map(orderedTeams.map((t) => [t.id, t]));
+    const regOf = (id: string | null) =>
+      id ? resolveIntercontinentalRegion(byId.get(id)!).toUpperCase() : "";
+    const r0 = seeded
+      .filter((m) => (m.bracketSide ?? "upper") === "upper" && (m.round ?? 0) === 0)
+      .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
+    for (let i = 0; i < r0.length; i++) {
+      const m = r0[i];
+      if (!m.teamAId || !m.teamBId) continue;
+      if (regOf(m.teamAId) !== regOf(m.teamBId)) continue;
+      // Procura outra partida da rodada 0 onde trocar teamBId elimina colisões nos dois jogos
+      for (let j = i + 1; j < r0.length; j++) {
+        const other = r0[j];
+        if (!other.teamAId || !other.teamBId) continue;
+        const mNewOk = regOf(m.teamAId) !== regOf(other.teamBId);
+        const oNewOk = regOf(other.teamAId) !== regOf(m.teamBId);
+        if (mNewOk && oNewOk) {
+          const tmp = m.teamBId;
+          m.teamBId = other.teamBId;
+          other.teamBId = tmp;
+          break;
+        }
+      }
+    }
+  }
+
+  const resolved = resolveByes(seeded);
+  const maxRound = resolved.reduce((m, x) => Math.max(m, x.round ?? 0), 0);
+  const labeledMatches = resolved.map((m) => {
+    const r = m.round ?? 0;
+    let roundName = r16Label;
+    let bracketSide = m.bracketSide;
+    if (r === maxRound) {
+      roundName = finalLabel;
+      bracketSide = "grand";
+    } else if (r === maxRound - 1) {
+      roundName = semiLabel;
+    } else if (r === maxRound - 2) {
+      roundName = qfLabel;
+    }
+    return {
+      ...m,
+      bracketSide,
+      roundName,
+    };
+  });
+
   return {
     id: uid(),
-    name,
+    name: phaseName,
     kind: "bracket",
     config: {
       kind: "bracket",
-      slots: 4,
+      slots,
       type: "single",
       defaultBestOf: 5,
       finalBestOf: 5,
       bracketReset: false,
       mode: "auto",
     },
-    matches,
-    seededTeamIds: [seed1, seed2, seed3, seed4].filter((t): t is Team => !!t).map((t) => t.id),
+    matches: labeledMatches,
+    seededTeamIds: orderedTeams.map((t) => t.id),
     advanceCount: 2,
   };
 }
 
 /**
  * Monta as 4 fases oficiais da Copa Intercontinental:
- * 1) 🌎 Playoffs das Américas (4 times -> 2 vagas): CBLOL #1 × LCS #2 e LCS #1 × CBLOL #2 → Final das Américas (ambos finalistas avançam!).
- * 2) 🐉 Playoffs da Ásia (4 times -> 2 vagas): LCK, LPL, LCP + 2º da melhor liga asiática → Final da Ásia (ambos finalistas avançam!).
- * 3) 🇪🇺 Playoffs da Europa (4 times -> 2 vagas): Top 4 da LEC → Final da Europa (ambos finalistas avançam!).
+ * 1) 🌎 Playoffs das Américas (2 vagas): todos os times de CBLOL + LCS puxados, cruzando CBLOL × LCS desde a 1ª rodada (2, 4, 8 ou 16 vagas).
+ * 2) 🐉 Playoffs da Ásia (2 vagas): todos os times de LCK + LPL + LCP puxados, intercalando ligas na 1ª rodada.
+ * 3) 🇪🇺 Playoffs da Europa (2 vagas): todos os times da LEC puxados.
  * 4) 🏆 Mundial Intercontinental (6 times · Eliminação Direta MD5):
  *    - Quartas (4 times → 2 vagas): 3º melhor campeão continental + 3 vices continentais.
  *    - Semifinais: entram de Bye os 2 campeões continentais com melhor ranking global.
  *    - Grande Final Intercontinental (MD5).
  */
 export function buildIntercontinentalPhases(teams: Team[], career?: CareerLedger): Phase[] {
-  const used = new Set<string>();
-  const takeAllFromRegions = (regs: string[], limit: number): Team[] => {
-    const out: Team[] = [];
-    for (const reg of regs) {
-      for (const t of teams) {
-        if (out.length >= limit) break;
-        if (!used.has(t.id) && (t.region ?? "").trim().toUpperCase() === reg) {
-          used.add(t.id);
-          out.push(t);
-        }
-      }
-    }
-    return out;
-  };
-  const fillToFour = (list: Team[]): Team[] => {
-    const out = [...list];
-    while (out.length < 4) {
-      const fb = teams.find((t) => !used.has(t.id));
-      if (!fb) break;
-      used.add(fb.id);
-      out.push(fb);
-    }
-    return out;
-  };
+  const americasAll: Team[] = [];
+  const asiaAll: Team[] = [];
+  const europeAll: Team[] = [];
+  const otherAll: Team[] = [];
 
-  // 1) Américas: Top 2 CBLOL + Top 2 LCS (cruza CBLOL #1 × LCS #2 e LCS #1 × CBLOL #2)
-  const cblolTeams = takeAllFromRegions(["CBLOL"], 2);
-  const lcsTeams = takeAllFromRegions(["LCS"], 2);
-  const americasPool = fillToFour([cblolTeams[0], lcsTeams[0], cblolTeams[1], lcsTeams[1]].filter((t): t is Team => !!t));
-  const am1 = cblolTeams[0] ?? americasPool[0];
-  const am2 = lcsTeams[0] ?? americasPool[1];
-  const am3 = cblolTeams[1] ?? americasPool[2];
-  const am4 = lcsTeams[1] ?? americasPool[3];
+  for (const t of teams) {
+    const cont = classifyIntercontinentalContinent(t);
+    if (cont === "americas") americasAll.push(t);
+    else if (cont === "asia") asiaAll.push(t);
+    else if (cont === "europe") europeAll.push(t);
+    else otherAll.push(t);
+  }
 
-  // 2) Ásia: LCK, LPL, LCP + 4º asiático (ordenados por ranking para cruzar #1×#4 e #2×#3)
-  const asiaRaw = fillToFour(takeAllFromRegions(["LCK", "LPL", "LCP"], 4));
-  const asiaSorted = [...asiaRaw].sort(
-    (a, b) => teamRankingScore(b, career) - teamRankingScore(a, career),
+  // Times sem região reconhecível (customizados) só preenchem continentes que ainda estão vazios
+  for (const t of otherAll) {
+    const buckets = [americasAll, asiaAll, europeAll].sort((a, b) => a.length - b.length);
+    buckets[0].push(t);
+  }
+
+  // 1) Américas: intercala CBLOL e LCS na ordem de seed (C1, L1, C2, L2, C3, L3, C4, L4)
+  // Em chave 4: C1×L2 e L1×C2. Em chave 8 (4 CBLOL + 4 LCS): C1×L4, L2×C3, L1×C4, C2×L3!
+  const cblolList: Team[] = [];
+  const lcsList: Team[] = [];
+  const amExtra: Team[] = [];
+  for (const t of americasAll) {
+    const r = resolveIntercontinentalRegion(t).toUpperCase();
+    if (r === "CBLOL" || r === "BR" || r === "LTAS" || r === "LLA" || r === "LATAM") {
+      cblolList.push(t);
+    } else if (r === "LCS" || r === "NA" || r === "LTAN" || r === "LTA") {
+      lcsList.push(t);
+    } else {
+      amExtra.push(t);
+    }
+  }
+  const americasSeeded = interleaveGroupsRoundRobin([cblolList, lcsList, amExtra]);
+
+  // 2) Ásia: intercala LCK, LPL e LCP na ordem de seed (evita colisão da mesma liga na R1)
+  const lckList: Team[] = [];
+  const lplList: Team[] = [];
+  const lcpList: Team[] = [];
+  const asiaExtra: Team[] = [];
+  for (const t of asiaAll) {
+    const r = resolveIntercontinentalRegion(t).toUpperCase();
+    if (r === "LCK" || r === "KR") lckList.push(t);
+    else if (r === "LPL" || r === "CN") lplList.push(t);
+    else if (r === "LCP" || r === "PCS" || r === "VCS" || r === "LJL") lcpList.push(t);
+    else asiaExtra.push(t);
+  }
+  const asiaBuckets = [lckList, lplList, lcpList, asiaExtra].sort(
+    (a, b) => teamRankingScore(b[0], career) - teamRankingScore(a[0], career),
   );
+  const asiaSeeded = interleaveGroupsRoundRobin(asiaBuckets);
 
-  // 3) Europa: Top 4 LEC (#1×#4 e #2×#3)
-  const euRaw = fillToFour(takeAllFromRegions(["LEC"], 4));
+  // 3) Europa: preserva ordem de seed / classificação da LEC
+  const europeSeeded = [...europeAll];
 
-  const americasPhase = buildFourTeamContinentalPhase({
-    name: "🌎 Playoffs das Américas (2 Vagas)",
-    semiLabel: "Semifinal das Américas (Vale Vaga)",
-    finalLabel: "Final Continental das Américas",
-    seed1: am1,
-    seed2: am2,
-    seed3: am3,
-    seed4: am4,
+  const americasPhase = buildContinentalBracketPhase({
+    baseTitle: "🌎 Playoffs das Américas",
+    continentAdj: "das Américas",
+    orderedTeams: americasSeeded,
+    avoidSameRegionRound1: true,
   });
 
-  const asiaPhase = buildFourTeamContinentalPhase({
-    name: "🐉 Playoffs da Ásia (2 Vagas)",
-    semiLabel: "Semifinal da Ásia (Vale Vaga)",
-    finalLabel: "Final Continental da Ásia",
-    seed1: asiaSorted[0],
-    seed2: asiaSorted[1],
-    seed3: asiaSorted[2],
-    seed4: asiaSorted[3],
+  const asiaPhase = buildContinentalBracketPhase({
+    baseTitle: "🐉 Playoffs da Ásia",
+    continentAdj: "da Ásia",
+    orderedTeams: asiaSeeded,
+    avoidSameRegionRound1: true,
   });
 
-  const europePhase = buildFourTeamContinentalPhase({
-    name: "🇪🇺 Playoffs da Europa (2 Vagas)",
-    semiLabel: "Semifinal da Europa (Vale Vaga)",
-    finalLabel: "Final Continental da Europa",
-    seed1: euRaw[0],
-    seed2: euRaw[1],
-    seed3: euRaw[2],
-    seed4: euRaw[3],
+  const europePhase = buildContinentalBracketPhase({
+    baseTitle: "🇪🇺 Playoffs da Europa",
+    continentAdj: "da Europa",
+    orderedTeams: europeSeeded,
+    avoidSameRegionRound1: false,
   });
 
   // 4) Mundial Intercontinental (6 Equipes · Eliminação Direta MD5)
@@ -810,7 +936,7 @@ export function populateIntercontinentalWorldPhase(
   const getFinalistPair = (phase: Phase): { champId: string; viceId: string } | null => {
     const fin =
       phase.matches.find((m) => m.bracketSide === "grand") ??
-      phase.matches.find((m) => m.round === 1);
+      [...phase.matches].sort((a, b) => (b.round ?? 0) - (a.round ?? 0))[0];
     if (!fin?.winnerId || !fin.teamAId || !fin.teamBId) return null;
     return {
       champId: fin.winnerId,

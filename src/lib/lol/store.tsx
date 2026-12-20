@@ -86,12 +86,14 @@ import {
   buildCopaGlobalClubCupPhases,
   buildIntercontinentalPhases,
   buildThreeStageSwissPhases,
+  classifyIntercontinentalContinent,
   ensureDefaultLoLInternationalChampionships,
   isCopaGlobalChampName,
   isIntercontinentalChampName,
   isThreeStageSwissFormat,
   pickInternationalTeams,
   populateIntercontinentalWorldPhase,
+  resolveIntercontinentalRegion,
 } from "./circuit";
 import { compressExistingLogo, deepCompressLogos, getStorageUsage } from "./image";
 import {
@@ -2324,6 +2326,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         window.localStorage.setItem(LOL_STARTER_SEED_FLAG, "1");
       }
 
+      // Mapa auxiliar nome do time -> região canônica (para enriquecer times customizados na Intercontinental)
+      const localTeamRegionByName = new Map<string, string>();
+      for (const lc of next) {
+        if ((lc.game ?? "lol") !== "lol" || isInternationalChamp(lc)) continue;
+        const leagueReg = normalizeRegion(lc.region || lc.name, "lol");
+        if (!leagueReg) continue;
+        for (const t of [...lc.teams, ...(lc.serieB?.teams ?? [])]) {
+          const k = t.name.trim().toLowerCase();
+          if (!localTeamRegionByName.has(k)) localTeamRegionByName.set(k, leagueReg);
+        }
+      }
+
       // Auto-correção para Rift Masters se todos os 32 times caíram no Stage 1 sem jogos disputados
       // + Auto-aplicação de play-ins de promoção/rebaixamento já concluídos
       // + Garante receita fixa ajustada (200M/ano ≈ 17M/mês Série A/Parceira · 5M paraquedas · 2M Série B)
@@ -2334,19 +2348,56 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         // Auto-cura partidas em aberto presas em IDs de ex-times (ex: após reset antigo + troca de vaga)
         updated = healOrphanedPhaseMatches(updated);
-        // Auto-atualiza edições vazias antigas da Copa Intercontinental (< 4 fases) para os 3 Playoffs Continentais + Mundial 6 Times
-        // e auto-cura Semifinais caso os campeões de Bye tenham sido limpos pelo bug antigo de slotFedBy!
+        // Auto-atualiza edições vazias/quebradas da Copa Intercontinental para os 3 Playoffs Continentais + Mundial 6 Times
+        // (respeitando todos os times puxados por continente) e auto-cura Semifinais do Mundial!
         if (isIntercontinentalChampName(updated.name)) {
-          if (
-            updated.phases.length < 4 &&
-            !updated.phases.some((p) => p.matches.some((m) => !!m.winnerId))
-          ) {
-            updated = {
-              ...updated,
-              phases: buildIntercontinentalPhases(updated.teams, careerRef.current),
-            };
+          const enrichedTeams = updated.teams.map((t) => {
+            if (classifyIntercontinentalContinent(t) !== "other") {
+              const canon = resolveIntercontinentalRegion(t);
+              return canon && canon !== t.region ? { ...t, region: canon } : t;
+            }
+            const inferredFromLeague = localTeamRegionByName.get(t.name.trim().toLowerCase());
+            return inferredFromLeague ? { ...t, region: inferredFromLeague } : t;
+          });
+          const hasAnyPlayed = updated.phases.some((p) => p.matches.some((m) => !!m.winnerId));
+          if (!hasAnyPlayed && enrichedTeams.length >= 2) {
+            const byId = new Map(enrichedTeams.map((t) => [t.id, t]));
+            const expectedContinents = ["americas", "asia", "europe"] as const;
+            const placedIds = new Set<string>();
+            let hasMismatch = updated.phases.length < 4;
+            if (!hasMismatch) {
+              for (let pi = 0; pi < 3; pi++) {
+                const ph = updated.phases[pi];
+                const phIds = new Set<string>();
+                for (const m of ph.matches) {
+                  if (m.teamAId) phIds.add(m.teamAId);
+                  if (m.teamBId) phIds.add(m.teamBId);
+                }
+                for (const tid of phIds) {
+                  placedIds.add(tid);
+                  const teamObj = byId.get(tid);
+                  const cont = teamObj ? classifyIntercontinentalContinent(teamObj) : "other";
+                  if (cont !== "other" && cont !== expectedContinents[pi]) {
+                    hasMismatch = true;
+                  }
+                }
+              }
+              if (placedIds.size !== enrichedTeams.length) {
+                hasMismatch = true;
+              }
+            }
+            if (hasMismatch) {
+              updated = {
+                ...updated,
+                teams: enrichedTeams,
+                phases: buildIntercontinentalPhases(enrichedTeams, careerRef.current),
+              };
+            }
           } else if (updated.phases.length >= 4) {
-            updated = populateIntercontinentalWorldPhase(updated, careerRef.current);
+            updated = populateIntercontinentalWorldPhase(
+              { ...updated, teams: enrichedTeams },
+              careerRef.current,
+            );
           }
         }
         const needsRevInit =
@@ -3522,9 +3573,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
         return {
           ...updated,
-          phases: resetPhasesForActiveTeams(updated.phases, activeMainIds, {
-            conferencesEnabled: updated.conferencesEnabled,
-          }),
+          phases:
+            isIntercontinentalChampName(updated.name) && updated.teams.length >= 2
+              ? buildIntercontinentalPhases(updated.teams, careerRef.current)
+              : resetPhasesForActiveTeams(updated.phases, activeMainIds, {
+                  conferencesEnabled: updated.conferencesEnabled,
+                }),
           serieB: updated.serieB
             ? {
                 ...updated.serieB,
@@ -3672,6 +3726,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 return phaseIndex > plan.mainPhaseIndex ? clearPhaseParticipants(p) : p;
               }),
             );
+          }
+
+          // Copa Intercontinental: reconstrói os 3 Playoffs Continentais + Mundial de 6 Times
+          if (division === 1 && isIntercontinentalChampName(c.name) && divisionPool.length >= 2) {
+            return {
+              ...c,
+              phases: buildIntercontinentalPhases(divisionPool, career),
+            };
           }
 
           // Qualquer campeonato de 3 Stages Suíços (Rift Masters, CS2 Major ou manual):
@@ -4474,7 +4536,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             const serieB = ensureSerieB(c);
             return { ...c, serieB: { ...serieB, teams: [...serieB.teams, ...teams] } };
           }
-          return { ...c, teams: [...c.teams, ...teams] };
+          const nextTeams = [...c.teams, ...teams];
+          if (
+            isIntercontinentalChampName(c.name) &&
+            nextTeams.length >= 2 &&
+            !c.phases.some((p) => p.matches.some((m) => !!m.winnerId))
+          ) {
+            return {
+              ...c,
+              teams: nextTeams,
+              phases: buildIntercontinentalPhases(nextTeams, careerRef.current),
+            };
+          }
+          return { ...c, teams: nextTeams };
         }),
       );
     },
