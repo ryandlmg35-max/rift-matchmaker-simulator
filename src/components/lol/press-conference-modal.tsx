@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Mic,
@@ -11,10 +11,19 @@ import {
   Sparkles,
   ShieldAlert,
   Globe,
+  History,
+  CheckCircle2,
 } from "lucide-react";
 import type { CareerTeam, Championship, Match, Team } from "@/lib/lol/types";
 import { TeamLogo } from "./team-logo";
 import { buildPressConference, type PressQuestion } from "@/lib/lol/press-conference";
+import {
+  generateInteractivePressSession,
+  readSimulatorGameplayFlags,
+  resolvePressQuestionAnswer,
+  type InteractivePressSession,
+  type PressMemoryEntry,
+} from "@/lib/lol/gameplay";
 import {
   askCustomPressQuestionWithAI,
   buildSimulatorUniverseContext,
@@ -62,6 +71,74 @@ export function PressConferenceModal({
   const [aiError, setAiError] = useState<string | null>(null);
   const [customQuestion, setCustomQuestion] = useState("");
   const [askingCustom, setAskingCustom] = useState(false);
+  const [interactiveEnabled, setInteractiveEnabled] = useState(false);
+  const [simPressSession, setSimPressSession] = useState<InteractivePressSession | null>(null);
+  const [simMemory, setSimMemory] = useState<PressMemoryEntry[]>([]);
+
+  useEffect(() => {
+    if ((championship.game ?? "lol") !== "lol") return;
+    const flags = readSimulatorGameplayFlags();
+    if (!flags.interactivePress) {
+      setInteractiveEnabled(false);
+      return;
+    }
+    setInteractiveEnabled(true);
+    let savedMem: PressMemoryEntry[] = [];
+    try {
+      const raw = window.localStorage.getItem("lol-esports-sim:press-memory:v1");
+      if (raw) savedMem = JSON.parse(raw) as PressMemoryEntry[];
+    } catch {
+      savedMem = [];
+    }
+    setSimMemory(savedMem);
+    const actingTeam = activeTab === "winner" ? winnerTeam : loserTeam;
+    const oppTeam = activeTab === "winner" ? loserTeam : winnerTeam;
+    const scoreA = match.scoreA ?? 0;
+    const scoreB = match.scoreB ?? 0;
+    const featuredIgn =
+      actingTeam.roster?.[0]?.ign ?? actingTeam.tag ?? actingTeam.name;
+    setSimPressSession(
+      generateInteractivePressSession({
+        step: savedMem.length + 1,
+        splitLabel: championship.season || championship.name,
+        matchId: match.id,
+        teamName: actingTeam.name,
+        opponentName: oppTeam.name,
+        opponentTag: oppTeam.tag || oppTeam.name.slice(0, 3).toUpperCase(),
+        wonMatch: activeTab === "winner",
+        scoreLine: `${scoreA}–${scoreB}`,
+        featuredPlayerIgn: featuredIgn,
+        managerStyle: "tactical",
+        dominantPersonality: "competitor",
+        pressMemory: savedMem,
+        seedKey: `sim_${championship.id}_${match.id}_${activeTab}`,
+      }),
+    );
+  }, [activeTab, championship.game, championship.id, championship.name, championship.season, loserTeam, match.id, match.scoreA, match.scoreB, winnerTeam]);
+
+  const handleSimPressAnswer = (questionId: string, optionId: string) => {
+    if (!simPressSession) return;
+    const res = resolvePressQuestionAnswer(simPressSession, questionId, optionId);
+    if (!res) return;
+    setSimPressSession(res.session);
+    const updatedMem = [
+      res.memoryEntry,
+      ...simMemory.map((m) =>
+        res.citedMemoryId && m.id === res.citedMemoryId
+          ? { ...m, citedCount: m.citedCount + 1 }
+          : m,
+      ),
+    ].slice(0, 25);
+    setSimMemory(updatedMem);
+    try {
+      window.localStorage.setItem(
+        "lol-esports-sim:press-memory:v1",
+        JSON.stringify(updatedMem),
+      );
+    } catch {
+      /* ignore storage quota */
+    }
+  };
 
   const universeContext = useMemo(
     () =>
@@ -438,6 +515,71 @@ export function PressConferenceModal({
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Bancada Interativa com Escolhas & Memória (Melhoria #2, apenas LoL) */}
+          {interactiveEnabled && simPressSession && (
+            <div className="rounded-xl border border-gold/45 bg-gradient-to-br from-gold/10 via-[#10131c] to-black/75 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/25 pb-2">
+                <div className="flex items-center gap-2">
+                  <Mic className="h-4 w-4 text-gold" />
+                  <span className="font-display text-xs font-extrabold uppercase tracking-wider text-gold">
+                    Sua Resposta na Coletiva · {simPressSession.teamName}
+                  </span>
+                </div>
+                <span className="text-[10px] font-mono text-muted-foreground">
+                  Respondidas {Object.keys(simPressSession.answers).length}/{simPressSession.questions.length} · Memória: {simMemory.length} fala(s)
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {simPressSession.questions.map((iq) => {
+                  const picked = simPressSession.answers[iq.id];
+                  return (
+                    <div key={iq.id} className="rounded-lg border border-border/70 bg-black/50 p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono">
+                        <span className="text-gold">{iq.outlet} · {iq.topicTag}</span>
+                        {iq.citedMemory && (
+                          <span className="inline-flex items-center gap-1 rounded border border-amber-500/50 bg-amber-950/40 px-1.5 py-0.5 text-amber-300">
+                            <History className="h-3 w-3" /> Memória ({iq.citedMemory.splitLabel})
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs font-semibold text-bone">“{iq.question}”</p>
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {iq.options.map((opt) => {
+                          const isSelected = picked === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              disabled={Boolean(picked)}
+                              onClick={() => handleSimPressAnswer(iq.id, opt.id)}
+                              className={`rounded border p-2 text-left text-[11px] transition-colors ${
+                                isSelected
+                                  ? "border-gold bg-gold/15 text-bone"
+                                  : picked
+                                    ? "border-border/30 bg-black/30 opacity-45"
+                                    : "border-border/70 bg-black/60 hover:border-gold/60"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between font-bold text-gold text-[10px] uppercase">
+                                <span>{opt.toneLabel}</span>
+                                {isSelected && <CheckCircle2 className="h-3.5 w-3.5 text-gold" />}
+                              </div>
+                              <p className="mt-1 text-bone/90 leading-snug">“{opt.quote}”</p>
+                              <div className="mt-1 font-mono text-[9px] text-muted-foreground">
+                                {opt.tradeoffHint}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

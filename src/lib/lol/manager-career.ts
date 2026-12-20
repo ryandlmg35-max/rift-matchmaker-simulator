@@ -43,12 +43,18 @@ import {
   evaluateEndOfSplitBoard,
   evaluateRoundBoardPressure,
   generateClubJobOffers,
+  generateInteractivePressSession,
   isFeatureEnabled,
   resolveGameplayFlags,
+  resolvePressQuestionAnswer,
+  statusForPressure,
   type BoardState,
   type ClubJobOffer,
   type GameplayFeatureFlagKey,
   type GameplayFeatureFlags,
+  type InteractivePressSession,
+  type PressMemoryEntry,
+  type PressPersonalityHint,
 } from "./gameplay";
 
 export const MANAGER_STORAGE_KEY = "esports-manager-career-v1";
@@ -414,6 +420,11 @@ export interface ManagerCareerState {
   featureFlags?: GameplayFeatureFlags;
   /** Melhoria #1: metas da diretoria, medidor de pressão, aviso/ultimato, demissão e propostas de clubes. */
   boardState?: BoardState;
+  /** Melhoria #2: memória de declarações na imprensa, calor de rivalidades e coletiva pendente. */
+  pressMemory?: PressMemoryEntry[];
+  rivalryHeatByTeam?: Record<string, number>;
+  sponsorMood?: number;
+  pendingPressSession?: InteractivePressSession | null;
 }
 
 export function generateSponsorOffers(league: LeagueId, seed = 1): SponsorContract[] {
@@ -1238,6 +1249,107 @@ export function migrateGameplayCareerSave(state: ManagerCareerState): ManagerCar
     ...state,
     featureFlags: flags,
     boardState,
+    pressMemory: state.pressMemory ?? [],
+    rivalryHeatByTeam: state.rivalryHeatByTeam ?? {},
+    sponsorMood: typeof state.sponsorMood === "number" ? state.sponsorMood : 60,
+    pendingPressSession: state.pendingPressSession ?? null,
+  };
+}
+
+function inferDominantSquadPersonality(roster: CareerPlayer[]): PressPersonalityHint {
+  if (roster.length === 0) return "competitor";
+  const avgAge = roster.reduce((s, p) => s + (p.age ?? 22), 0) / roster.length;
+  const avgOvr = roster.reduce((s, p) => s + p.overall, 0) / roster.length;
+  const avgMorale = roster.reduce((s, p) => s + p.morale, 0) / roster.length;
+  if (avgAge <= 20.5) return "prodigy";
+  if (avgAge >= 25.5) return "veteran";
+  if (avgOvr >= 80) return "competitor";
+  if (avgMorale >= 78) return "loyal";
+  return "mercenary";
+}
+
+export function answerCareerPressQuestion(
+  state: ManagerCareerState,
+  questionId: string,
+  optionId: string,
+): ManagerCareerState {
+  const migrated = migrateGameplayCareerSave(state);
+  const session = migrated.pendingPressSession;
+  if (!session) return state;
+
+  const res = resolvePressQuestionAnswer(session, questionId, optionId);
+  if (!res) return state;
+
+  const { effects } = res.chosenOption;
+  const nextPlayers = migrated.players.map((p) =>
+    p.teamId === migrated.userTeamId
+      ? { ...p, morale: clampAttr(p.morale + effects.moraleDelta, 10, 100) }
+      : p,
+  );
+  const nextFanApproval = clampAttr(migrated.fanApproval + effects.fanDelta, 0, 100);
+  const nextSponsorMood = clampAttr((migrated.sponsorMood ?? 60) + effects.sponsorMoodDelta, 0, 100);
+  const oppKey = session.opponentTag;
+  const nextRivalryHeat = {
+    ...(migrated.rivalryHeatByTeam ?? {}),
+    [oppKey]: clampAttr((migrated.rivalryHeatByTeam?.[oppKey] ?? 20) + effects.rivalryDelta, 0, 100),
+  };
+
+  let nextBoard = migrated.boardState;
+  if (nextBoard && effects.boardPressureDelta !== 0 && isFeatureEnabled(migrated.featureFlags, "boardPressure")) {
+    const nextPressure = clampAttr(nextBoard.pressure + effects.boardPressureDelta, 0, 100);
+    nextBoard = {
+      ...nextBoard,
+      pressure: nextPressure,
+      status: statusForPressure(nextPressure, Boolean(nextBoard.ultimatum), nextBoard.fired),
+      lastEvaluationSummary: `Coletiva (${res.chosenOption.toneLabel}): pressão ${effects.boardPressureDelta > 0 ? "+" : ""}${effects.boardPressureDelta} (atual ${nextPressure}/100).`,
+    };
+  }
+
+  const prevMemory = migrated.pressMemory ?? [];
+  const updatedMemory = [
+    res.memoryEntry,
+    ...prevMemory.map((m) =>
+      res.citedMemoryId && m.id === res.citedMemoryId
+        ? { ...m, citedCount: m.citedCount + 1 }
+        : m,
+    ),
+  ].slice(0, 30);
+
+  const impactTags: string[] = [];
+  if (effects.moraleDelta !== 0) impactTags.push(`Moral ${effects.moraleDelta > 0 ? "+" : ""}${effects.moraleDelta}`);
+  if (effects.fanDelta !== 0) impactTags.push(`Torcida ${effects.fanDelta > 0 ? "+" : ""}${effects.fanDelta}`);
+  if (effects.boardPressureDelta !== 0) impactTags.push(`Pressão ${effects.boardPressureDelta > 0 ? "+" : ""}${effects.boardPressureDelta}`);
+  if (effects.rivalryDelta !== 0) impactTags.push(`Rivalidade ${oppKey} ${effects.rivalryDelta > 0 ? "+" : ""}${effects.rivalryDelta}`);
+  if (effects.sponsorMoodDelta !== 0) impactTags.push(`Patrocinadores ${effects.sponsorMoodDelta > 0 ? "+" : ""}${effects.sponsorMoodDelta}`);
+
+  return {
+    ...migrated,
+    fanApproval: nextFanApproval,
+    sponsorMood: nextSponsorMood,
+    rivalryHeatByTeam: nextRivalryHeat,
+    players: nextPlayers,
+    boardState: nextBoard,
+    pressMemory: updatedMemory,
+    pendingPressSession: res.session,
+    events: [
+      {
+        id: uid(),
+        step: migrated.step,
+        splitLabel: session.splitLabel,
+        category: "morale" as const,
+        headline: `Coletiva (${res.chosenOption.toneLabel}): "${res.chosenOption.quote.slice(0, 88)}${res.chosenOption.quote.length > 88 ? "..." : ""}"`,
+        detail: `Declaração após ${session.teamName} vs ${session.opponentName} (${session.scoreLine}).`,
+        impactTags,
+      },
+      ...migrated.events,
+    ].slice(0, 60),
+  };
+}
+
+export function closeCareerPressSession(state: ManagerCareerState): ManagerCareerState {
+  return {
+    ...state,
+    pendingPressSession: null,
   };
 }
 
@@ -3100,6 +3212,14 @@ export function advanceCareerRound(
 
   // Caso B: Temporada Regular ou Playoffs das Ligas
   let userWonThisStep: boolean | null = null;
+  let userMatchPlayed: {
+    matchId: string;
+    opponentName: string;
+    opponentTag: string;
+    won: boolean;
+    scoreLine: string;
+    featuredPlayerIgn: string;
+  } | null = null;
   let userPrizeEarnedK = 0;
 
   for (const league of ALL_LEAGUES) {
@@ -3146,6 +3266,19 @@ export function advanceCareerRound(
             if (won) nextManager.matchesWon++;
             const oppId = resolved.teamAId === state.userTeamId ? resolved.teamBId! : resolved.teamAId!;
             const opp = teamsMap.get(oppId);
+            const userRosterHere = playersMap.get(state.userTeamId) ?? [];
+            const featuredIgn =
+              resolved.mvpIgn ??
+              userRosterHere.slice().sort((a, b) => b.overall - a.overall)[0]?.ign ??
+              "Capitão";
+            userMatchPlayed = {
+              matchId: resolved.id,
+              opponentName: opp?.name ?? "Rival",
+              opponentTag: opp?.tag ?? "RIV",
+              won,
+              scoreLine: `${resolved.scoreA ?? 0}–${resolved.scoreB ?? 0}`,
+              featuredPlayerIgn: featuredIgn,
+            };
             newEvents.push({
               id: uid(),
               step: state.step + 1,
@@ -3594,6 +3727,28 @@ export function advanceCareerRound(
     nextBoardState = { ...nextBoardState, jobOffers };
   }
 
+  // Melhoria #2: Gera coletiva interativa pós-jogo com memória de declarações anteriores
+  const userTeamNameNow = nextTeamsMap.get(state.userTeamId)?.name ?? "Seu Clube";
+  const userRosterNow = nextPlayersByTeam.get(state.userTeamId) ?? [];
+  const nextPendingPress =
+    userMatchPlayed && isFeatureEnabled(migratedForBoard.featureFlags, "interactivePress")
+      ? generateInteractivePressSession({
+          step: state.step + 1,
+          splitLabel,
+          matchId: userMatchPlayed.matchId,
+          teamName: userTeamNameNow,
+          opponentName: userMatchPlayed.opponentName,
+          opponentTag: userMatchPlayed.opponentTag,
+          wonMatch: userMatchPlayed.won,
+          scoreLine: userMatchPlayed.scoreLine,
+          featuredPlayerIgn: userMatchPlayed.featuredPlayerIgn,
+          managerStyle: nextManager.style,
+          dominantPersonality: inferDominantSquadPersonality(userRosterNow),
+          pressMemory: migratedForBoard.pressMemory ?? [],
+          seedKey: `${state.id}_${state.step + 1}_${userMatchPlayed.matchId}`,
+        })
+      : migratedForBoard.pendingPressSession ?? null;
+
   return {
     ...state,
     step: state.step + 1,
@@ -3610,6 +3765,10 @@ export function advanceCareerRound(
     worldTransfers: nextWorldTransfers,
     featureFlags: migratedForBoard.featureFlags,
     boardState: nextBoardState,
+    pressMemory: migratedForBoard.pressMemory ?? [],
+    rivalryHeatByTeam: migratedForBoard.rivalryHeatByTeam ?? {},
+    sponsorMood: migratedForBoard.sponsorMood ?? 60,
+    pendingPressSession: nextPendingPress,
     transactions: [...newTransactions, ...state.transactions].slice(0, 80),
     events: [...newEvents, ...state.events].slice(0, 60),
     history: nextHistory.slice(0, 40),

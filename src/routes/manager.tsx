@@ -5,6 +5,8 @@ import {
   acceptClubJobOffer,
   acceptIncomingOffer,
   advanceCareerRound,
+  answerCareerPressQuestion,
+  closeCareerPressSession,
   completeCareerNegotiation,
   counterIncomingOffer,
   createNewManagerCareer,
@@ -139,6 +141,10 @@ function ManagerCareerPage() {
       onToggleFeatureFlag={(key, enabled) =>
         commit((prev) => setCareerFeatureFlag(prev, key, enabled))
       }
+      onAnswerPress={(questionId, optionId) =>
+        commit((prev) => answerCareerPressQuestion(prev, questionId, optionId))
+      }
+      onClosePress={() => commit((prev) => closeCareerPressSession(prev))}
       onSubmitTransfer={(params) => {
         const { nextState, evalResult } = executeTransferAttempt(career, params);
         if (nextState !== career) {

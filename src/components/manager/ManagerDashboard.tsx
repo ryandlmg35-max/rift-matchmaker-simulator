@@ -62,11 +62,12 @@ import {
   FiredJobOffersModal,
   GameplayFlagsModal,
 } from "./BoardPressurePanel";
+import { CareerPressConferenceModal } from "./CareerPressConferenceModal";
 import {
   isFeatureEnabled,
   type GameplayFeatureFlagKey,
 } from "@/lib/lol/gameplay";
-import { Sliders } from "lucide-react";
+import { Mic, Sliders } from "lucide-react";
 
 type TabId = "overview" | "roster" | "staff" | "market" | "finances" | "tournaments";
 
@@ -87,6 +88,8 @@ export function ManagerDashboard({
   onReallocateBudget,
   onAcceptJobOffer,
   onToggleFeatureFlag,
+  onAnswerPress,
+  onClosePress,
   onSubmitTransfer,
   onResetCareer,
 }: {
@@ -106,6 +109,8 @@ export function ManagerDashboard({
   onReallocateBudget?: (wageDeltaPerRoundK: number) => void;
   onAcceptJobOffer?: (offerId: string) => void;
   onToggleFeatureFlag?: (key: GameplayFeatureFlagKey, enabled: boolean) => void;
+  onAnswerPress?: (questionId: string, optionId: string) => void;
+  onClosePress?: () => void;
   onSubmitTransfer: (params: {
     playerId: string;
     offeredFeeK: number;
@@ -132,6 +137,7 @@ export function ManagerDashboard({
   // Live Match modal
   const [liveMatchModalOpen, setLiveMatchModalOpen] = useState(false);
   const [flagsModalOpen, setFlagsModalOpen] = useState(false);
+  const [pressModalOpen, setPressModalOpen] = useState(false);
 
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -385,6 +391,34 @@ export function ManagerDashboard({
                 enabled={isFeatureEnabled(state.featureFlags, "boardPressure")}
                 onAcceptJobOffer={onAcceptJobOffer}
               />
+
+              {/* Melhoria #2: Banner de Coletiva Pós-Jogo pendente */}
+              {state.pendingPressSession &&
+                isFeatureEnabled(state.featureFlags, "interactivePress") &&
+                onAnswerPress && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-gold/55 bg-gold/10 p-4">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center border border-gold/50 bg-black/50 text-gold">
+                        <Mic className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-widest text-gold">
+                          Sala de Imprensa Aberta · {state.pendingPressSession.opponentTag} ({state.pendingPressSession.scoreLine})
+                        </div>
+                        <p className="text-xs text-bone">
+                          Jornalistas aguardam suas respostas — suas falas mudam moral, torcida, diretoria e ficam na memória da imprensa.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPressModalOpen(true)}
+                      className="bg-gold px-4 py-2 font-display text-xs uppercase tracking-widest text-ink hover:opacity-90"
+                    >
+                      Abrir Coletiva ({Object.keys(state.pendingPressSession.answers).length}/{state.pendingPressSession.questions.length})
+                    </button>
+                  </div>
+                )}
 
               {/* Central de Simulação */}
               <div className="border-2 border-gold/40 bg-card/85 p-5 shadow-[0_12px_30px_-15px_rgba(0,0,0,0.9)]">
@@ -1824,6 +1858,23 @@ export function ManagerDashboard({
             reputation={state.manager.reputation}
             onAcceptJobOffer={onAcceptJobOffer}
             onResetCareer={onResetCareer}
+          />
+        )}
+
+      {/* Modal de Coletiva Interativa Pós-Jogo */}
+      {pressModalOpen &&
+        state.pendingPressSession &&
+        isFeatureEnabled(state.featureFlags, "interactivePress") &&
+        onAnswerPress && (
+          <CareerPressConferenceModal
+            session={state.pendingPressSession}
+            onSelectAnswer={onAnswerPress}
+            onClose={() => {
+              setPressModalOpen(false);
+              if (state.pendingPressSession?.completed && onClosePress) {
+                onClosePress();
+              }
+            }}
           />
         )}
 
