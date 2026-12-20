@@ -152,6 +152,10 @@ import {
   ensureStarterLoLChampionship,
   readSimulatorGameplayFlags,
 } from "./gameplay";
+import {
+  buildFairRiotEcosystemReport,
+  enforceFairRiotDecree,
+} from "./riot-global-rules";
 
 const STORAGE_KEY = "lol-esports-sim:v2";
 const CS2_SEED_FLAG = "lol-esports-sim:cs2-seeded-v3";
@@ -4938,11 +4942,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           (next.game ?? "lol") as GameId,
           `${next.id}:${next.season ?? Date.now()}`,
         );
-        // Embargos de transferência da Riot expiram na virada de split
-        if (sponsored.riotGlobal?.bannedClubs && Object.keys(sponsored.riotGlobal.bannedClubs).length > 0) {
+        // Embargos e licenças emergenciais da Riot expiram na virada de split
+        if (
+          (sponsored.riotGlobal?.bannedClubs &&
+            Object.keys(sponsored.riotGlobal.bannedClubs).length > 0) ||
+          (sponsored.riotGlobal?.emergencyExemptions &&
+            Object.keys(sponsored.riotGlobal.emergencyExemptions).length > 0)
+        ) {
           return {
             ...sponsored,
-            riotGlobal: { ...sponsored.riotGlobal, bannedClubs: {} },
+            riotGlobal: {
+              ...sponsored.riotGlobal,
+              bannedClubs: {},
+              emergencyExemptions: {},
+            },
           };
         }
         return sponsored;
@@ -5018,11 +5031,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           (next.game ?? "lol") as GameId,
           `${next.id}:${next.season ?? Date.now()}`,
         );
-        // Embargos de transferência da Riot expiram na virada de split
-        if (sponsored.riotGlobal?.bannedClubs && Object.keys(sponsored.riotGlobal.bannedClubs).length > 0) {
+        // Embargos e licenças emergenciais da Riot expiram na virada de split
+        if (
+          (sponsored.riotGlobal?.bannedClubs &&
+            Object.keys(sponsored.riotGlobal.bannedClubs).length > 0) ||
+          (sponsored.riotGlobal?.emergencyExemptions &&
+            Object.keys(sponsored.riotGlobal.emergencyExemptions).length > 0)
+        ) {
           return {
             ...sponsored,
-            riotGlobal: { ...sponsored.riotGlobal, bannedClubs: {} },
+            riotGlobal: {
+              ...sponsored.riotGlobal,
+              bannedClubs: {},
+              emergencyExemptions: {},
+            },
           };
         }
         return sponsored;
@@ -5953,6 +5975,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ...(cur.bannedClubs ?? {}),
             [tKey]: fullDecree.title,
           };
+        } else if (fullDecree.actionType === "lift_transfer_ban" && fullDecree.targetClubName) {
+          const tKey = fullDecree.targetClubName.trim().toLowerCase();
+          const nextBans = { ...(cur.bannedClubs ?? {}) };
+          delete nextBans[tKey];
+          const nextExempt = { ...(cur.emergencyExemptions ?? {}) };
+          delete nextExempt[tKey];
+          nextState.bannedClubs = nextBans;
+          nextState.emergencyExemptions = nextExempt;
+        } else if (fullDecree.actionType === "emergency_roster_exemption" && fullDecree.targetClubName) {
+          const tKey = fullDecree.targetClubName.trim().toLowerCase();
+          nextState.emergencyExemptions = {
+            ...(cur.emergencyExemptions ?? {}),
+            [tKey]: fullDecree.title,
+          };
+        } else if (fullDecree.actionType === "repeal_sanction" && fullDecree.targetClubName) {
+          const tKey = fullDecree.targetClubName.trim().toLowerCase();
+          const nextBans = { ...(cur.bannedClubs ?? {}) };
+          delete nextBans[tKey];
+          const nextExempt = { ...(cur.emergencyExemptions ?? {}) };
+          delete nextExempt[tKey];
+          nextState.bannedClubs = nextBans;
+          nextState.emergencyExemptions = nextExempt;
         }
 
         // Perda de pontos no Ranking Global (sem tocar em ELO/atributos!)
@@ -5972,7 +6016,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        // Se a Riot multou ou deduziu pontos do clube controlado pelo usuário, desconta direto do caixa!
+        // Se a Riot multou, deduziu pontos ou estornou sanção do clube controlado pelo usuário, aplica no caixa!
         let nextControlled = prev.controlledClub;
         const fineAmount =
           fullDecree.actionType === "fine_club"
@@ -5980,6 +6024,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             : fullDecree.actionType === "points_deduction"
               ? Math.max(400, fullDecree.fineK ?? 500)
               : 0;
+        const refundAmount =
+          fullDecree.actionType === "repeal_sanction"
+            ? Math.max(0, Math.min(3000, Math.round(fullDecree.refundK ?? 0)))
+            : 0;
         if (
           fineAmount > 0 &&
           fullDecree.targetClubName &&
@@ -5991,6 +6039,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             nextControlled,
             -fineAmount,
             `⚖️ Sanção Riot Global: ${fullDecree.title}`,
+          );
+        } else if (
+          refundAmount > 0 &&
+          fullDecree.targetClubName &&
+          nextControlled &&
+          nextControlled.game === game &&
+          normKey(nextControlled.teamName) === normKey(fullDecree.targetClubName)
+        ) {
+          nextControlled = addClubCashDelta(
+            nextControlled,
+            refundAmount,
+            `⚖️ Estorno Riot Global: ${fullDecree.title}`,
           );
         }
 
@@ -6096,66 +6156,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               decrees: [],
             };
 
-            const sameGame = curChamps.filter((c) => (c.game ?? "lol") === game);
-            const heavyImports: string[] = [];
-            const dominantTeams: string[] = [];
-            const globalSpotlightClubs: string[] = [];
-            const seenTeams = new Set<string>();
-
-            for (const c of sameGame) {
-              const rec = seasonRecords(c.phases);
-              let pickedFromLeague = 0;
-              for (const t of c.teams) {
-                const key = t.name.trim().toLowerCase();
-                if (!seenTeams.has(key)) {
-                  seenTeams.add(key);
-                  const starters = pickStarters(ensureRoster(t) ?? []);
-                  const idStatus = getLocalIdentityStatus(starters, t.region || c.region);
-                  if (idStatus.importsCount >= 3) {
-                    heavyImports.push(`${t.name} (${c.name}: ${idStatus.importsCount}/5 imports)`);
-                  }
-                  if (!isInternationalChamp(c) && pickedFromLeague < 2 && starters.length > 0) {
-                    const star = [...starters].sort((a, b) => playerOverall(b) - playerOverall(a))[0];
-                    globalSpotlightClubs.push(
-                      `${t.name} (${c.name}, estrela: ${star?.ign ?? "N/A"})`,
-                    );
-                    pickedFromLeague++;
-                  }
-                }
-                const r = rec.get(t.id);
-                if (r && r.played >= 5 && r.winRate >= 0.78) {
-                  dominantTeams.push(`${t.name} (${c.name}: ${r.w}V-${r.l}D)`);
-                }
-              }
-            }
-
-            const lines: string[] = [];
-            lines.push(`- GATILHO AUTOMÁTICO DO SIMULADOR: ${triggerReason}`);
-            lines.push(`- Ligas ativas no simulador: ${sameGame.length}`);
-            if (globalSpotlightClubs.length > 0) {
-              lines.push(
-                `- Clubes sob investigação/fiscalização mundial (varie entre eles!): ${globalSpotlightClubs.slice(0, 12).join("; ")}`,
-              );
-            }
-            if (heavyImports.length > 0) {
-              lines.push(`- Clubes com excesso de estrangeiros (3+ imports): ${heavyImports.slice(0, 8).join("; ")}`);
-            } else {
-              lines.push("- Nenhum clube abusando de imports no momento.");
-            }
-            if (dominantTeams.length > 0) {
-              lines.push(`- Clubes dominando de forma extrema (>78% vitórias): ${dominantTeams.slice(0, 8).join("; ")}`);
-            }
-            const controlled = curCareer.controlledClub;
-            if (controlled && controlled.game === game) {
-              const wars = Object.values(controlled.hostility ?? {})
-                .filter((h) => h.level >= 1)
-                .map((h) => `${h.teamName} (nível ${h.level}, roubou ${h.raidedPlayers.join("/")})`);
-              if (wars.length > 0) {
-                lines.push(
-                  `- Conflitos de mercado envolvendo ${controlled.teamName}: ${wars.join(", ")}`,
-                );
-              }
-            }
+            const ecosystemReport = buildFairRiotEcosystemReport({
+              championships: curChamps,
+              career: curCareer,
+              game,
+              triggerReason,
+            });
 
             const universeContext = buildSimulatorUniverseContext({
               championships: curChamps,
@@ -6163,11 +6169,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               game,
             });
 
-            const decree = await runRiotGlobalCouncilAI({
+            const rawDecree = await runRiotGlobalCouncilAI({
               game,
               currentRules,
-              ecosystemReport: lines.join("\n"),
+              ecosystemReport,
               universeContext,
+            });
+            const decree = enforceFairRiotDecree({
+              decree: rawDecree,
+              currentRules,
+              championships: curChamps,
+              career: curCareer,
+              game,
             });
 
             // Se a Riot concluiu que tudo está normal, não interrompe o usuário

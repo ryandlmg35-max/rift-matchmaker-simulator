@@ -40,6 +40,7 @@ import {
   isPlayerImport,
 } from "@/lib/lol/transfers";
 import { uid } from "@/lib/lol/generate";
+import { evaluateTransferBanForSigning } from "@/lib/lol/riot-global-rules";
 import { canonicalTournamentName, extractSeasonFromChampName } from "@/lib/lol/international";
 import { useStore } from "@/lib/lol/store";
 import { computeTeamDivisionMovements } from "@/lib/lol/promotion";
@@ -862,14 +863,19 @@ export function TeamProfileDrawer({
       const effectiveImportCap = getEffectiveImportCap(storeCareer);
       const violatesRiotImportCap =
         isImp && projectedImports > effectiveImportCap;
-      const myBanReason =
-        storeCareer.riotGlobal?.bannedClubs?.[liveTeam.name.trim().toLowerCase()];
+      const banCheck = evaluateTransferBanForSigning({
+        clubName: liveTeam.name,
+        currentRoster: roster,
+        candidateRole: player.role,
+        isCandidateFreeAgent: isFree,
+        riotGlobal: storeCareer.riotGlobal,
+      });
 
       let uninterestedReason: string | undefined;
       let departureNote: string | undefined;
 
-      if (myBanReason) {
-        uninterestedReason = `⛔ Embargo de Transferências pela Riot Global (${myBanReason})`;
+      if (!banCheck.allowed) {
+        uninterestedReason = banCheck.reason;
       } else if (violatesRiotImportCap) {
         uninterestedReason = `⚖️ Limite oficial de estrangeiros: máx ${effectiveImportCap} imports titulares`;
       } else {
@@ -889,7 +895,11 @@ export function TeamProfileDrawer({
         if (!evalRes.accepts) {
           uninterestedReason = evalRes.rejectionReason;
         } else {
-          departureNote = evalRes.departureNote;
+          departureNote = banCheck.exemptionNote
+            ? evalRes.departureNote
+              ? `${banCheck.exemptionNote} · ${evalRes.departureNote}`
+              : banCheck.exemptionNote
+            : evalRes.departureNote;
         }
       }
 
@@ -966,6 +976,8 @@ export function TeamProfileDrawer({
     storeCareer.controlledClub?.hostility,
     storeCareer.riotGlobal?.importCap,
     storeCareer.riotGlobal?.taxMultiplier,
+    storeCareer.riotGlobal?.bannedClubs,
+    storeCareer.riotGlobal?.emergencyExemptions,
   ]);
 
   const marketCounts = useMemo(

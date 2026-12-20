@@ -1196,52 +1196,59 @@ export async function runRiotGlobalCouncilAI(params: {
     new Set(recentDecrees.slice(0, 2).map((d) => d.targetClubName).filter(Boolean)),
   );
 
-  const prompt = `Você é o Comissário Global da ${orgName} — autoridade implacável e dona absoluta do competitivo mundial.
-Você fiscaliza TODAS as ligas (LCK, LPL, LEC, LCS, CBLOL, LCP) e aplica punições SEVERAS e variadas quando há abuso, além de reformas estruturais no circuito.
+  const prompt = `Você é o Comissário Global da ${orgName} — regulador JUSTO, técnico e coerente do cenário competitivo mundial.
+Você fiscaliza TODAS as ligas (LCK, LPL, LEC, LCS, CBLOL, LCP) para manter integridade competitiva, equilíbrio real e viabilidade dos elencos.
 
 REGRAS ATUAIS EM VIGOR:
 - Limite de Imports: ${params.currentRules.importCap === null ? "LIBERADO (sem limite)" : `MÁX ${params.currentRules.importCap} imports titulares`}
 - Meta / Patch Global: ${params.currentRules.metaMode}
 - Taxa de Luxo no Mercado: ${params.currentRules.taxMultiplier}x
 - Clubes sob Embargo de Transferências: ${Object.keys(params.currentRules.bannedClubs ?? {}).join(", ") || "Nenhum"}
+- Clubes com Licença Emergencial de Elenco: ${Object.keys(params.currentRules.emergencyExemptions ?? {}).join(", ") || "Nenhum"}
 
-ÚLTIMOS DECRETOS EMITIDOS (NÃO REPITA!):
+ÚLTIMOS DECRETOS EMITIDOS:
 ${recentSummary}
 
-REGRAS ANTI-REPETIÇÃO (OBRIGATÓRIAS):
-${!params.userPetition && blockedTargets.length > 0 ? `- PROIBIDO punir novamente estes clubes agora: ${blockedTargets.join(", ")}. Escolha OUTRO clube de qualquer liga do relatório ou faça uma mudança global de regra/meta!\n` : ""}${lastActionType ? `- PROIBIDO repetir o mesmo actionType do último decreto ("${lastActionType}"). Escolha uma ação DIFERENTE!\n` : ""}- NÃO fixe apenas no clube do usuário: fiscalize e puna clubes reais de LCK, LPL, LEC, LCS, CBLOL e LCP!
-- Quando punir, seja DURO e REALISTA (escândalo de poaching, vazamento de scrims, irregularidade contratual, toxicidade competitiva, monopólio de elenco, manipulação de mercado).
-
+PRINCÍPIOS DE JUSTIÇA DO CONSELHO (OBRIGATÓRIOS):
+1. REGRA DE ELENCO MÍNIMO (5 TITULARES): NENHUM clube pode ser forçado a jogar com menos de 5 jogadores. Se um clube sob embargo estiver com < 5 jogadores ou pedir liberação para completar 5 titulares, DEFERIR IMEDIATAMENTE usando "lift_transfer_ban" ou "emergency_roster_exemption"!
+2. PROIBIDO RETALIAR PETIÇÕES: NUNCA puna, multe ou embargue um clube só porque o dirigente enviou uma petição ou apelo! Se a petição não fizer sentido, use "status_quo" e explique com calma por quê.
+3. PUNIÇÕES EXIGEM PROVA NO RELATÓRIO: Só aplique "fine_club", "transfer_ban", "points_deduction" ou "suspend_star" se houver infração real documentada no relatório abaixo (ex.: 3+ imports violando regra, guerra agressiva de poaching). NUNCA invente escândalos fictícios nem dê embargo a um clube com menos de 5 jogadores.
+4. REVISÃO JUSTA: Se um dirigente apontar punição excessiva ou injusta (como multa ou embargo que travou o elenco), você pode usar "lift_transfer_ban" ou "repeal_sanction" (com estorno refundK).
+${!params.userPetition && blockedTargets.length > 0 ? `5. ANTI-REPETIÇÃO (SESSÃO AUTÔNOMA): Evite punir novamente agora: ${blockedTargets.join(", ")}. Olhe outras ligas ou ajustes globais de regra/meta.\n` : ""}${!params.userPetition && lastActionType ? `6. VARIEDADE (SESSÃO AUTÔNOMA): Evite repetir "${lastActionType}" se houver outra decisão mais pertinente.\n` : ""}
 RELATÓRIO REAL DO ECOSSISTEMA DO SIMULADOR AGORA:
 ${params.ecosystemReport}
 ${params.universeContext ?? ""}
-${params.userPetition ? `\nPETIÇÃO / RECLAMAÇÃO ENVIADA POR UM DIRIGENTE:\n"${params.userPetition.replace(/"/g, '\\"')}"\nVocê NÃO é obrigado a obedecer — analise friamente se faz bem pro ecossistema! Pode aprovar, recusar com firmeza ou fazer o oposto se achar melhor pro jogo.\n` : ""}
+${params.userPetition ? `\nPETIÇÃO / APELO ENVIADO PELO DIRIGENTE:\n"${params.userPetition.replace(/"/g, '\\"')}"\nAnalise com JUSTIÇA e BOM SENSO olhando o elenco real do clube no relatório acima. Se o clube tem < 5 jogadores ou pede revisão legítima de embargo/multa, ajude com "lift_transfer_ban", "emergency_roster_exemption" ou "repeal_sanction". Se não concordar, recuse com educação via "status_quo" — JAMAIS aplique nova multa por causa do apelo!\n` : ""}
 AÇÕES REAIS QUE VOCÊ PODE DECRETAR (escolha EXATAMENTE 1 actionType):
-1. "points_deduction": PERDA DE PONTOS NO RANKING — arranca pontos do Ranking Global (pointsDeducted: 100 a 300) e aplica multa pesada ($500k) em um clube (targetClubName).
-2. "transfer_ban": EMBARGO DE MERCADO — proíbe um clube (targetClubName) de contratar qualquer jogador nesta temporada.
-3. "suspend_star": SUSPENSÃO COMPETITIVA DE JOGADOR — afasta um titular específico (targetClubName + targetPlayerIgn) para o banco e força o clube a escalar reserva/base no lugar por conduta antidesportiva, vazamento de scrim ou violação de integridade.
-4. "fine_club": MULTA FINANCEIRA PESADA — aplica multa pesada (fineK: 600 a 2000) no caixa do clube (targetClubName).
-5. "set_import_cap": muda o limite global de estrangeiros (importCap: 2, 3 ou null para liberar tudo).
-6. "meta_patch": lança um patch sísmico alterando metaMode ("normal" | "fearless" | "chaotic") para sacudir a dominância global.
-7. "luxury_tax": ajusta o multiplicador de multas/taxas de mercado (taxMultiplier: entre 0.85 e 2.0).
-8. "status_quo": mantém tudo igual se o cenário estiver genuinamente equilibrado.
+1. "lift_transfer_ban": REVOGAÇÃO DE EMBARGO — retira imediatamente o embargo de mercado de um clube (targetClubName), liberando contratações.
+2. "emergency_roster_exemption": LICENÇA EMERGENCIAL DE ELENCO — autoriza um clube banido (targetClubName) a contratar até completar 5 titulares.
+3. "repeal_sanction": ANULAÇÃO DE SANÇÃO — revoga embargo de targetClubName e estorna multa injusta (refundK: 500 a 2000) ao caixa do clube.
+4. "points_deduction": PERDA DE PONTOS NO RANKING — apenas por infração grave comprovada (pointsDeducted: 100 a 300) em targetClubName.
+5. "transfer_ban": EMBARGO DE MERCADO — apenas para clube com 5+ jogadores que cometeu abuso grave no mercado (targetClubName).
+6. "suspend_star": SUSPENSÃO COMPETITIVA — afasta um titular específico (targetClubName + targetPlayerIgn) apenas por infração disciplinar grave.
+7. "fine_club": MULTA FINANCEIRA — apenas por infração comprovada (fineK: 600 a 2000) em targetClubName.
+8. "set_import_cap": ajusta limite global de estrangeiros (importCap: 2, 3 ou null).
+9. "meta_patch": altera metaMode ("normal" | "fearless" | "chaotic").
+10. "luxury_tax": ajusta multiplicador de taxas de mercado (taxMultiplier: 0.85 a 2.0).
+11. "status_quo": mantém as regras atuais (também usado para indeferir petições sem retaliar).
 
 REGRAS DE RESPOSTA:
-- Tom oficial, duro e realista de comunicado da ${orgName} em português do Brasil (máx 38 palavras no statement, sem citar OVR/números internos).
+- Tom oficial, transparente, justo e coerente de comunicado da ${orgName} em português do Brasil (máx 42 palavras no statement, sem citar OVR/números internos).
 
 Retorne EXCLUSIVAMENTE JSON válido:
 {
   "title": "Título oficial do decreto (máx 7 palavras)",
-  "statement": "Comunicado oficial da ${orgName} justificando a decisão (máx 38 palavras)",
-  "actionType": "points_deduction" | "transfer_ban" | "suspend_star" | "fine_club" | "set_import_cap" | "meta_patch" | "luxury_tax" | "status_quo",
-  "summaryEffect": "Resumo curto e impactante (ex: 'T1 perde 180 pts no Ranking' ou 'Embargo de mercado na G2')",
-  "targetClubName": "Nome exato do clube se punição",
+  "statement": "Comunicado oficial da ${orgName} justificando a decisão com base nos fatos (máx 42 palavras)",
+  "actionType": "lift_transfer_ban" | "emergency_roster_exemption" | "repeal_sanction" | "points_deduction" | "transfer_ban" | "suspend_star" | "fine_club" | "set_import_cap" | "meta_patch" | "luxury_tax" | "status_quo",
+  "summaryEffect": "Resumo curto e claro (ex: 'Embargo da Space revogado' ou 'Licença emergencial para completar 5 titulares')",
+  "targetClubName": "Nome exato do clube alvo quando aplicável",
   "targetPlayerIgn": "Nick exato do jogador se actionType for suspend_star",
   "pointsDeducted": 180,
   "importCap": 2,
-  "fineK": 1200,
+  "fineK": 1000,
+  "refundK": 1000,
   "metaMode": "fearless",
-  "taxMultiplier": 1.6
+  "taxMultiplier": 1.2
 }`;
 
   const res = await callDeepGeminiJson<Omit<RiotDecree, "id" | "createdAt">>(prompt, 700);

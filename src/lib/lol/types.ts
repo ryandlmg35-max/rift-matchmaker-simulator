@@ -562,6 +562,9 @@ export interface RiotDecree {
     | "fine_club"
     | "points_deduction"
     | "transfer_ban"
+    | "lift_transfer_ban"
+    | "emergency_roster_exemption"
+    | "repeal_sanction"
     | "suspend_star"
     | "meta_patch"
     | "luxury_tax"
@@ -571,6 +574,7 @@ export interface RiotDecree {
   targetPlayerIgn?: string;
   importCap?: number | null;
   fineK?: number;
+  refundK?: number;
   pointsDeducted?: number;
   metaMode?: "normal" | "fearless" | "chaotic";
   taxMultiplier?: number;
@@ -586,6 +590,8 @@ export interface RiotGlobalState {
   taxMultiplier: number;
   /** Clubes atualmente sob embargo de transferências (chave normalizada -> motivo) */
   bannedClubs?: Record<string, string>;
+  /** Clubes banidos com licença emergencial ativa para contratar até completar 5 titulares */
+  emergencyExemptions?: Record<string, string>;
   /** Histórico de comunicados e decretos oficiais da Riot Global */
   decrees: RiotDecree[];
 }
