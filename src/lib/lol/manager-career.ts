@@ -14,6 +14,30 @@ import { getOfficialLogo } from "./official-logos";
 import { uid } from "./generate";
 import { electMatchMvp } from "./mvp";
 import type { BestOf, Match, Player, PlayerRole, Team } from "./types";
+import {
+  advanceNegotiation,
+  buildSwapCandidate,
+  computeUnifiedFairSalaryK,
+  computeUnifiedMarketValueK,
+  deriveCareerWageCapPerRoundK,
+  evaluateContractPromises,
+  evaluateSellRound,
+  isImportInRegion,
+  migrateManagerCareerSave,
+  negotiateAiTransfer,
+  normalizeLeaguePrestige,
+  normalizeLegacyRole,
+  startNegotiation,
+  submitOffer,
+  toNegotiationClubFromCareer,
+  toNegotiationPlayerFromCareer,
+  type NegotiationSession,
+  type SellCounterInput,
+  type SellRoundResult,
+  type SquadRole,
+  type TransferDealType,
+  type WindowContext,
+} from "./negotiation-engine";
 
 export const MANAGER_STORAGE_KEY = "esports-manager-career-v1";
 
@@ -318,6 +342,12 @@ export interface IncomingTransferOffer {
   fromLeague: LeagueId;
   offeredFeeK: number;
   offeredSalaryK: number;
+  /** Duração negociada do contrato no clube comprador (1 a 4 splits). */
+  offeredSplits?: 1 | 2 | 3 | 4;
+  sellOnPct?: 0 | 10 | 15 | 20;
+  performanceBonusK?: number;
+  counterRound?: number;
+  patience?: number;
   reason: string;
   playerDesire: "eager" | "open" | "loyal";
   createdAtStep: number;
@@ -349,7 +379,11 @@ export interface ManagerCareerState {
   manager: ManagerProfile;
   userTeamId: string;
   userLeague: LeagueId;
-  cashK: number; // dinheiro disponível do usuário em $k
+  cashK: number; // orçamento de transferências disponível do usuário em $k
+  /** Orçamento separado de folha salarial por rodada em $k (bolso independente do caixa). */
+  wageBudgetPerRoundK?: number;
+  /** IDs de jogadores transferidos/trocados na janela atual (travados até o próximo split). */
+  lockedPlayerIdsInWindow?: string[];
   fanApproval: number; // 0-100 aprovação da torcida/diretoria
   teams: CareerTeam[];
   players: CareerPlayer[];
@@ -440,7 +474,7 @@ export function loadManagerCareer(): ManagerCareerState | null {
     }
     if (!parsed.incomingOffers) parsed.incomingOffers = [];
     if (!parsed.worldTransfers) parsed.worldTransfers = [];
-    return parsed;
+    return migrateManagerCareerSave(parsed);
   } catch {
     return null;
   }
@@ -472,24 +506,40 @@ export function formatMoneyK(k: number): string {
   return `${sign}$${abs.toLocaleString("en-US")}k`;
 }
 
-export function computePlayerMarketValueK(ovr: number, age = 21, league: LeagueId | "FREE_AGENT" = "LCS"): number {
-  const norm = Math.max(0, ovr - 58);
-  let val = 85 + Math.pow(norm, 1.88) * 3.1;
-  if (age <= 20) val *= 1.18;
-  else if (age >= 27) val *= 0.78;
-  const leagueBoost =
-    league === "LCK" || league === "LPL" ? 1.15 : league === "LEC" || league === "LCS" ? 1.0 : 0.88;
-  val *= leagueBoost;
-  if (league === "FREE_AGENT") val = 0; // livre sem multa de transferência
-  return Math.round(val / 5) * 5;
+export function computePlayerMarketValueK(
+  ovr: number,
+  age = 21,
+  league: LeagueId | "FREE_AGENT" = "LCS",
+  contractSplits = 2,
+  potential?: number,
+  role: PlayerRole = "mid",
+): number {
+  if (league === "FREE_AGENT" || contractSplits <= 0) return 0;
+  return computeUnifiedMarketValueK({
+    ovr,
+    age,
+    potential: potential ?? Math.max(ovr, age <= 21 ? ovr + 5 : ovr + 1),
+    role,
+    contractSplits,
+    leaguePrestige: normalizeLeaguePrestige(league, false),
+    mode: "career",
+  });
 }
 
-export function computeFairSalaryK(ovr: number, league: LeagueId | "FREE_AGENT" = "LCS"): number {
-  const norm = Math.max(0, ovr - 56);
-  let sal = 8 + Math.pow(norm, 1.55) * 0.44;
-  if (league === "LCK" || league === "LPL") sal *= 1.12;
-  else if (league === "CBLOL" || league === "LCP") sal *= 0.88;
-  return Math.max(6, Math.round(sal));
+export function computeFairSalaryK(
+  ovr: number,
+  league: LeagueId | "FREE_AGENT" = "LCS",
+  age = 21,
+  role: PlayerRole = "mid",
+): number {
+  return computeUnifiedFairSalaryK({
+    ovr,
+    age,
+    potential: Math.max(ovr, age <= 21 ? ovr + 4 : ovr + 1),
+    role,
+    leaguePrestige: league === "FREE_AGENT" ? 72 : normalizeLeaguePrestige(league, false),
+    mode: "career",
+  });
 }
 
 function buildFreeAgentPool(existingIgns: Set<string>): CareerPlayer[] {
@@ -1071,6 +1121,15 @@ export function createNewManagerCareer(cfg: NewCareerConfig): ManagerCareerState
     userTeamId,
     userLeague: targetLeague,
     cashK: startingCashK,
+    wageBudgetPerRoundK: Math.max(
+      240,
+      Math.round(
+        players
+          .filter((p) => p.teamId === userTeamId)
+          .reduce((s, p) => s + p.salaryPerRoundK, 0) * 1.45 + 60,
+      ),
+    ),
+    lockedPlayerIdsInWindow: [],
     fanApproval: userTeam.fanSupport,
     teams,
     players,
@@ -1150,11 +1209,88 @@ export function teamCurrentStrength(
 
 export function getUserPayrollPerRoundK(state: ManagerCareerState): number {
   const rosterPay = getTeamRoster(state.players, state.userTeamId).reduce(
-    (s, p) => s + p.salaryPerRoundK,
+    (s, p) =>
+      s +
+      (p.loanInfo
+        ? Math.round((p.salaryPerRoundK * p.loanInfo.wageSplitPct) / 100)
+        : p.salaryPerRoundK),
     0,
   );
   const staffPay = state.staff.reduce((s, st) => s + st.salaryPerRoundK, 0);
   return rosterPay + staffPay;
+}
+
+/** Teto separado de folha salarial por rodada do clube do usuário (bolso independente do caixa). */
+export function getUserWageBudgetPerRoundK(state: ManagerCareerState): number {
+  return deriveCareerWageCapPerRoundK(state, state.userTeamId);
+}
+
+/**
+ * Slider de realocação estilo EA SPORTS FC 26:
+ * Move recursos entre Orçamento de Transferências (`cashK`) e Orçamento de Salários (`wageBudgetPerRoundK`).
+ * Conversão: $10k de caixa de transferências ↔ $1k/rodada de espaço na folha salarial.
+ */
+export function reallocateCareerBudget(
+  state: ManagerCareerState,
+  wageDeltaPerRoundK: number,
+): ManagerCareerState {
+  const delta = Math.round(wageDeltaPerRoundK);
+  if (delta === 0) return state;
+  const currentCap = getUserWageBudgetPerRoundK(state);
+  const currentPayroll = getUserPayrollPerRoundK(state);
+  const cashCostK = delta * 10;
+
+  if (delta > 0 && state.cashK < cashCostK) return state;
+  if (delta < 0 && currentCap + delta < currentPayroll) return state;
+
+  return {
+    ...state,
+    cashK: state.cashK - cashCostK,
+    wageBudgetPerRoundK: Math.max(currentPayroll, currentCap + delta),
+  };
+}
+
+/** Calcula o contexto de janela de transferências atual no Modo Carreira. */
+export function getCareerWindowContext(state: ManagerCareerState): WindowContext {
+  const ls = state.leagues[state.userLeague];
+  const splitLabel = `${state.seasonYear} Split ${state.splitNumber}`;
+  if (!ls || ls.stage === "completed" || ls.currentRound <= 1) {
+    return {
+      phase: "offseason",
+      deadlineUrgency: 0.15,
+      currentStep: state.step,
+      splitLabel,
+      strictMode: true,
+    };
+  }
+  if (ls.stage === "playoffs") {
+    return {
+      phase: "closed",
+      deadlineUrgency: 1,
+      currentStep: state.step,
+      splitLabel,
+      strictMode: true,
+    };
+  }
+  const progress = ls.currentRound / Math.max(1, ls.totalRegularRounds);
+  // Meio do split tem janela aberta até ~75% da temporada regular; últimas rodadas da janela = Deadline!
+  if (progress > 0.78) {
+    return {
+      phase: "closed",
+      deadlineUrgency: 1,
+      currentStep: state.step,
+      splitLabel,
+      strictMode: true,
+    };
+  }
+  const deadlineUrgency = progress >= 0.65 ? 0.85 : progress >= 0.5 ? 0.55 : 0.25;
+  return {
+    phase: "mid_split",
+    deadlineUrgency,
+    currentStep: state.step,
+    splitLabel,
+    strictMode: true,
+  };
 }
 
 export function getUserSponsorIncomePerRoundK(state: ManagerCareerState): number {
@@ -1216,268 +1352,418 @@ export interface TransferEvaluationResult {
   };
 }
 
+export function startCareerNegotiation(
+  state: ManagerCareerState,
+  playerId: string,
+  dealType: TransferDealType = "permanent",
+  seedOverride?: string | number,
+): NegotiationSession {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player) throw new Error("Jogador não encontrado");
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
+  const sellerTeam = player.teamId ? state.teams.find((t) => t.id === player.teamId) ?? null : null;
+  const lockedSet = new Set(state.lockedPlayerIdsInWindow ?? []);
+
+  const negPlayer = toNegotiationPlayerFromCareer({
+    player,
+    lockedInWindow: lockedSet.has(player.id),
+  });
+  const buyerClub = toNegotiationClubFromCareer({
+    team: userTeam,
+    state,
+    targetRole: player.role,
+  });
+  const sellerClub = sellerTeam
+    ? toNegotiationClubFromCareer({
+        team: sellerTeam,
+        state,
+        targetRole: player.role,
+        isDirectRival: false,
+      })
+    : null;
+  const window = getCareerWindowContext(state);
+  const isImp = isImportInRegion(player.country, userTeam.league);
+
+  return startNegotiation({
+    mode: "career",
+    seed: seedOverride ?? `career:${state.id}:${state.step}:${userTeam.id}:${player.id}`,
+    player: negPlayer,
+    buyer: buyerClub,
+    seller: sellerClub,
+    window,
+    dealType,
+    isImportForBuyer: isImp,
+  });
+}
+
+export function listSwapCandidatesForCareer(
+  state: ManagerCareerState,
+  sellerTeamId: string | null,
+): ReturnType<typeof buildSwapCandidate>[] {
+  if (!sellerTeamId) return [];
+  const sellerTeam = state.teams.find((t) => t.id === sellerTeamId);
+  if (!sellerTeam) return [];
+  const lockedSet = new Set(state.lockedPlayerIdsInWindow ?? []);
+  const userRoster = getTeamRoster(state.players, state.userTeamId).filter(
+    (p) => !lockedSet.has(p.id) && !p.loanInfo,
+  );
+  if (userRoster.length <= 5) return []; // não permite ficar abaixo de 5 jogadores sem reposição
+  return userRoster.map((p) =>
+    buildSwapCandidate({
+      player: p,
+      mode: "career",
+      buyerRegion: state.userLeague,
+      sellerRegion: sellerTeam.league,
+      sellerLeaguePrestige: normalizeLeaguePrestige(sellerTeam.league, false),
+    }),
+  );
+}
+
+/**
+ * Conclui (ou registra cooldown de falha) de uma sessão completa do motor unificado no Modo Carreira.
+ * Suporta compra definitiva, empréstimo com opção de compra, pré-contrato, troca (travando AMBOS na janela),
+ * luvas, comissão do agente, bônus por título, cláusula de rescisão do jogador e promessas contratuais.
+ */
+export function completeCareerNegotiation(
+  state: ManagerCareerState,
+  session: NegotiationSession,
+): ManagerCareerState {
+  const player = state.players.find((p) => p.id === session.player.id);
+  if (!player) return state;
+  const splitLabel = `${state.seasonYear} Split ${state.splitNumber}`;
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
+
+  // Falha / walkout -> grava cooldown por alvo no jogador!
+  if (session.stage === "failed" || !session.agreedPlayerTerms) {
+    const cooldownUntil = session.cooldownUntilStep ?? state.step + 3;
+    const nextPlayers = state.players.map((p) =>
+      p.id === player.id
+        ? {
+            ...p,
+            rejectionCount: (p.rejectionCount ?? 0) + 1,
+            refusalUntilStep: cooldownUntil,
+          }
+        : p,
+    );
+    return {
+      ...state,
+      players: nextPlayers,
+      events: [
+        {
+          id: uid(),
+          step: state.step,
+          splitLabel,
+          category: "transfer" as const,
+          headline: session.lastEvaluation?.headline ?? `Negociação por ${player.ign} encerrada`,
+          detail: session.lastEvaluation?.quote ?? "As partes não chegaram a um acordo.",
+          impactTags: [`Cooldown até rod. ${cooldownUntil}`],
+        },
+        ...state.events,
+      ].slice(0, 60),
+    };
+  }
+
+  const clubTerms = session.agreedClubTerms;
+  const playerTerms = session.agreedPlayerTerms;
+  const isLoan = clubTerms?.dealType === "loan";
+  const isPreContract = clubTerms?.dealType === "pre_contract";
+  const swapPlayer = clubTerms?.swapPlayer ?? null;
+
+  const clubFeeK = clubTerms?.feeK ?? 0;
+  const totalOutK = clubFeeK + playerTerms.signingBonusK + playerTerms.agentFeeK;
+  const shouldBeSub =
+    playerTerms.promisedRole === "sporadic" ||
+    playerTerms.promisedRole === "prospect";
+  const currentTeamPlayers = state.players.filter((p) => p.teamId === state.userTeamId);
+  const currentStarterSameRole = currentTeamPlayers.find(
+    (p) => p.role === player.role && !p.sub && p.id !== swapPlayer?.id,
+  );
+
+  // Pré-contrato: agenda chegada gratuita sem mover imediatamente (trava na janela!)
+  if (isPreContract) {
+    const nextPlayers = state.players.map((p) =>
+      p.id === player.id
+        ? {
+            ...p,
+            preContractToTeamName: userTeam.name,
+            promisedRole: playerTerms.promisedRole,
+            starterGuarantee: playerTerms.starterGuarantee,
+            titleBonusK: playerTerms.titleBonusK,
+          }
+        : p,
+    );
+    const locked = [...new Set([...(state.lockedPlayerIdsInWindow ?? []), player.id])];
+    return {
+      ...state,
+      cashK: state.cashK - (playerTerms.signingBonusK + playerTerms.agentFeeK),
+      lockedPlayerIdsInWindow: locked,
+      players: nextPlayers,
+      transactions: [
+        {
+          id: uid(),
+          step: state.step,
+          splitLabel,
+          type: "transfer" as const,
+          title: `Pré-Contrato: ${player.ign} (luvas + agente)`,
+          amountK: -(playerTerms.signingBonusK + playerTerms.agentFeeK),
+        },
+        ...state.transactions,
+      ].slice(0, 80),
+      events: [
+        {
+          id: uid(),
+          step: state.step,
+          splitLabel,
+          category: "transfer" as const,
+          headline: `📝 Pré-Contrato Assinado: ${player.ign} reforçará a ${userTeam.tag} no próximo split!`,
+          detail: `Chegada gratuita acertada por ${playerTerms.splits} split(s) · salário ${formatMoneyK(playerTerms.salaryK)}/rod.`,
+          impactTags: ["Pré-Contrato", `${playerTerms.splits} splits`],
+        },
+        ...state.events,
+      ].slice(0, 60),
+    };
+  }
+
+  const sellerTeamId = player.teamId;
+  const sellerTeamName = player.teamName;
+  const sellerLeague = player.league;
+
+  const nextPlayers = state.players.map((p) => {
+    if (p.id === player.id) {
+      return {
+        ...p,
+        teamId: userTeam.id,
+        teamName: userTeam.name,
+        league: state.userLeague,
+        sub: shouldBeSub,
+        salaryPerRoundK: playerTerms.salaryK,
+        marketValueK: computePlayerMarketValueK(p.overall, p.age, state.userLeague, playerTerms.splits, p.pot, p.role),
+        contractSplits: isLoan ? (clubTerms?.loan?.durationSplits ?? 1) : playerTerms.splits,
+        morale: playerTerms.promisedRole === "crucial" ? 92 : 84,
+        rejectionCount: 0,
+        refusalUntilStep: undefined,
+        recentlyJoined: true,
+        transferRequested: false,
+        promisedRole: playerTerms.promisedRole,
+        starterGuarantee: playerTerms.starterGuarantee,
+        titleBonusK: playerTerms.titleBonusK,
+        releaseClauseK: playerTerms.playerReleaseClauseK,
+        sellOnPct: clubTerms?.sellOnPct ?? 0,
+        sellOnClubName: clubTerms?.sellOnPct ? (sellerTeamName ?? undefined) : undefined,
+        loanInfo: isLoan && sellerTeamName
+          ? {
+              fromTeamName: sellerTeamName,
+              remainingSplits: clubTerms?.loan?.durationSplits ?? 1,
+              wageSplitPct: clubTerms?.loan?.wageSplitPct ?? 80,
+              optionBuyFeeK: clubTerms?.loan?.optionBuyFeeK,
+              obligationToBuy: clubTerms?.loan?.obligationToBuy,
+            }
+          : undefined,
+      };
+    }
+    // Se houve troca, transfere o jogador trocado para o clube vendedor (atualização conjunta!)
+    if (swapPlayer && p.id === swapPlayer.id && sellerTeamId && sellerTeamName && sellerLeague !== "FREE_AGENT") {
+      return {
+        ...p,
+        teamId: sellerTeamId,
+        teamName: sellerTeamName,
+        league: sellerLeague,
+        sub: false,
+        recentlyJoined: true,
+        marketValueK: computePlayerMarketValueK(p.overall, p.age, sellerLeague, Math.max(1, p.contractSplits), p.pot, p.role),
+      };
+    }
+    if (!shouldBeSub && currentStarterSameRole && p.id === currentStarterSameRole.id) {
+      return {
+        ...p,
+        sub: true,
+        morale: clampAttr(p.morale - 14, 15, 100),
+      };
+    }
+    return p;
+  });
+
+  // Trava o jogador contratado E o jogador trocado durante toda a janela (AGENTS.md)
+  const locked = [
+    ...new Set([
+      ...(state.lockedPlayerIdsInWindow ?? []),
+      player.id,
+      ...(swapPlayer ? [swapPlayer.id] : []),
+    ]),
+  ];
+
+  const isUpgrade =
+    !currentStarterSameRole || player.overall > currentStarterSameRole.overall + 2;
+  const cultureDelta = isUpgrade ? 4 : -1;
+  const fanDelta = player.overall >= 82 ? 7 : isUpgrade ? 4 : 1;
+  const synergyDelta = shouldBeSub ? 0 : -4;
+
+  const nextTeams = state.teams.map((t) => {
+    if (t.id === userTeam.id) {
+      return {
+        ...t,
+        synergy: clampAttr((t.synergy ?? 18) + synergyDelta, 0, 50),
+        culture: clampAttr((t.culture ?? 55) + cultureDelta, 0, 100),
+      };
+    }
+    if (sellerTeamId && t.id === sellerTeamId) {
+      return {
+        ...t,
+        aiBudgetK: t.aiBudgetK + clubFeeK,
+        synergy: clampAttr((t.synergy ?? 18) - 4, 0, 50),
+      };
+    }
+    return t;
+  });
+
+  const worldRecord: WorldTransferRecord = {
+    id: uid(),
+    step: state.step,
+    splitLabel,
+    playerIgn: player.ign,
+    playerRole: player.role,
+    playerOvr: player.overall,
+    fromTeamName: sellerTeamName ?? "Agente Livre",
+    fromLeague: sellerLeague,
+    toTeamName: userTeam.name,
+    toTeamTag: userTeam.tag,
+    toLeague: state.userLeague,
+    feeK: clubFeeK,
+  };
+
+  return {
+    ...state,
+    cashK: state.cashK - totalOutK,
+    lockedPlayerIdsInWindow: locked,
+    fanApproval: clampAttr(state.fanApproval + fanDelta, 0, 100),
+    teams: nextTeams,
+    players: nextPlayers,
+    worldTransfers: [worldRecord, ...(state.worldTransfers ?? [])].slice(0, 60),
+    transactions: [
+      {
+        id: uid(),
+        step: state.step,
+        splitLabel,
+        type: "transfer" as const,
+        title: isLoan
+          ? `Empréstimo: ${player.ign} (${player.role.toUpperCase()})`
+          : `Contratação: ${player.ign}${swapPlayer ? ` (+ troca ${swapPlayer.ign})` : ""}`,
+        amountK: -totalOutK,
+      },
+      ...state.transactions,
+    ].slice(0, 80),
+    events: [
+      {
+        id: uid(),
+        step: state.step,
+        splitLabel,
+        category: "transfer" as const,
+        headline: isLoan
+          ? `${userTeam.tag} anuncia empréstimo de ${player.ign} (${player.overall} OVR)!`
+          : `${userTeam.tag} anuncia contratação de ${player.ign} (${player.overall} OVR)!`,
+        detail: `${session.lastEvaluation?.quote ?? ""} Salário: ${formatMoneyK(playerTerms.salaryK)}/rodada · ${playerTerms.splits} split(s) · comissão agente ${formatMoneyK(playerTerms.agentFeeK)}.`,
+        impactTags: [
+          `Caixa -${formatMoneyK(totalOutK)}`,
+          clubTerms?.viaReleaseClause ? "Multa Rescisória" : isLoan ? "Empréstimo" : `${playerTerms.splits} splits`,
+          synergyDelta < 0 ? `Sinergia ${synergyDelta}` : "Banco reforçado",
+        ],
+      },
+      ...state.events,
+    ].slice(0, 60),
+  };
+}
+
 export function evaluateTransferOffer(params: {
   state: ManagerCareerState;
   player: CareerPlayer;
   offeredFeeK: number;
   offeredSalaryK: number;
-  promisedRole: "franchise_star" | "starter" | "sub";
+  promisedRole: "franchise_star" | "starter" | "sub" | SquadRole;
 }): TransferEvaluationResult {
   const { state, player, offeredFeeK, offeredSalaryK, promisedRole } = params;
-  const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
-  const userRoster = getTeamRoster(state.players, state.userTeamId);
-  const userStrength = teamCurrentStrength(userTeam, userRoster, state.staff, state.manager);
-  const userLeagueMeta = LEAGUE_META[state.userLeague];
-  const playerLeagueMeta =
-    player.league !== "FREE_AGENT" ? LEAGUE_META[player.league] : { prestige: 55 };
-
-  const userLeagueState = state.leagues[state.userLeague];
-  const userRank = Math.max(1, userLeagueState.standingsIds.indexOf(state.userTeamId) + 1);
-  const totalLeagueTeams = Math.max(6, userLeagueState.standingsIds.length);
-
-  const scoutStaff = state.staff.find((s) => s.role === "scout");
-  const scoutBonus = scoutStaff ? Math.round((scoutStaff.rating - 60) * 0.35) : 0;
-  const managerStyleBonus = state.manager.style === "scout" ? 14 : 0;
-
-  const isFreeAgent = player.league === "FREE_AGENT" || !player.teamId;
+  const session = startCareerNegotiation(state, player.id, "permanent");
+  const isImp = isImportInRegion(player.country, state.userLeague);
   const inCooldown = !!(player.refusalUntilStep && state.step < player.refusalUntilStep);
 
-  // 1. Avaliação do Clube Atual (taxa de transferência)
-  const minClubFeeK = isFreeAgent
-    ? 0
-    : Math.round(
-        player.marketValueK *
-          (player.overall >= 88 ? 1.15 : player.overall >= 80 ? 1.05 : 0.95) *
-          (1 - (scoutStaff ? Math.min(0.12, (scoutStaff.rating - 60) * 0.003) : 0)),
-      );
-  const clubAccepted = isFreeAgent || offeredFeeK >= minClubFeeK;
+  let working = session;
+  let clubAccepted = session.isFreeAgent;
+  let clubEval: ReturnType<typeof submitOffer>["evaluation"] | undefined;
 
-  // 2. Expectativa salarial realista do jogador
-  const prestigeSalaryFactor =
-    player.league !== "FREE_AGENT" && userLeagueMeta.prestige < playerLeagueMeta.prestige
-      ? 1 + (playerLeagueMeta.prestige - userLeagueMeta.prestige) * 0.018
-      : 1;
-  const expectedSalaryK = Math.max(
-    6,
-    Math.round(
-      computeFairSalaryK(player.overall, state.userLeague) *
-        prestigeSalaryFactor *
-        (promisedRole === "sub" && player.overall >= 76 ? 1.25 : 1),
-    ),
-  );
-
-  // 3. Pilares de decisão do jogador
-  const reasons: TransferEvaluationReason[] = [];
-  let score = 46; // base neutra
-
-  // A) Prestígio da Liga
-  const prestigeDiff = userLeagueMeta.prestige - playerLeagueMeta.prestige;
-  if (isFreeAgent) {
-    const pts = 16;
-    score += pts;
-    reasons.push({
-      label: "Agente Livre",
-      impact: "positive",
-      points: pts,
-      detail: `Sem contrato ativo, ${player.ign} busca retornar ao competitivo rapidamente.`,
+  if (!session.isFreeAgent) {
+    const clubRes = submitOffer(working, {
+      stage: "club",
+      isImportForBuyer: isImp,
+      clubOffer: {
+        dealType: "permanent",
+        feeK: offeredFeeK,
+        sellOnPct: 0,
+        clubTitleBonusK: 0,
+      },
     });
-  } else if (prestigeDiff >= 6) {
-    const pts = Math.min(24, Math.round(prestigeDiff * 1.1));
-    score += pts;
-    reasons.push({
-      label: "Salto de Liga",
-      impact: "positive",
-      points: pts,
-      detail: `A ${state.userLeague} tem mais visibilidade e nível competitivo do que a ${player.league}.`,
-    });
-  } else if (prestigeDiff <= -8) {
-    // Craque de liga major sendo chamado para liga menor
-    const starPenalty = player.overall >= 85 ? -28 : -16;
-    const pts = Math.max(-36, Math.round(prestigeDiff * 0.8) + (starPenalty + 12));
-    score += pts;
-    reasons.push({
-      label: "Diferença de Prestígio da Liga",
-      impact: "negative",
-      points: pts,
-      detail: `${player.ign} hesita em trocar a ${player.league} pela ${state.userLeague} nesta fase da carreira.`,
-    });
-  } else {
-    reasons.push({
-      label: "Nível da Liga",
-      impact: "neutral",
-      points: 2,
-      detail: `A ${state.userLeague} mantém nível competitivo compatível com o que ele procura.`,
-    });
-    score += 2;
+    working = clubRes.session;
+    clubEval = clubRes.evaluation;
+    clubAccepted = working.stage === "player";
   }
 
-  // B) Projeto Esportivo & Classificação do Seu Time
-  const isTopHalf = userRank <= Math.ceil(totalLeagueTeams / 2);
-  const projectScore =
-    Math.round((userStrength - 68) * 0.7) +
-    (userRank <= 2 ? 10 : isTopHalf ? 4 : -9) +
-    Math.round(((userTeam.culture ?? 50) - 50) * 0.2);
-  score += projectScore;
-  reasons.push({
-    label: "Projeto & Força do Clube",
-    impact: projectScore >= 5 ? "positive" : projectScore <= -5 ? "negative" : "neutral",
-    points: projectScore,
-    detail:
-      projectScore >= 5
-        ? `${userTeam.name} (${userStrength} OVR, #${userRank} na tabela) passa confiança para brigar por títulos e internacionais.`
-        : projectScore <= -5
-          ? `O momento do time (#${userRank} na liga, ${userStrength} OVR) gera dúvidas no estafe do jogador.`
-          : `Clube estável no meio da tabela (#${userRank}), ainda construindo elenco.`,
+  const mappedRole = normalizeLegacyRole(promisedRole, player.overall, false);
+  const playerOffer = {
+    salaryK: offeredSalaryK,
+    signingBonusK: Math.round(offeredSalaryK * 0.5),
+    splits: 3 as const,
+    promisedRole: mappedRole,
+    projectPitch: (session.buyer.strength >= 82 ? "worlds_title" : "local_dominance") as "worlds_title" | "local_dominance",
+    starterGuarantee: mappedRole === "crucial" || mappedRole === "important",
+    titleBonusK: 0,
+    agentFeePct: 8,
+    releaseClauseTier: "standard" as const,
+  };
+
+  // Mesmo se o clube recusou, fazemos preview do jogador sobre uma cópia em stage="player" para mostrar motivos completos
+  const previewPlayerSession: NegotiationSession = clubAccepted
+    ? working
+    : {
+        ...working,
+        stage: "player",
+        agreedClubTerms: {
+          dealType: "permanent",
+          feeK: offeredFeeK,
+          sellOnPct: 0,
+          clubTitleBonusK: 0,
+          viaReleaseClause: false,
+        },
+      };
+  const playerRes = submitOffer(previewPlayerSession, {
+    stage: "player",
+    isImportForBuyer: isImp,
+    playerOffer,
   });
 
-  // C) Papel Prometido no Elenco
-  let rolePts = 0;
-  if (promisedRole === "franchise_star") {
-    rolePts = 14;
-    reasons.push({
-      label: "Projeto de Estrela da Franquia",
-      impact: "positive",
-      points: rolePts,
-      detail: "Status de protagonista absoluto agrada muito ao jogador.",
-    });
-  } else if (promisedRole === "starter") {
-    rolePts = 6;
-    reasons.push({
-      label: "Titularidade Garantida",
-      impact: "positive",
-      points: rolePts,
-      detail: "Garantia de titularidade na line principal dá segurança esportiva.",
-    });
-  } else {
-    rolePts = player.overall >= 76 ? -26 : -6;
-    reasons.push({
-      label: "Função de Reserva",
-      impact: rolePts < -10 ? "negative" : "neutral",
-      points: rolePts,
-      detail:
-        player.overall >= 76
-          ? `Com ${player.overall} OVR, ${player.ign} não aceita facilmente ficar no banco.`
-          : "Aceita disputar espaço vindo da reserva.",
-    });
-  }
-  score += rolePts;
+  const canAfford =
+    state.cashK >= offeredFeeK + playerOffer.signingBonusK &&
+    getUserPayrollPerRoundK(state) + offeredSalaryK <= getUserWageBudgetPerRoundK(state);
+  const playerAccepted = playerRes.evaluation.decision === "accept";
 
-  // D) Proposta Salarial
-  const salaryRatio = offeredSalaryK / Math.max(1, expectedSalaryK);
-  let salPts = 0;
-  if (salaryRatio >= 1.35) salPts = 24;
-  else if (salaryRatio >= 1.15) salPts = 14;
-  else if (salaryRatio >= 0.98) salPts = 5;
-  else if (salaryRatio >= 0.8) salPts = -12;
-  else salPts = -28;
-  score += salPts;
-  reasons.push({
-    label: "Proposta Salarial",
-    impact: salPts >= 5 ? "positive" : salPts < 0 ? "negative" : "neutral",
-    points: salPts,
-    detail:
-      salPts >= 14
-        ? `Salário de ${formatMoneyK(offeredSalaryK)}/rodada supera com folga a pedida de mercado (${formatMoneyK(expectedSalaryK)}).`
-        : salPts >= 0
-          ? `Salário dentro do esperado (${formatMoneyK(expectedSalaryK)}/rodada).`
-          : `Oferta de ${formatMoneyK(offeredSalaryK)} está abaixo dos ${formatMoneyK(expectedSalaryK)}/rodada pedidos.`,
-  });
-
-  // E) Afinidade Regional & Reputação do Manager
-  const sameRegion =
-    player.country && LEAGUE_META[state.userLeague].regionCountries.includes(player.country);
-  if (sameRegion) {
-    score += 9;
-    reasons.push({
-      label: "Afinidade Regional",
-      impact: "positive",
-      points: 9,
-      detail: `Mesma região cultural (${player.country}) facilita adaptação imediata.`,
-    });
-  }
-
-  const totalManagerPull =
-    scoutBonus + managerStyleBonus + Math.round((state.manager.reputation - 50) * 0.22);
-  if (totalManagerPull !== 0) {
-    score += totalManagerPull;
-    reasons.push({
-      label: "Poder de Convencimento & Scouting",
-      impact: totalManagerPull > 0 ? "positive" : "negative",
-      points: totalManagerPull,
-      detail:
-        totalManagerPull > 0
-          ? `Sua reputação (${state.manager.reputation}) e trabalho de olheiro pesam a favor.`
-          : `Reputação ainda em construção reduz o apelo da conversa.`,
-    });
-  }
-
-  if (!clubAccepted) {
-    reasons.unshift({
-      label: "Clube Atual Recusa Multa",
-      impact: "negative",
-      points: -30,
-      detail: `${player.teamName} exige pelo menos ${formatMoneyK(minClubFeeK)} para liberar o contrato.`,
-    });
-  }
-
-  const totalCostK = offeredFeeK + offeredSalaryK;
-  const canAfford = state.cashK >= totalCostK;
-  const overallChancePct = clampAttr(Math.round(score), 5, 97);
-  const playerAccepted = overallChancePct >= 58;
-
-  let headline = "";
-  let quote = "";
-  let counterSuggestion: { feeK: number; salaryK: number } | undefined;
-
-  if (!canAfford) {
-    headline = "Caixa Insuficiente";
-    quote = "O clube não possui saldo em caixa suficiente para cobrir esta proposta.";
-  } else if (inCooldown) {
-    headline = "Agente Pediu Tempo";
-    quote = `${player.ign} encerrou conversas temporariamente após recusas recentes. Tente novamente em algumas rodadas.`;
-  } else if (!clubAccepted) {
-    headline = `${player.teamName} rejeitou a taxa de compra`;
-    quote = `"Não liberamos ${player.ign} por menos de ${formatMoneyK(minClubFeeK)} neste momento da temporada."`;
-    counterSuggestion = {
-      feeK: minClubFeeK,
-      salaryK: Math.max(offeredSalaryK, expectedSalaryK),
-    };
-  } else if (playerAccepted) {
-    headline = `${player.ign} aceitou assinar com a ${userTeam.name}!`;
-    quote =
-      promisedRole === "franchise_star"
-        ? `"O projeto apresentado para liderar a ${userTeam.tag} na ${state.userLeague} me convenceu. Estou pronto para vencer!"`
-        : `"Analisei a estrutura, os companheiros e a proposta salarial. Vamos buscar o título!"`;
-  } else {
-    headline = `${player.ign} recusou a proposta`;
-    const worst = [...reasons].sort((a, b) => a.points - b.points)[0];
-    if (worst?.label.includes("Salário")) {
-      quote = `"Agradeço o interesse da ${userTeam.tag}, mas financeiramente preciso de algo perto de ${formatMoneyK(Math.round(expectedSalaryK * 1.15))}/rodada."`;
-    } else if (worst?.label.includes("Liga")) {
-      quote = `"Com todo respeito à ${state.userLeague}, sinto que preciso permanecer na ${player.league} — só uma oferta muito acima da média mudaria minha decisão."`;
-    } else if (worst?.label.includes("Reserva")) {
-      quote = `"Não saio do meu clube atual para ficar no banco de reservas."`;
-    } else {
-      quote = `"Ainda não me sinto seguro com o momento esportivo do time para fazer essa mudança."`;
-    }
-    counterSuggestion = {
-      feeK: minClubFeeK,
-      salaryK: Math.round(expectedSalaryK * (prestigeDiff <= -8 ? 1.45 : 1.18)),
-    };
-  }
+  const combinedReasons: TransferEvaluationReason[] = [
+    ...(clubEval && !clubAccepted ? clubEval.reasons : []),
+    ...playerRes.evaluation.reasons,
+  ];
+  const primaryEval = !clubAccepted && clubEval ? clubEval : playerRes.evaluation;
 
   return {
     canAfford,
     inCooldown,
     clubAccepted,
     playerAccepted,
-    overallChancePct,
-    expectedSalaryK,
-    minClubFeeK,
-    reasons,
-    headline,
-    quote,
-    counterSuggestion,
+    overallChancePct: primaryEval.score,
+    expectedSalaryK: session.fairSalaryK,
+    minClubFeeK: session.askingPriceK,
+    reasons: combinedReasons,
+    headline: primaryEval.headline,
+    quote: primaryEval.quote,
+    counterSuggestion: {
+      feeK: clubEval?.clubCounter?.feeK ?? session.askingPriceK,
+      salaryK: playerRes.evaluation.playerCounter?.salaryK ?? session.fairSalaryK,
+    },
   };
 }
 
@@ -1491,7 +1777,7 @@ export function executeTransferAttempt(
     playerId: string;
     offeredFeeK: number;
     offeredSalaryK: number;
-    promisedRole: "franchise_star" | "starter" | "sub";
+    promisedRole: "franchise_star" | "starter" | "sub" | SquadRole;
   },
 ): { nextState: ManagerCareerState; evalResult: TransferEvaluationResult } {
   const player = state.players.find((p) => p.id === params.playerId);
@@ -1510,125 +1796,40 @@ export function executeTransferAttempt(
     return { nextState: state, evalResult };
   }
 
-  const splitLabel = `${state.seasonYear} Split ${state.splitNumber}`;
-  const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
-
-  if (!evalResult.clubAccepted || !evalResult.playerAccepted) {
-    const nextPlayers = state.players.map((p) => {
-      if (p.id !== player.id) return p;
-      const rej = (p.rejectionCount ?? 0) + 1;
-      return {
-        ...p,
-        rejectionCount: rej,
-        refusalUntilStep: rej >= 2 ? state.step + 2 : undefined,
-      };
-    });
-    const nextEvents: ClubEvent[] = [
-      {
-        id: uid(),
-        step: state.step,
-        splitLabel,
-        category: "transfer" as const,
-        headline: evalResult.headline,
-        detail: evalResult.quote,
-        impactTags: ["Proposta recusada"],
+  let session = startCareerNegotiation(state, params.playerId, "permanent");
+  const isImp = isImportInRegion(player.country, state.userLeague);
+  if (session.stage === "club") {
+    session = submitOffer(session, {
+      stage: "club",
+      isImportForBuyer: isImp,
+      clubOffer: {
+        dealType: "permanent",
+        feeK: params.offeredFeeK,
+        sellOnPct: 0,
+        clubTitleBonusK: 0,
       },
-      ...state.events,
-    ].slice(0, 60);
-
-    return {
-      nextState: { ...state, players: nextPlayers, events: nextEvents },
-      evalResult,
-    };
+    }).session;
+  }
+  if (session.stage === "player") {
+    const mappedRole = normalizeLegacyRole(params.promisedRole, player.overall, false);
+    session = submitOffer(session, {
+      stage: "player",
+      isImportForBuyer: isImp,
+      playerOffer: {
+        salaryK: params.offeredSalaryK,
+        signingBonusK: Math.round(params.offeredSalaryK * 0.5),
+        splits: 3,
+        promisedRole: mappedRole,
+        projectPitch: session.buyer.strength >= 82 ? "worlds_title" : "local_dominance",
+        starterGuarantee: mappedRole === "crucial" || mappedRole === "important",
+        titleBonusK: 0,
+        agentFeePct: 8,
+        releaseClauseTier: "standard",
+      },
+    }).session;
   }
 
-  // Aceitou! Processa transferência
-  const signingBonusK = Math.round(params.offeredSalaryK * 0.5);
-  const totalOutK = params.offeredFeeK + signingBonusK;
-  const shouldBeSub = params.promisedRole === "sub";
-  const currentTeamPlayers = state.players.filter((p) => p.teamId === state.userTeamId);
-  const currentStarterSameRole = currentTeamPlayers.find(
-    (p) => p.role === player.role && !p.sub,
-  );
-
-  // Atualiza elenco: se entrou como titular/estrela, o titular anterior vira reserva (e perde moral)
-  const nextPlayers = state.players.map((p) => {
-    if (p.id === player.id) {
-      return {
-        ...p,
-        teamId: userTeam.id,
-        teamName: userTeam.name,
-        league: state.userLeague,
-        sub: shouldBeSub,
-        salaryPerRoundK: params.offeredSalaryK,
-        marketValueK: computePlayerMarketValueK(p.overall, p.age, state.userLeague),
-        contractSplits: 3,
-        morale: params.promisedRole === "franchise_star" ? 92 : 84,
-        rejectionCount: 0,
-        refusalUntilStep: undefined,
-      };
-    }
-    if (!shouldBeSub && currentStarterSameRole && p.id === currentStarterSameRole.id) {
-      return {
-        ...p,
-        sub: true,
-        morale: clampAttr(p.morale - 14, 15, 100),
-      };
-    }
-    return p;
-  });
-
-  // Mudar titular mexe na sinergia (perde 4 pts por mudança de entrosamento), mas reforço estrela empolga torcida e cultura!
-  const isUpgrade =
-    !currentStarterSameRole || player.overall > currentStarterSameRole.overall + 2;
-  const cultureDelta = isUpgrade ? 4 : -1;
-  const fanDelta = player.overall >= 82 ? 7 : isUpgrade ? 4 : 1;
-  const synergyDelta = shouldBeSub ? 0 : -4;
-
-  const nextTeams = state.teams.map((t) => {
-    if (t.id !== userTeam.id) return t;
-    return {
-      ...t,
-      synergy: clampAttr((t.synergy ?? 18) + synergyDelta, 0, 50),
-      culture: clampAttr((t.culture ?? 55) + cultureDelta, 0, 100),
-    };
-  });
-
-  const nextState: ManagerCareerState = {
-    ...state,
-    cashK: state.cashK - totalOutK,
-    fanApproval: clampAttr(state.fanApproval + fanDelta, 0, 100),
-    teams: nextTeams,
-    players: nextPlayers,
-    transactions: [
-      {
-        id: uid(),
-        step: state.step,
-        splitLabel,
-        type: "transfer" as const,
-        title: `Contratação: ${player.ign} (${player.role.toUpperCase()})`,
-        amountK: -totalOutK,
-      },
-      ...state.transactions,
-    ].slice(0, 80),
-    events: [
-      {
-        id: uid(),
-        step: state.step,
-        splitLabel,
-        category: "transfer" as const,
-        headline: `${userTeam.tag} anuncia contratação de ${player.ign} (${player.overall} OVR)!`,
-        detail: `${evalResult.quote} Salário: ${formatMoneyK(params.offeredSalaryK)}/rodada.`,
-        impactTags: [
-          `Caixa -${formatMoneyK(totalOutK)}`,
-          `Torcida +${fanDelta}`,
-          synergyDelta < 0 ? `Sinergia ${synergyDelta}` : "Banco reforçado",
-        ],
-      },
-      ...state.events,
-    ].slice(0, 60),
-  };
-
+  const nextState = completeCareerNegotiation(state, session);
   return { nextState, evalResult };
 }
 
@@ -1934,6 +2135,103 @@ export function selectSponsorContract(
   };
 }
 
+export function counterIncomingOffer(
+  state: ManagerCareerState,
+  offerId: string,
+  counter: SellCounterInput,
+): { nextState: ManagerCareerState; result: SellRoundResult | null } {
+  const offer = (state.incomingOffers ?? []).find((o) => o.id === offerId);
+  if (!offer) return { nextState: state, result: null };
+
+  const targetPlayer = state.players.find(
+    (p) => p.id === offer.playerId && p.teamId === state.userTeamId,
+  );
+  const buyerTeam = state.teams.find((t) => t.id === offer.fromTeamId);
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!targetPlayer || !buyerTeam || !userTeam) return { nextState: state, result: null };
+
+  const negPlayer = toNegotiationPlayerFromCareer({ player: targetPlayer });
+  const sellerClub = toNegotiationClubFromCareer({ team: userTeam, state, targetRole: targetPlayer.role });
+  const buyerClub = toNegotiationClubFromCareer({ team: buyerTeam, state, targetRole: targetPlayer.role });
+  const round = (offer.counterRound ?? 0) + 1;
+  const patience = offer.patience ?? 100;
+
+  const result = evaluateSellRound(
+    {
+      mode: "career",
+      seed: `inc:${state.id}:${offer.id}`,
+      player: negPlayer,
+      seller: sellerClub,
+      buyer: buyerClub,
+      initialOfferK: offer.offeredFeeK,
+      urgency: offer.playerDesire === "eager" ? "alta" : offer.playerDesire === "open" ? "media" : "baixa",
+      window: getCareerWindowContext(state),
+    },
+    counter,
+    {
+      currentOfferK: offer.offeredFeeK,
+      round,
+      currentPatience: patience,
+    },
+  );
+
+  const splitLabel = `${state.seasonYear} Split ${state.splitNumber}`;
+
+  if (result.decision === "walkout") {
+    return {
+      nextState: {
+        ...state,
+        incomingOffers: (state.incomingOffers ?? []).filter((o) => o.id !== offerId),
+        events: [
+          {
+            id: uid(),
+            step: state.step,
+            splitLabel,
+            category: "transfer" as const,
+            headline: `${offer.fromTeamName} retirou a proposta por ${offer.playerIgn}`,
+            detail: `${result.quote} (${result.primaryReason})`,
+            impactTags: ["Negociação Encerrada"],
+          },
+          ...state.events,
+        ].slice(0, 60),
+      },
+      result,
+    };
+  }
+
+  const updatedOffer: IncomingTransferOffer = {
+    ...offer,
+    offeredFeeK: result.nextOfferK,
+    sellOnPct: result.decision === "accept" ? counter.sellOnPct : offer.sellOnPct,
+    performanceBonusK: result.decision === "accept" ? counter.performanceBonusK : offer.performanceBonusK,
+    counterRound: round,
+    patience: result.nextPatience,
+  };
+
+  return {
+    nextState: {
+      ...state,
+      incomingOffers: (state.incomingOffers ?? []).map((o) => (o.id === offerId ? updatedOffer : o)),
+      events: [
+        {
+          id: uid(),
+          step: state.step,
+          splitLabel,
+          category: "transfer" as const,
+          headline:
+            result.decision === "accept"
+              ? `✅ ${offer.fromTeamName} aceitou sua contraproposta de ${formatMoneyK(result.nextOfferK)} por ${offer.playerIgn}!`
+              : `💬 ${offer.fromTeamName} subiu proposta por ${offer.playerIgn} para ${formatMoneyK(result.nextOfferK)}`,
+          detail: result.quote,
+          impactTags: [`Oferta ${formatMoneyK(result.nextOfferK)}`, `Paciência ${result.nextPatience}%`],
+        },
+        ...state.events,
+      ].slice(0, 60),
+    },
+    result,
+  };
+}
+
 export function acceptIncomingOffer(
   state: ManagerCareerState,
   offerId: string,
@@ -1954,6 +2252,8 @@ export function acceptIncomingOffer(
   const splitLabel = `${state.seasonYear} Split ${state.splitNumber}`;
   const wasStarter = !targetPlayer.sub;
   let promotedSub = false;
+  const negotiatedSplits: 1 | 2 | 3 | 4 =
+    offer.offeredSplits ?? ((targetPlayer.age ?? 22) >= 27 ? 2 : targetPlayer.overall >= 84 ? 3 : 2);
 
   const nextPlayers = state.players.map((p) => {
     if (p.id === targetPlayer.id) {
@@ -1964,8 +2264,11 @@ export function acceptIncomingOffer(
         league: offer.fromLeague,
         sub: false,
         salaryPerRoundK: offer.offeredSalaryK,
-        marketValueK: computePlayerMarketValueK(p.overall, p.age, offer.fromLeague),
-        contractSplits: 3,
+        marketValueK: computePlayerMarketValueK(p.overall, p.age, offer.fromLeague, negotiatedSplits, p.pot, p.role),
+        contractSplits: negotiatedSplits,
+        recentlyJoined: true,
+        sellOnPct: offer.sellOnPct ?? 0,
+        sellOnClubName: offer.sellOnPct ? state.teams.find((t) => t.id === state.userTeamId)?.name : undefined,
         morale: 88,
       };
     }
@@ -2051,6 +2354,7 @@ export function acceptIncomingOffer(
   return {
     ...state,
     cashK: state.cashK + offer.offeredFeeK,
+    lockedPlayerIdsInWindow: [...new Set([...(state.lockedPlayerIdsInWindow ?? []), targetPlayer.id])],
     fanApproval: clampAttr(state.fanApproval + fanHit, 0, 100),
     teams: nextTeams,
     players: nextPlayers,
@@ -2158,58 +2462,101 @@ export function rejectIncomingOffer(
 }
 
 function runAiMarketTransfers(params: {
+  state: ManagerCareerState;
   teams: CareerTeam[];
   players: CareerPlayer[];
   userTeamId: string;
   step: number;
   splitLabel: string;
   maxMoves: number;
+  windowPhase: "offseason" | "mid_split";
 }): {
   players: CareerPlayer[];
   records: WorldTransferRecord[];
   events: ClubEvent[];
+  lockedIds: string[];
 } {
-  const { teams, userTeamId, step, splitLabel, maxMoves } = params;
+  const { state, teams, userTeamId, step, splitLabel, maxMoves, windowPhase } = params;
   const nextPlayers = params.players.map((p) => ({ ...p }));
   const records: WorldTransferRecord[] = [];
   const events: ClubEvent[] = [];
+  const lockedSet = new Set<string>(state.lockedPlayerIdsInWindow ?? []);
 
   const aiTeams = teams.filter((t) => t.id !== userTeamId);
-  if (aiTeams.length === 0) return { players: nextPlayers, records, events };
+  if (aiTeams.length === 0) return { players: nextPlayers, records, events, lockedIds: [...lockedSet] };
+
+  const window: WindowContext = {
+    phase: windowPhase,
+    deadlineUrgency: windowPhase === "mid_split" ? 0.45 : 0.2,
+    currentStep: step,
+    splitLabel,
+    strictMode: true,
+  };
 
   for (let m = 0; m < maxMoves; m++) {
     const buyer = aiTeams[(step * 3 + m * 7) % aiTeams.length];
     const buyerRoster = nextPlayers.filter((p) => p.teamId === buyer.id && !p.sub);
     if (buyerRoster.length === 0) continue;
 
-    // Encontra o titular de menor OVR do time comprador da IA
     const weakest = [...buyerRoster].sort((a, b) => a.overall - b.overall)[0];
     if (!weakest) continue;
 
-    // Procura um Agente Livre melhor OU reserva/titular disponível de outro time da IA
     const candidates = nextPlayers.filter(
       (p) =>
         p.teamId !== userTeamId &&
         p.teamId !== buyer.id &&
+        !lockedSet.has(p.id) &&
         p.role === weakest.role &&
         p.overall >= weakest.overall + 2 &&
-        p.overall <= weakest.overall + 9 &&
-        (!p.teamId || p.sub || LEAGUE_META[buyer.league].prestige >= LEAGUE_META[p.league as LeagueId].prestige),
+        p.overall <= weakest.overall + 10,
     );
     if (candidates.length === 0) continue;
 
     const chosen = candidates[(step + m) % candidates.length];
+    const sellerTeam = chosen.teamId ? teams.find((t) => t.id === chosen.teamId) ?? null : null;
+
+    // A IA negocia pelo MESMO núcleo puro que o usuário enfrenta!
+    const snapshotState: ManagerCareerState = { ...state, teams, players: nextPlayers };
+    const negPlayer = toNegotiationPlayerFromCareer({
+      player: chosen,
+      lockedInWindow: lockedSet.has(chosen.id),
+    });
+    const buyerClub = toNegotiationClubFromCareer({
+      team: buyer,
+      state: snapshotState,
+      targetRole: chosen.role,
+    });
+    const sellerClub = sellerTeam
+      ? toNegotiationClubFromCareer({
+          team: sellerTeam,
+          state: snapshotState,
+          targetRole: chosen.role,
+        })
+      : null;
+
+    const aiDeal = negotiateAiTransfer({
+      mode: "career",
+      seed: `career-ai:${state.id}:${step}:${m}:${buyer.id}:${chosen.id}`,
+      player: negPlayer,
+      buyer: buyerClub,
+      seller: sellerClub,
+      window,
+      isImportForBuyer: isImportInRegion(chosen.country, buyer.league),
+    });
+
+    if (!aiDeal.accepted) continue;
+
     const fromTeamName = chosen.teamName ?? "Agente Livre";
     const fromLeague = chosen.league;
-    const feeK =
-      chosen.league === "FREE_AGENT"
-        ? 0
-        : computePlayerMarketValueK(chosen.overall, chosen.age, chosen.league);
-
-    // Se veio de outro time da IA, o antigo titular do comprador vai no lugar para não deixar o outro time desfalcado
+    const feeK = aiDeal.agreedFeeK;
     const oldSellerTeamId = chosen.teamId;
     const oldSellerTeamName = chosen.teamName;
     const oldSellerLeague = chosen.league;
+
+    lockedSet.add(chosen.id);
+    if (oldSellerTeamId && oldSellerLeague !== "FREE_AGENT") {
+      lockedSet.add(weakest.id);
+    }
 
     for (let i = 0; i < nextPlayers.length; i++) {
       if (nextPlayers[i].id === chosen.id) {
@@ -2219,7 +2566,18 @@ function runAiMarketTransfers(params: {
           teamName: buyer.name,
           league: buyer.league,
           sub: false,
-          marketValueK: computePlayerMarketValueK(chosen.overall, chosen.age, buyer.league),
+          salaryPerRoundK: aiDeal.agreedSalaryK,
+          contractSplits: aiDeal.agreedSplits,
+          promisedRole: aiDeal.promisedRole,
+          recentlyJoined: true,
+          marketValueK: computePlayerMarketValueK(
+            chosen.overall,
+            chosen.age,
+            buyer.league,
+            aiDeal.agreedSplits,
+            chosen.pot,
+            chosen.role,
+          ),
         };
       } else if (nextPlayers[i].id === weakest.id) {
         if (oldSellerTeamId && oldSellerLeague !== "FREE_AGENT") {
@@ -2229,7 +2587,15 @@ function runAiMarketTransfers(params: {
             teamName: oldSellerTeamName,
             league: oldSellerLeague,
             sub: chosen.sub,
-            marketValueK: computePlayerMarketValueK(weakest.overall, weakest.age, oldSellerLeague),
+            recentlyJoined: true,
+            marketValueK: computePlayerMarketValueK(
+              weakest.overall,
+              weakest.age,
+              oldSellerLeague,
+              Math.max(1, weakest.contractSplits),
+              weakest.pot,
+              weakest.role,
+            ),
           };
         } else {
           nextPlayers[i] = {
@@ -2239,6 +2605,7 @@ function runAiMarketTransfers(params: {
             league: "FREE_AGENT",
             sub: false,
             marketValueK: 0,
+            contractSplits: 0,
           };
         }
       }
@@ -2267,13 +2634,13 @@ function runAiMarketTransfers(params: {
       headline: `🔄 Mercado Global: ${buyer.name} (${buyer.league}) contrata ${chosen.ign} (${chosen.overall} OVR)`,
       detail:
         feeK > 0
-          ? `Transferência junto à ${fromTeamName} fechada por ${formatMoneyK(feeK)}.`
-          : `Assinou sem custos vindo do mercado de Agentes Livres.`,
+          ? `Transferência junto à ${fromTeamName} fechada por ${formatMoneyK(feeK)} (${aiDeal.agreedSplits} splits).`
+          : `Assinou sem custos vindo do mercado de Agentes Livres (${aiDeal.agreedSplits} splits).`,
       impactTags: [buyer.league, `${chosen.role.toUpperCase()}`],
     });
   }
 
-  return { players: nextPlayers, records, events };
+  return { players: nextPlayers, records, events, lockedIds: [...lockedSet] };
 }
 
 function maybeGenerateIncomingOffer(params: {
@@ -2876,16 +3243,20 @@ export function advanceCareerRound(
 
   let finalPlayers = nextPlayers;
   let nextWorldTransfers = [...(state.worldTransfers ?? [])];
+  let nextLockedIds = state.lockedPlayerIdsInWindow ?? [];
   if ((state.step + 1) % 2 === 0) {
     const aiMarket = runAiMarketTransfers({
+      state,
       teams: nextTeams,
       players: finalPlayers,
       userTeamId: state.userTeamId,
       step: state.step + 1,
       splitLabel,
       maxMoves: 2,
+      windowPhase: "mid_split",
     });
     finalPlayers = aiMarket.players;
+    nextLockedIds = aiMarket.lockedIds;
     nextWorldTransfers = [...aiMarket.records, ...nextWorldTransfers].slice(0, 60);
     newEvents.push(...aiMarket.events);
   }
@@ -2994,6 +3365,7 @@ export function advanceCareerRound(
     ...state,
     step: state.step + 1,
     cashK: nextCash,
+    lockedPlayerIdsInWindow: nextLockedIds,
     fanApproval: nextFanApproval,
     manager: nextManager,
     teams: nextTeams,
@@ -3121,14 +3493,127 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
     }
   }
 
-  // Janela de Transferências Offseason dos Times da IA pelo mundo
+  // Cobrança de promessas contratuais do elenco do usuário (papel, titularidade e bônus por título)
+  const userWonTitle =
+    state.leagues[state.userLeague]?.championId === state.userTeamId ||
+    state.international?.championId === state.userTeamId;
+  const userRosterBefore = evolvedPlayers.filter((p) => p.teamId === state.userTeamId);
+  const teamHighestOvr = userRosterBefore.reduce((mx, p) => Math.max(mx, p.overall), 60);
+  const promiseChecks = evaluateContractPromises({
+    players: userRosterBefore.map((p) => ({
+      id: p.id,
+      ign: p.ign,
+      ovr: p.overall,
+      isSub: !!p.sub,
+      morale: p.morale,
+      activePromise: p.promisedRole
+        ? {
+            promisedRole: p.promisedRole,
+            starterGuarantee: !!p.starterGuarantee,
+            titleBonusK: p.titleBonusK ?? 0,
+            promisedAtSplit: `${state.seasonYear} Split ${state.splitNumber}`,
+            splitsRemaining: Math.max(1, p.contractSplits),
+          }
+        : undefined,
+    })),
+    teamWonTitle: userWonTitle,
+    teamHighestOvr,
+  });
+
+  let promiseTitleBonusPaidTotalK = 0;
+  let promiseRepDelta = 0;
+  const promiseEvents: ClubEvent[] = [];
+  const promiseById = new Map(promiseChecks.map((r) => [r.playerId, r]));
+
+  for (const res of promiseChecks) {
+    promiseTitleBonusPaidTotalK += res.titleBonusPaidK;
+    promiseRepDelta += res.reputationDelta;
+    if (res.status === "breached" || res.titleBonusPaidK > 0) {
+      promiseEvents.push({
+        id: uid(),
+        step: state.step + 1,
+        splitLabel: nextSplitLabel,
+        category: "morale",
+        headline: res.headline,
+        detail: res.detail,
+        impactTags: [
+          `Moral ${res.moraleDelta >= 0 ? "+" : ""}${res.moraleDelta}`,
+          ...(res.triggersTransferRequest ? ["Pedido de Saída"] : []),
+          ...(res.titleBonusPaidK > 0 ? [`Bônus -${formatMoneyK(res.titleBonusPaidK)}`] : []),
+        ],
+      });
+    }
+  }
+
+  // Aplica consequências de promessas, decreta fim de empréstimos, efetiva pré-contratos e limpa travas de janela
+  const teamsByName = new Map(state.teams.map((t) => [t.name.toLowerCase(), t]));
+  const updatedPostSplitPlayers: CareerPlayer[] = evolvedPlayers.map((p) => {
+    const pCheck = promiseById.get(p.id);
+    let nextP: CareerPlayer = {
+      ...p,
+      recentlyJoined: false,
+      morale: pCheck ? clampAttr(p.morale + pCheck.moraleDelta, 10, 100) : p.morale,
+      transferRequested: pCheck?.triggersTransferRequest ? true : p.transferRequested,
+    };
+
+    // Resolução de empréstimo ao fim do split
+    if (nextP.loanInfo) {
+      const rem = nextP.loanInfo.remainingSplits - 1;
+      if (rem <= 0) {
+        if (nextP.loanInfo.obligationToBuy && nextP.loanInfo.optionBuyFeeK) {
+          nextP = { ...nextP, loanInfo: undefined, contractSplits: 2 };
+        } else {
+          const origin = teamsByName.get(nextP.loanInfo.fromTeamName.toLowerCase());
+          if (origin) {
+            nextP = {
+              ...nextP,
+              teamId: origin.id,
+              teamName: origin.name,
+              league: origin.league,
+              loanInfo: undefined,
+              contractSplits: Math.max(1, nextP.contractSplits),
+            };
+          } else {
+            nextP = { ...nextP, loanInfo: undefined };
+          }
+        }
+      } else {
+        nextP = { ...nextP, loanInfo: { ...nextP.loanInfo, remainingSplits: rem } };
+      }
+    } else if (nextP.teamId && nextP.contractSplits > 0) {
+      const remSplits = Math.max(0, nextP.contractSplits - 1);
+      // Se tinha pré-contrato assinado e acabou o vínculo, transfere agora sem custo!
+      if (remSplits === 0 && nextP.preContractToTeamName) {
+        const dest = teamsByName.get(nextP.preContractToTeamName.toLowerCase());
+        if (dest) {
+          nextP = {
+            ...nextP,
+            teamId: dest.id,
+            teamName: dest.name,
+            league: dest.league,
+            contractSplits: 2,
+            preContractToTeamName: undefined,
+            recentlyJoined: true,
+          };
+        }
+      } else {
+        nextP = { ...nextP, contractSplits: Math.max(1, remSplits) };
+      }
+    }
+
+    return nextP;
+  });
+
+  // Janela de Transferências Offseason dos Times da IA pelo mundo (usando o núcleo unificado!)
   const aiOffseason = runAiMarketTransfers({
+    state: { ...state, lockedPlayerIdsInWindow: [] },
     teams: state.teams,
-    players: evolvedPlayers,
+    players: updatedPostSplitPlayers,
     userTeamId: state.userTeamId,
     step: state.step + 1,
     splitLabel: nextSplitLabel,
     maxMoves: 5,
+    windowPhase: "offseason",
   });
 
   // Reseta calendário das ligas para o novo Split e injeta renovação anual de patrocinador
@@ -3148,13 +3633,23 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
   }
 
   const splitGrantK = Math.round(LEAGUE_META[state.userLeague].baseCashK * 0.35);
+  const nextManager: ManagerProfile = {
+    ...state.manager,
+    reputation: clampAttr(state.manager.reputation + promiseRepDelta, 15, 100),
+  };
 
   return {
     ...state,
     seasonYear: nextSeasonYear,
     splitNumber: nextSplitNumber,
     step: state.step + 1,
-    cashK: state.cashK + splitGrantK,
+    manager: nextManager,
+    cashK: state.cashK + splitGrantK - promiseTitleBonusPaidTotalK,
+    wageBudgetPerRoundK: Math.max(
+      getUserWageBudgetPerRoundK(state),
+      Math.round(getUserPayrollPerRoundK({ ...state, players: aiOffseason.players }) * 1.15),
+    ),
+    lockedPlayerIdsInWindow: [],
     players: aiOffseason.players,
     staffMarket: generateStaffMarket(state.step + 1),
     leagues,
@@ -3164,6 +3659,18 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
     incomingOffers: [],
     worldTransfers: [...aiOffseason.records, ...(state.worldTransfers ?? [])].slice(0, 60),
     transactions: [
+      ...(promiseTitleBonusPaidTotalK > 0
+        ? [
+            {
+              id: uid(),
+              step: state.step + 1,
+              splitLabel: nextSplitLabel,
+              type: "expense" as const,
+              title: "Bônus Contratuais por Título",
+              amountK: -promiseTitleBonusPaidTotalK,
+            },
+          ]
+        : []),
       {
         id: uid(),
         step: state.step + 1,
@@ -3184,6 +3691,7 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
         detail: `Cota inicial de ${formatMoneyK(splitGrantK)} liberada, ${aiOffseason.records.length} transferências da IA concluídas e 3 propostas de patrocínio na mesa.`,
         impactTags: [`Caixa +${formatMoneyK(splitGrantK)}`, "Novos Patrocinadores"],
       },
+      ...promiseEvents.slice(0, 6),
       ...retirementEvents.slice(0, 8),
       ...aiOffseason.events,
       ...state.events,

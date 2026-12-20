@@ -39,6 +39,7 @@ import {
   getTeamRoster,
   getUserPayrollPerRoundK,
   getUserSponsorIncomePerRoundK,
+  getUserWageBudgetPerRoundK,
   teamCurrentStrength,
   type CareerMatch,
   type CareerPlayer,
@@ -49,6 +50,11 @@ import {
 } from "@/lib/lol/manager-career";
 import { getResolvedAttrs } from "@/lib/lol/players";
 import type { PlayerRole } from "@/lib/lol/types";
+import type {
+  NegotiationSession,
+  SellCounterInput,
+  SellRoundResult,
+} from "@/lib/lol/negotiation-engine";
 import { NegotiationModal } from "./NegotiationModal";
 import { LiveCareerMatchModal } from "./LiveCareerMatchModal";
 
@@ -66,6 +72,9 @@ export function ManagerDashboard({
   onSelectSponsor,
   onAcceptIncomingOffer,
   onRejectIncomingOffer,
+  onCounterIncomingOffer,
+  onCompleteNegotiation,
+  onReallocateBudget,
   onSubmitTransfer,
   onResetCareer,
 }: {
@@ -80,6 +89,9 @@ export function ManagerDashboard({
   onSelectSponsor: (sponsorId: string) => void;
   onAcceptIncomingOffer: (offerId: string) => void;
   onRejectIncomingOffer: (offerId: string, giveRetentionBonus?: boolean) => void;
+  onCounterIncomingOffer?: (offerId: string, counter: SellCounterInput) => SellRoundResult | null;
+  onCompleteNegotiation?: (session: NegotiationSession) => void;
+  onReallocateBudget?: (wageDeltaPerRoundK: number) => void;
   onSubmitTransfer: (params: {
     playerId: string;
     offeredFeeK: number;
@@ -90,6 +102,9 @@ export function ManagerDashboard({
 }) {
   const [tab, setTab] = useState<TabId>("overview");
   const [selectedLeagueView, setSelectedLeagueView] = useState<LeagueId>(state.userLeague);
+  const [counterOfferFeedback, setCounterOfferFeedback] = useState<Record<string, string>>({});
+  const [counterAskingByOffer, setCounterAskingByOffer] = useState<Record<string, number>>({});
+  const [counterSellOnByOffer, setCounterSellOnByOffer] = useState<Record<string, 0 | 10 | 15 | 20>>({});
 
   // Market filters
   const [marketSearch, setMarketSearch] = useState("");
@@ -121,6 +136,7 @@ export function ManagerDashboard({
   const userRoster = playersByTeam.get(state.userTeamId) ?? [];
   const userStrength = teamCurrentStrength(userTeam, userRoster, state.staff, state.manager);
   const payrollK = getUserPayrollPerRoundK(state);
+  const wageCapK = getUserWageBudgetPerRoundK(state);
   const incomeK = getUserSponsorIncomePerRoundK(state);
   const netPerRoundK = incomeK - payrollK;
 
@@ -507,6 +523,86 @@ export function ManagerDashboard({
                             </div>
                           </div>
                         </div>
+
+                        {/* Contraproposta na Proposta Recebida (Motor Unificado) */}
+                        {onCounterIncomingOffer && (
+                          <div className="mt-3 rounded border border-gold/25 bg-black/55 p-3 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono uppercase text-gold">
+                              <span>Contra-propor à {offer.fromTeamTag}</span>
+                              <span>
+                                Paciência: {offer.patience ?? 100}% · Rodada {(offer.counterRound ?? 0) + 1}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="range"
+                                min={offer.offeredFeeK}
+                                max={Math.round((offer.offeredFeeK * 1.8) / 10) * 10}
+                                step={10}
+                                value={
+                                  counterAskingByOffer[offer.id] ??
+                                  Math.round((offer.offeredFeeK * 1.2) / 10) * 10
+                                }
+                                onChange={(e) =>
+                                  setCounterAskingByOffer((prev) => ({
+                                    ...prev,
+                                    [offer.id]: Number(e.target.value),
+                                  }))
+                                }
+                                className="flex-1 min-w-[140px] accent-amber-400"
+                              />
+                              <strong className="font-mono text-xs text-emerald-300">
+                                {formatMoneyK(
+                                  counterAskingByOffer[offer.id] ??
+                                    Math.round((offer.offeredFeeK * 1.2) / 10) * 10,
+                                )}
+                              </strong>
+                              <select
+                                value={counterSellOnByOffer[offer.id] ?? 0}
+                                onChange={(e) =>
+                                  setCounterSellOnByOffer((prev) => ({
+                                    ...prev,
+                                    [offer.id]: Number(e.target.value) as 0 | 10 | 15 | 20,
+                                  }))
+                                }
+                                className="border border-border bg-black/70 px-1.5 py-1 text-[10px] text-bone"
+                              >
+                                <option value={0}>0% revenda</option>
+                                <option value={10}>10% revenda</option>
+                                <option value={15}>15% revenda</option>
+                                <option value={20}>20% revenda</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const asking =
+                                    counterAskingByOffer[offer.id] ??
+                                    Math.round((offer.offeredFeeK * 1.2) / 10) * 10;
+                                  const res = onCounterIncomingOffer(offer.id, {
+                                    askingPriceK: asking,
+                                    sellOnPct: counterSellOnByOffer[offer.id] ?? 0,
+                                    performanceBonusK: 0,
+                                    stance: "firm",
+                                  });
+                                  if (res) {
+                                    setCounterOfferFeedback((prev) => ({
+                                      ...prev,
+                                      [offer.id]: `${res.quote} (${res.primaryReason})`,
+                                    }));
+                                  }
+                                }}
+                                className="border border-gold bg-gold/20 px-2.5 py-1 text-[10px] font-bold uppercase text-gold hover:bg-gold hover:text-ink"
+                              >
+                                Enviar Contraproposta
+                              </button>
+                            </div>
+                            {counterOfferFeedback[offer.id] && (
+                              <p className="text-[11px] italic text-amber-200/90">
+                                {counterOfferFeedback[offer.id]}
+                              </p>
+                            )}
+                          </div>
+                        )}
 
                         <div className="mt-3 flex flex-wrap gap-2 border-t border-border/50 pt-3">
                           <button
@@ -1384,11 +1480,31 @@ export function ManagerDashboard({
               </div>
               <div className="border border-border bg-card/80 p-4">
                 <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-red-400">
-                  <TrendingDown className="h-4 w-4" /> Folha Salarial / Rodada
+                  <TrendingDown className="h-4 w-4" /> Folha Salarial / Teto
                 </div>
-                <div className="mt-1 font-display text-3xl text-red-300">
-                  -{formatMoneyK(payrollK)}
+                <div className="mt-1 font-display text-2xl text-red-300">
+                  {formatMoneyK(payrollK)}{" "}
+                  <span className="text-sm text-muted-foreground">/ {formatMoneyK(wageCapK)}</span>
                 </div>
+                {onReallocateBudget && (
+                  <div className="mt-2 flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onReallocateBudget(15)}
+                      className="flex-1 border border-gold/40 bg-gold/10 px-2 py-1 text-[10px] font-bold uppercase text-gold hover:bg-gold/20"
+                    >
+                      +$15k Folha (-$150k Caixa)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onReallocateBudget(-15)}
+                      disabled={wageCapK - 15 < payrollK}
+                      className="flex-1 border border-border bg-black/40 px-2 py-1 text-[10px] font-bold uppercase text-muted-foreground hover:text-bone disabled:opacity-35"
+                    >
+                      -$15k Folha (+$150k Caixa)
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="border border-gold/40 bg-card/80 p-4">
                 <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-gold">
@@ -1631,6 +1747,7 @@ export function ManagerDashboard({
         <NegotiationModal
           state={state}
           player={negotiatingPlayer}
+          onCompleteSession={onCompleteNegotiation}
           onSubmitOffer={onSubmitTransfer}
           onClose={() => setNegotiatingPlayer(null)}
         />

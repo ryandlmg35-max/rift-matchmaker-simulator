@@ -1,9 +1,19 @@
-/** Painel lateral da Janela de Transferências — mostra todas as movimentações autônomas da liga local. */
+/** Painel lateral da Janela de Transferências — mostra todas as movimentações, disputas multi-clube, empréstimos e pré-contratos da liga local. */
 import { useMemo, useState } from "react";
-import { ArrowRight, ArrowRightLeft, Lock, Sparkles, UserMinus, UserPlus, X } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowRightLeft,
+  FileSignature,
+  Lock,
+  Sparkles,
+  Swords,
+  UserMinus,
+  UserPlus,
+  X,
+} from "lucide-react";
 import type { Championship, TransferNews } from "@/lib/lol/types";
 
-type FilterKind = "all" | "signing" | "trade" | "release";
+type FilterKind = "all" | "signing" | "trade" | "competing" | "release";
 
 const KIND_BADGE: Record<TransferNews["kind"], { label: string; cls: string }> = {
   signing: {
@@ -13,6 +23,14 @@ const KIND_BADGE: Record<TransferNews["kind"], { label: string; cls: string }> =
   trade: {
     label: "TRANSFERÊNCIA / TROCA",
     cls: "border-gold/50 bg-gold/15 text-gold",
+  },
+  loan: {
+    label: "EMPRÉSTIMO",
+    cls: "border-violet-400/50 bg-violet-500/15 text-violet-300",
+  },
+  pre_contract: {
+    label: "PRÉ-CONTRATO",
+    cls: "border-cyan-400/50 bg-cyan-500/15 text-cyan-300",
   },
   promotion: {
     label: "BASE",
@@ -39,9 +57,16 @@ export function TransferWindowFeed({
   const [filter, setFilter] = useState<FilterKind>("all");
 
   const history = championship.transferHistory ?? [];
+  const competingCount = useMemo(
+    () => history.filter((item) => (item.competingClubs?.length ?? 0) > 0).length,
+    [history],
+  );
 
   const filtered = useMemo(() => {
     if (filter === "all") return history;
+    if (filter === "competing") {
+      return history.filter((item) => (item.competingClubs?.length ?? 0) > 0);
+    }
     return history.filter((item) => item.kind === filter);
   }, [history, filter]);
 
@@ -71,7 +96,7 @@ export function TransferWindowFeed({
       </button>
 
       {open ? (
-        <aside className="fixed right-0 top-0 z-40 flex h-full w-80 max-w-[85vw] flex-col border-l-2 border-ink bg-card/95 backdrop-blur">
+        <aside className="fixed right-0 top-0 z-40 flex h-full w-80 sm:w-96 max-w-[90vw] flex-col border-l-2 border-ink bg-card/95 backdrop-blur">
           <header
             className={`border-b-2 border-ink px-4 py-3 ${
               isInternational ? "bg-zinc-900" : "bg-blood"
@@ -98,7 +123,7 @@ export function TransferWindowFeed({
               ) : (
                 <span className="inline-flex items-center gap-1 text-emerald-300">
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-                  ABERTA · TIMES NEGOCIAM SOZINHOS
+                  ABERTA · MOTOR UNIFICADO COM DISPUTAS
                 </span>
               )}
             </div>
@@ -118,10 +143,11 @@ export function TransferWindowFeed({
           ) : (
             <>
               {/* Filtros */}
-              <div className="flex gap-1 border-b border-border/60 bg-black/30 px-3 py-2">
+              <div className="flex gap-1 border-b border-border/60 bg-black/30 px-2.5 py-2">
                 {(
                   [
                     { id: "all", label: "Todas" },
+                    { id: "competing", label: `Disputas${competingCount > 0 ? ` (${competingCount})` : ""}` },
                     { id: "signing", label: "Chegadas" },
                     { id: "trade", label: "Trocas" },
                     { id: "release", label: "Saídas" },
@@ -131,7 +157,7 @@ export function TransferWindowFeed({
                     key={tab.id}
                     type="button"
                     onClick={() => setFilter(tab.id)}
-                    className={`flex-1 rounded px-1.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                    className={`flex-1 rounded px-1 py-1 text-[9px] font-bold uppercase tracking-wider transition-colors ${
                       filter === tab.id
                         ? "bg-gold text-ink"
                         : "text-muted-foreground hover:bg-white/5 hover:text-bone"
@@ -151,31 +177,45 @@ export function TransferWindowFeed({
                       Nenhuma movimentação registrada ainda
                     </p>
                     <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
-                      Durante os jogos desta liga local e na virada de split, os clubes contratarão,
-                      trocarão e dispensarão jogadores automaticamente conforme orçamento e momento.
+                      Durante os jogos desta liga local e na virada de split, os clubes disputam
+                      jogadores pelo mesmo motor de negociação, folha salarial e limite de imports.
                     </p>
                   </div>
                 ) : (
                   filtered.map((item) => {
                     const badge = KIND_BADGE[item.kind] ?? KIND_BADGE.signing;
+                    const hasCompetition = (item.competingClubs?.length ?? 0) > 0;
                     const Icon =
                       item.kind === "release"
                         ? UserMinus
                         : item.kind === "trade"
                           ? ArrowRightLeft
-                          : UserPlus;
+                          : item.kind === "pre_contract"
+                            ? FileSignature
+                            : UserPlus;
                     return (
                       <article
                         key={item.id}
-                        className="rounded-lg border border-border/60 bg-black/40 p-3 text-xs transition-colors hover:border-gold/40"
+                        className={`rounded-lg border p-3 text-xs transition-colors ${
+                          hasCompetition
+                            ? "border-gold/50 bg-gradient-to-br from-blood/15 via-black/50 to-gold/10"
+                            : "border-border/60 bg-black/40 hover:border-gold/40"
+                        }`}
                       >
                         <div className="mb-1.5 flex items-center justify-between gap-2">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${badge.cls}`}
-                          >
-                            <Icon className="h-2.5 w-2.5" />
-                            {badge.label}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${badge.cls}`}
+                            >
+                              <Icon className="h-2.5 w-2.5" />
+                              {badge.label}
+                            </span>
+                            {hasCompetition ? (
+                              <span className="inline-flex items-center gap-1 rounded border border-gold/50 bg-gold/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-gold">
+                                <Swords className="h-2.5 w-2.5" /> Disputa
+                              </span>
+                            ) : null}
+                          </div>
                           <span className="font-mono text-[10px] text-muted-foreground">
                             {formatDate(item.date)}
                           </span>
@@ -193,7 +233,7 @@ export function TransferWindowFeed({
                           </div>
                           {item.value ? (
                             <span className="font-mono text-[10px] font-semibold text-emerald-400">
-                              ${item.value}k/ano
+                              ${item.value}k/split
                             </span>
                           ) : null}
                         </div>
@@ -206,6 +246,20 @@ export function TransferWindowFeed({
                           <ArrowRight className="h-3 w-3 shrink-0 text-gold" />
                           <span className="truncate font-bold text-gold">{item.toTeam}</span>
                         </div>
+
+                        {/* Concorrência (Clubes derrotados na disputa + motivo da escolha) */}
+                        {hasCompetition ? (
+                          <div className="mb-1.5 rounded border border-gold/25 bg-black/50 px-2 py-1.5 text-[10px]">
+                            <div className="font-mono font-bold uppercase text-gold">
+                              Rivais superados: {item.competingClubs!.join(" · ")}
+                            </div>
+                            {item.decisionSummary ? (
+                              <p className="mt-0.5 text-bone/85 leading-snug">
+                                {item.decisionSummary}
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : null}
 
                         <p className="text-[11px] leading-snug text-muted-foreground">
                           {item.headline}

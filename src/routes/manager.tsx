@@ -4,12 +4,15 @@ import {
   ALL_LEAGUES,
   acceptIncomingOffer,
   advanceCareerRound,
+  completeCareerNegotiation,
+  counterIncomingOffer,
   createNewManagerCareer,
   executeTransferAttempt,
   firePlayer,
   fireStaffMember,
   hireStaffMember,
   loadManagerCareer,
+  reallocateCareerBudget,
   rejectIncomingOffer,
   saveManagerCareer,
   selectSponsorContract,
@@ -113,6 +116,20 @@ function ManagerCareerPage() {
       }
       onRejectIncomingOffer={(offerId, giveRetentionBonus) =>
         commit((prev) => rejectIncomingOffer(prev, offerId, giveRetentionBonus))
+      }
+      onCounterIncomingOffer={(offerId, counter) => {
+        const { nextState, result } = counterIncomingOffer(career, offerId, counter);
+        if (nextState !== career) {
+          saveManagerCareer(nextState);
+          setCareer(nextState);
+        }
+        return result;
+      }}
+      onCompleteNegotiation={(session) =>
+        commit((prev) => completeCareerNegotiation(prev, session))
+      }
+      onReallocateBudget={(wageDeltaPerRoundK) =>
+        commit((prev) => reallocateCareerBudget(prev, wageDeltaPerRoundK))
       }
       onSubmitTransfer={(params) => {
         const { nextState, evalResult } = executeTransferAttempt(career, params);

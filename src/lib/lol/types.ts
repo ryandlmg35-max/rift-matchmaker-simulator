@@ -50,6 +50,40 @@ export interface Player {
   teamHistory?: string[];
   /** Salário negociado em $k por split (se definido pelo usuário). */
   salary?: number;
+  /** Cláusula de rescisão pública negociada ($k); pagar integralmente obriga liberação pelo clube. */
+  releaseClauseK?: number;
+  /** Marcado como intransferível / "não está à venda". */
+  untransferable?: boolean;
+  /** Listado para transferência pelo clube atual (desconto no valor pedido). */
+  transferListed?: boolean;
+  /** Contratado/renovado recentemente neste split (trava FC 26 Recently Joined). */
+  recentlyJoined?: boolean;
+  /** Ídolo histórico de um único clube. */
+  oneClubPlayer?: boolean;
+  /** Jogador solicitou oficialmente transferência (ex.: após promessa quebrada). */
+  transferRequested?: boolean;
+  /** Moral individual (0–100, padrão 75). */
+  morale?: number;
+  /** Papel prometido no contrato atual ("crucial" | "important" | "rotation" | "sporadic" | "prospect"). */
+  promisedRole?: "crucial" | "important" | "rotation" | "sporadic" | "prospect";
+  /** Garantia contratual de titularidade. */
+  starterGuarantee?: boolean;
+  /** Bônus por título prometido em contrato ($k). */
+  titleBonusK?: number;
+  /** Cláusula de revenda devida ao clube anterior (% sobre futura venda). */
+  sellOnPct?: number;
+  /** Nome do clube anterior beneficiário da cláusula de revenda. */
+  sellOnClubName?: string;
+  /** Dados de empréstimo ativo até o fim do split (se o jogador estiver emprestado). */
+  loanInfo?: {
+    fromTeamName: string;
+    remainingSplits: number;
+    wageSplitPct: number;
+    optionBuyFeeK?: number;
+    obligationToBuy?: boolean;
+  };
+  /** Pré-contrato assinado para transferência gratuita na próxima janela. */
+  preContractToTeamName?: string;
 }
 
 export interface Team {
@@ -76,6 +110,8 @@ export interface Team {
   coach?: string;
   /** Orçamento / teto financeiro anual da equipe em K dólares (ex: 1200 = $1.2M). */
   budget?: number;
+  /** Teto separado de folha salarial por split em K dólares (bolso distinto do caixa de transferências). */
+  wageBudgetCapK?: number;
   /** Receita mensal fixa em milhões (Série A: 200M · Paraquedas de queda na Série B: 15M · Série B comum: 0) */
   monthlyRevenueM?: number;
   /** True quando o clube caiu da Série A e recebe o paraquedas de 15M/mês na Série B */
@@ -95,9 +131,13 @@ export interface TransferNews {
   /** Nome do jogador (alias de exibição usado em saves antigos). */
   playerName?: string;
   role: PlayerRole;
-  kind: "signing" | "release" | "trade" | "promotion" | "retirement";
+  kind: "signing" | "release" | "trade" | "promotion" | "retirement" | "loan" | "pre_contract";
   value?: number;
   date?: string;
+  /** Clubes rivais que disputaram o mesmo alvo na janela (concorrência). */
+  competingClubs?: string[];
+  /** Motivo principal pelo qual o jogador escolheu o clube vencedor. */
+  decisionSummary?: string;
 }
 
 export interface MatchMvp {
@@ -492,8 +532,12 @@ export interface ClubHostilityEntry {
 export interface ControlledClubState {
   game: GameId;
   teamName: string;
-  /** Caixa real do clube em K dólares. */
+  /** Caixa real do clube em K dólares (orçamento de transferências). */
   cash: number;
+  /** Teto separado de folha salarial por split em K dólares (opcional em saves antigos). */
+  wageBudgetCapK?: number;
+  /** Cooldown por jogador após encerramento de negociação (ign normalizado -> timestamp/rodada de desbloqueio). */
+  negotiationCooldowns?: Record<string, number>;
   sponsorName: string;
   sponsorPerSplit: number;
   offers: ClubOffer[];

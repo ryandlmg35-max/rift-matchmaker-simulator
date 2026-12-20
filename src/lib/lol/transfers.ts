@@ -2,6 +2,15 @@ import type { CareerLedger, Championship, GameId, Player, PlayerRole, Team, Tran
 import { uid } from "./generate";
 import { ensureRoster, generateAcademyRookie, getResolvedAttrs, pickStarters, playerOverall } from "./players";
 import { getOfficialRegionRanking, normalizeRegion } from "./international";
+import {
+  checkPlayerHardBlockers,
+  computeExpectedSquadRole,
+  negotiateAiTransfer,
+  resolveCompetingOffers,
+  toNegotiationClubFromSim,
+  toNegotiationPlayerFromSim,
+  type WindowContext,
+} from "./negotiation-engine";
 
 // ---------------------------------------------------------------------------
 // Sistema Financeiro e Teto Salarial (Economia de Esports)
@@ -974,6 +983,64 @@ export function evaluatePlayerTransferInterest(params: {
   const warChest = targetTeam.budget ?? 0;
   const isRichProject = warChest >= 3000; // $3M+ (caixa reforçado dentro do FFP)
 
+  // Validação pelo núcleo unificado (bloqueios duros compartilhados entre IA e usuário)
+  if (game === "lol") {
+    const targetRegion = targetTeam.region || fromRegion || "CBLOL";
+    const negPlayer = toNegotiationPlayerFromSim({
+      player,
+      region: fromTeam?.region || fromRegion || targetRegion,
+      isFreeAgent: !fromTeam,
+    });
+    const buyerClub = toNegotiationClubFromSim({
+      team: targetTeam,
+      region: targetRegion,
+      isSerieB,
+      targetRole: player.role,
+      career,
+      game,
+      // Folha generosa no preview de interesse puro (orçamento/folha é validado na mesa)
+      transferBudgetOverrideK: Math.max(50000, warChest),
+      wageBudgetCapOverrideK: Math.max(50000, (targetTeam.wageBudgetCapK ?? 50000)),
+    });
+    const sellerClub = fromTeam
+      ? toNegotiationClubFromSim({
+          team: fromTeam,
+          region: fromTeam.region || fromRegion || targetRegion,
+          isSerieB: false,
+          targetRole: player.role,
+          career,
+          game,
+        })
+      : null;
+    const expectedRole = computeExpectedSquadRole(negPlayer, buyerClub);
+    const coreBlock = checkPlayerHardBlockers({
+      player: negPlayer,
+      buyer: buyerClub,
+      seller: sellerClub,
+      offer: {
+        salaryK: Math.max(40, negPlayer.currentSalaryK),
+        signingBonusK: 0,
+        splits: 2,
+        promisedRole: expectedRole,
+        projectPitch: isSerieB ? "youth_protagonism" : "local_dominance",
+        starterGuarantee: true,
+        titleBonusK: 0,
+        agentFeePct: 8,
+        releaseClauseTier: "standard",
+      },
+      expectedRole,
+      agreedClubUpfrontK: 0,
+      isImportForBuyer: isImport,
+      isLoan: false,
+    });
+    if (coreBlock.blocked && !coreBlock.headline.includes("Imports")) {
+      return {
+        accepts: false,
+        rejectionReason: coreBlock.primaryReason,
+      };
+    }
+  }
+
   // Escudo de Elite da Série A (Decreto Riot Global #3):
   // Estrelas OVR 83+ NÃO aceitam jogar a Série B, mesmo com caixa alto.
   if (isSerieB && pOvr >= 83) {
@@ -1384,6 +1451,60 @@ function moveSingleTeam(params: {
     return gain * 2.2 + candOvr * 0.45 + titleProfile + domesticTiebreak;
   };
 
+  // Helper unificado: toda contratação da IA em LoL passa pelo MESMO motor puro que o usuário enfrenta
+  // (bloqueia intransferíveis, meio de split essencial, folha salarial estourada, limite de imports e papel).
+  const aiWindow: WindowContext = {
+    phase: isMidSplit ? "mid_split" : "offseason",
+    deadlineUrgency: isUrgentSurvival ? 0.65 : isMidSplit ? 0.5 : 0.2,
+    currentStep: 1,
+    splitLabel: "Janela Atual",
+    strictMode: true,
+  };
+  const validateViaCoreEngine = (cand: Player, sellerTeam: Team | null, sellerRegion: string, sellerSerieB: boolean, isImp: boolean): boolean => {
+    if (game !== "lol") return true;
+    const negPlayer = toNegotiationPlayerFromSim({
+      player: cand,
+      region: sellerRegion,
+      isSerieB: sellerSerieB,
+      isFreeAgent: !sellerTeam,
+      lockedInWindow: lockedIgns?.has(cand.ign.trim().toLowerCase()) ?? false,
+      fallbackSalaryK: getPlayerSalary(cand, region, career, game),
+      fallbackSplits: getPlayerContractSplits(cand),
+    });
+    const buyerClub = toNegotiationClubFromSim({
+      team,
+      region,
+      isSerieB,
+      targetRole: cand.role,
+      career,
+      game,
+      transferBudgetOverrideK: budget,
+      isAi: true,
+      serieBFfpCapK: SERIE_B_FFP_CAP_K,
+    });
+    const sellerClub = sellerTeam
+      ? toNegotiationClubFromSim({
+          team: sellerTeam,
+          region: sellerRegion,
+          isSerieB: sellerSerieB,
+          targetRole: cand.role,
+          career,
+          game,
+          isAi: true,
+        })
+      : null;
+    const res = negotiateAiTransfer({
+      mode: "simulator",
+      seed: `sim-ai:${team.id}:${cand.ign}:${isMidSplit ? "mid" : "off"}`,
+      player: negPlayer,
+      buyer: buyerClub,
+      seller: sellerClub,
+      window: aiWindow,
+      isImportForBuyer: isImp,
+    });
+    return res.accepted;
+  };
+
   // 1. Tenta contratar/puxar o MELHOR jogador disponível de outro time da mesma liga local
   let nextLeagueTeams = allLeagueTeams;
   if (Math.random() < 0.45 && allLeagueTeams.length >= 2) {
@@ -1425,7 +1546,7 @@ function moveSingleTeam(params: {
         // Puxa se for reserva/fim de contrato ou se o comprador tiver orçamento para cobrir multa + salto
         if (!p.sub && buyout > 0 && budget <= otherBudget + Math.max(120, Math.round(buyout * 0.45))) continue;
 
-        // Vontade do jogador: analisa se o novo time é melhor para ser campeão e evoluir
+        // Vontade do jogador + regras do núcleo unificado (intransferível, folha, imports, meio de split)
         if (
           !doesPlayerAcceptMove({
             player: p,
@@ -1438,7 +1559,8 @@ function moveSingleTeam(params: {
             isSerieB,
             career,
             game,
-          })
+          }) ||
+          !validateViaCoreEngine(p, other, region, isSerieB, isImp)
         ) {
           continue;
         }
@@ -1588,7 +1710,8 @@ function moveSingleTeam(params: {
                 isSerieB,
                 career,
                 game,
-              })
+              }) ||
+              !validateViaCoreEngine(p, seller, ext.region, grp.isSerieB, isImp)
             ) {
               continue;
             }
@@ -1735,19 +1858,20 @@ function moveSingleTeam(params: {
     const maxShare = isUrgentSurvival ? 0.72 : isSerieB ? 0.58 : candOvr >= 82 ? 0.54 : 0.45;
     if (salary > budget * maxShare) continue;
 
-    // Vontade do jogador: em modo urgência com vaga titular garantida e projeto agressivo, agentes livres topam muito mais fácil
+    // Vontade do jogador + núcleo unificado (folha salarial, imports, Série B, papel)
     if (
-      !isUrgentSurvival &&
-      !doesPlayerAcceptMove({
-        player: fa,
-        targetTeam: team,
-        targetStarters: starters,
-        replacedStarter: target.player,
-        isImport: isImp,
-        isSerieB,
-        career,
-        game,
-      })
+      (!isUrgentSurvival &&
+        !doesPlayerAcceptMove({
+          player: fa,
+          targetTeam: team,
+          targetStarters: starters,
+          replacedStarter: target.player,
+          isImport: isImp,
+          isSerieB,
+          career,
+          game,
+        })) ||
+      !validateViaCoreEngine(fa, null, region, false, isImp)
     ) {
       continue;
     }
@@ -2117,7 +2241,149 @@ export function runAutonomousMarket(params: {
     return current;
   };
 
-  let updatedTeamsA = processTeamList(championship.teams, false, externalLeagues);
+  // Rodada de CONCORRÊNCIA MULTI-CLUBE (Bidding Wars): disputa entre clubes da liga pelos melhores agentes livres!
+  // O jogador compara todos os pacotes completos (papel, projeto, liga, salário com retorno decrescente)
+  // e fecha com o melhor projeto total, registrando os rivais derrotados em `competingClubs` para o TransferWindowFeed.
+  const runMultiClubCompetitionPass = (teams: Team[], isSerieB = false): Team[] => {
+    if (game !== "lol" || teams.length < 2 || pool.length === 0) return teams;
+    let current = [...teams];
+    const windowCtx: WindowContext = {
+      phase: "offseason",
+      deadlineUrgency: 0.35,
+      currentStep: 1,
+      splitLabel: championship.season ?? "Janela Atual",
+      strictMode: true,
+    };
+
+    const topCandidates = [...pool]
+      .filter((p) => !lockedIgns.has(p.ign.trim().toLowerCase()))
+      .sort((a, b) => playerOverall(b) - playerOverall(a))
+      .slice(0, 2);
+
+    for (const cand of topCandidates) {
+      const candKey = cand.ign.trim().toLowerCase();
+      if (lockedIgns.has(candKey)) continue;
+      const candOvr = playerOverall(cand);
+      const negPlayer = toNegotiationPlayerFromSim({
+        player: cand,
+        region,
+        isFreeAgent: true,
+        lockedInWindow: false,
+      });
+
+      const bids: Parameters<typeof resolveCompetingOffers>[0]["bids"] = [];
+      for (const t of current) {
+        if (controlledNormLocal && t.name.trim().toLowerCase() === controlledNormLocal) continue;
+        const tRoster = ensureRoster(t) ?? [];
+        const tStarters = pickStarters(tRoster);
+        const curRole = tStarters.find((p) => p.role === cand.role);
+        if (!curRole || candOvr <= playerOverall(curRole) + 2) continue;
+        const isImp = isPlayerImport(cand, region);
+        const curImports = tStarters.filter((p) => isPlayerImport(p, region)).length;
+        if (isImp && !isPlayerImport(curRole, region) && curImports >= getEffectiveImportCap(career)) continue;
+
+        const clubBudget = getTeamBaseBudget(t, region, false, isSerieB, career, game);
+        const buyerClub = toNegotiationClubFromSim({
+          team: t,
+          region,
+          isSerieB,
+          targetRole: cand.role,
+          career,
+          game,
+          transferBudgetOverrideK: clubBudget,
+          isAi: true,
+          serieBFfpCapK: SERIE_B_FFP_CAP_K,
+        });
+        const expectedRole = computeExpectedSquadRole(negPlayer, buyerClub);
+        const offeredSalary = Math.min(
+          Math.max(40, buyerClub.wageBudgetCapK - buyerClub.currentPayrollK),
+          Math.round(getPlayerSalary(cand, region, career, game) * 1.08),
+        );
+        bids.push({
+          club: buyerClub,
+          isImportForBuyer: isImp,
+          clubOffer: { dealType: "permanent", feeK: 0, sellOnPct: 0, clubTitleBonusK: 0 },
+          playerOffer: {
+            salaryK: offeredSalary,
+            signingBonusK: Math.min(Math.round(offeredSalary * 0.25), Math.round(buyerClub.transferBudgetK * 0.2)),
+            splits: candOvr >= 82 ? 3 : 2,
+            promisedRole: expectedRole,
+            projectPitch: isSerieB ? "youth_protagonism" : buyerClub.strength >= 82 ? "worlds_title" : "local_dominance",
+            starterGuarantee: expectedRole === "crucial" || candOvr >= 80,
+            titleBonusK: buyerClub.strength >= 80 ? Math.round(offeredSalary * 0.2) : 0,
+            agentFeePct: candOvr >= 84 ? 10 : 8,
+            releaseClauseTier: "standard",
+          },
+        });
+      }
+
+      if (bids.length < 2) continue;
+      const outcome = resolveCompetingOffers({
+        mode: "simulator",
+        seed: `compete:${championship.id}:${cand.ign}`,
+        player: negPlayer,
+        seller: null,
+        window: windowCtx,
+        bids: bids.slice(0, 4),
+      });
+      if (!outcome.winnerClubId || !outcome.winningOffer) continue;
+
+      const winnerTeam = current.find((t) => t.id === outcome.winnerClubId);
+      if (!winnerTeam) continue;
+      const wRoster = ensureRoster(winnerTeam) ?? [];
+      const wStarter = pickStarters(wRoster).find((p) => p.role === cand.role);
+      if (!wStarter) continue;
+
+      const poolIdx = pool.findIndex((p) => p.id === cand.id);
+      if (poolIdx >= 0) pool.splice(poolIdx, 1);
+      lockedIgns.add(candKey);
+      usedIgns.add(candKey);
+
+      const signedPlayer: Player = {
+        ...cand,
+        id: `p_${candKey.replace(/[^a-z0-9]/g, "")}_${outcome.winnerClubId.slice(0, 5)}`,
+        sub: false,
+        salary: outcome.winningOffer.playerOffer.salaryK,
+        contractSplits: outcome.winningOffer.playerOffer.splits,
+        promisedRole: outcome.winningOffer.playerOffer.promisedRole,
+        starterGuarantee: outcome.winningOffer.playerOffer.starterGuarantee,
+        recentlyJoined: true,
+      };
+      const updatedRoster = wRoster
+        .map((p) => (p.id === wStarter.id ? signedPlayer : p))
+        .concat({ ...wStarter, sub: true });
+      current = current.map((t) =>
+        t.id === winnerTeam.id
+          ? {
+              ...t,
+              roster: updatedRoster,
+              players: updatedRoster.filter((p) => !p.sub).map((p) => p.ign),
+              synergy: Math.max(0, (t.synergy ?? 10) - 10),
+            }
+          : t,
+      );
+
+      const rivalNames = outcome.rankedBids
+        .filter((b) => b.clubId !== outcome.winnerClubId)
+        .map((b) => b.clubName);
+      news.push({
+        id: uid(),
+        headline: `⚔️ DISPUTA DE MERCADO: ${winnerTeam.name} vence ${rivalNames.join(", ")} e fecha com ${cand.ign} (OVR ${Math.round(candOvr)})!`,
+        fromTeam: "Agente Livre",
+        toTeam: winnerTeam.name,
+        playerIgn: cand.ign,
+        role: cand.role,
+        kind: "signing",
+        value: outcome.winningOffer.playerOffer.salaryK,
+        date: new Date().toISOString(),
+        competingClubs: rivalNames,
+        decisionSummary: outcome.winningSummary,
+      });
+    }
+    return current;
+  };
+
+  let updatedTeamsA = processTeamList(runMultiClubCompetitionPass(championship.teams, false), false, externalLeagues);
   let updatedTeamsB: Team[] | undefined;
 
   if (championship.serieB) {

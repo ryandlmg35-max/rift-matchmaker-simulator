@@ -146,6 +146,7 @@ import {
   SERIE_B_FFP_CAP_K,
   type ExternalLeagueUpdate,
 } from "./transfers";
+import { migrateSimulatorChampionshipSave } from "./negotiation-engine";
 
 const STORAGE_KEY = "lol-esports-sim:v2";
 const CS2_SEED_FLAG = "lol-esports-sim:cs2-seeded-v3";
@@ -2209,7 +2210,7 @@ function load(): Championship[] {
           base.phases.some((p) => p.kind === "groups")
             ? buildCopaGlobalClubCupPhases([])
             : base.phases;
-        return {
+        return migrateSimulatorChampionshipSave({
           ...base,
           name: migratedName,
           phases: migratedPhases,
@@ -2217,7 +2218,7 @@ function load(): Championship[] {
           serieB: base.serieB
             ? { ...base.serieB, history: deduplicateHistoryList(base.serieB.history) }
             : base.serieB,
-        };
+        });
       } catch {
         return { ...c, game: c.game ?? "lol" };
       }
