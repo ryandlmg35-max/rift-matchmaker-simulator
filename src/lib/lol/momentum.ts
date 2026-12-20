@@ -116,6 +116,8 @@ export interface MatchSimulationContext {
   teamB?: Team;
   formA?: number;
   formB?: number;
+  /** Melhoria #9: chave para ativar/desativar os pesos calibrados (+3,5pp mando, +2,5pp major, +25% final elite). */
+  calibratedBalance?: boolean;
 }
 
 /**
@@ -175,10 +177,13 @@ export function winProbability(
       const regB = normalizeRegion(
         ctx.teamB?.region || inferTeamRegion(ctx.teamB?.name || ""), ctx.game ?? "lol",
       );
+      const calibrated = ctx.calibratedBalance ?? true;
+      const hostBonus = calibrated ? 0.035 : 0.02;
+      const majorBonus = calibrated ? 0.025 : 0.01;
       if (ctx.hostRegion) {
         const hostNorm = normalizeRegion(ctx.hostRegion, ctx.game ?? "lol");
-        if (regA === hostNorm && regB !== hostNorm) prob += 0.02 * parityScale;
-        else if (regB === hostNorm && regA !== hostNorm) prob -= 0.02 * parityScale;
+        if (regA === hostNorm && regB !== hostNorm) prob += hostBonus * parityScale;
+        else if (regB === hostNorm && regA !== hostNorm) prob -= hostBonus * parityScale;
       }
       const majorRegs =
         ctx.game === "cs2"
@@ -186,17 +191,20 @@ export function winProbability(
           : new Set(["LCK", "LPL", "LEC", "LCS"]);
       const aMajor = majorRegs.has(regA);
       const bMajor = majorRegs.has(regB);
-      if (aMajor && !bMajor) prob += 0.01 * parityScale;
-      else if (bMajor && !aMajor) prob -= 0.01 * parityScale;
+      if (aMajor && !bMajor) prob += majorBonus * parityScale;
+      else if (bMajor && !aMajor) prob -= majorBonus * parityScale;
     }
 
     // 2. IMPACTO DE PLAYOFF / FINAIS (Sangue frio e Mentalidade):
     if (ctx.isPlayoff || ctx.isFinal) {
-      const eliteBoost = ctx.isEliteEvent ? 1.15 : 1;
-      const mult = (ctx.isFinal ? 1.3 : 1.0) * eliteBoost * parityScale;
+      const calibrated = ctx.calibratedBalance ?? true;
+      const eliteBoost = ctx.isEliteEvent ? (calibrated ? 1.25 : 1.15) : 1;
+      const finalMult = ctx.isFinal ? (calibrated ? 1.4 : 1.3) : 1.0;
+      const weight = calibrated ? 0.08 : 0.045;
+      const mult = finalMult * eliteBoost * parityScale;
       const mentDiff = attrsA.mentality - attrsB.mentality;
       const clutchDiff = attrsA.clutch - attrsB.clutch;
-      prob += ((mentDiff / 100) * 0.045 + (clutchDiff / 100) * 0.045) * mult;
+      prob += ((mentDiff / 100) * weight + (clutchDiff / 100) * weight) * mult;
     }
 
     // 3. CONSISTÊNCIA (Redução de Zebras para times sólidos):
