@@ -1,4 +1,5 @@
 import type {
+  BestOf,
   CareerLedger,
   Championship,
   ChampionHistoryEntry,
@@ -471,7 +472,20 @@ export function buildFreshPhases(sourcePhases: Phase[], teamIds: string[]): Phas
       }
     }
 
-    const matches = isFirst ? buildPhaseMatches(config, teamIds, groups) : [];
+    let matches = isFirst ? buildPhaseMatches(config, teamIds, groups) : [];
+    if (
+      isFirst &&
+      config.kind === "groups" &&
+      config.format !== "gsl" &&
+      groups.length === 2 &&
+      p.matches.some((m) => m.groupId === "cross-conference")
+    ) {
+      const maxIntraRound = matches.reduce((m, x) => Math.max(m, x.round ?? 0), -1);
+      matches = [
+        ...matches,
+        ...buildCrossConferenceMatches(groups, config.bestOf, maxIntraRound + 1),
+      ];
+    }
     return {
       id: uid(),
       name: p.name,
@@ -486,6 +500,369 @@ export function buildFreshPhases(sourcePhases: Phase[], teamIds: string[]): Phas
       seededTeamIds: isFirst ? teamIds : [],
     };
   });
+}
+
+/**
+ * Gera confrontos inter-conferência no estilo NFL (até 4 rodadas cruzando Norte × Sul).
+ */
+export function buildCrossConferenceMatches(
+  groups: Group[],
+  bestOf: BestOf,
+  startRound: number,
+): Match[] {
+  if (groups.length !== 2) return [];
+  const northIds = groups[0]?.teamIds ?? [];
+  const southIds = groups[1]?.teamIds ?? [];
+  const pairs = Math.min(northIds.length, southIds.length);
+  if (pairs === 0) return [];
+  const crossRounds = Math.min(4, northIds.length, southIds.length);
+  const crossMatches: Match[] = [];
+  for (let k = 0; k < crossRounds; k++) {
+    const rIdx = startRound + k;
+    for (let i = 0; i < pairs; i++) {
+      const a = northIds[i];
+      const b = southIds[(i + k) % southIds.length];
+      if (!a || !b || a === b) continue;
+      crossMatches.push({
+        id: uid(),
+        teamAId: a,
+        teamBId: b,
+        winnerId: null,
+        bestOf,
+        round: rIdx,
+        slot: i,
+        groupId: "cross-conference",
+        roundName: `Inter-Conferência R${k + 1}`,
+      });
+    }
+  }
+  return crossMatches;
+}
+
+function cleanPhaseGroupsForActiveTeams(groups: Group[], activeTeamIds: string[]): Group[] {
+  const activeSet = new Set(activeTeamIds);
+  const placed = new Set<string>();
+  const cleaned = groups.map((g) => {
+    const nextIds: string[] = [];
+    for (const id of g.teamIds) {
+      if (activeSet.has(id) && !placed.has(id)) {
+        placed.add(id);
+        nextIds.push(id);
+      }
+    }
+    return { ...g, teamIds: nextIds };
+  });
+
+  if (cleaned.length === 0) return cleaned;
+
+  for (const tid of activeTeamIds) {
+    if (placed.has(tid)) continue;
+    let smallestIdx = 0;
+    for (let i = 1; i < cleaned.length; i++) {
+      if (cleaned[i].teamIds.length < cleaned[smallestIdx].teamIds.length) {
+        smallestIdx = i;
+      }
+    }
+    cleaned[smallestIdx] = {
+      ...cleaned[smallestIdx],
+      teamIds: [...cleaned[smallestIdx].teamIds, tid],
+    };
+    placed.add(tid);
+  }
+
+  return cleaned;
+}
+
+/**
+ * Reseta fases de um campeonato preservando os grupos existentes, mas reconstruindo
+ * partidas com os times ATIVOS para que times recém-aprovados (ex: expansão/conferências)
+ * nunca fiquem 0-0 com partidas presas em IDs de ex-times (formerTeams).
+ */
+export function resetPhasesForActiveTeams(
+  phases: Phase[],
+  activeTeamIds: string[],
+  opts?: { conferencesEnabled?: boolean },
+): Phase[] {
+  const activeSet = new Set(activeTeamIds);
+  const isThreeStageSwiss =
+    phases.length >= 3 &&
+    phases[0]?.kind === "swiss" &&
+    phases[1]?.kind === "swiss" &&
+    phases[2]?.kind === "swiss" &&
+    activeTeamIds.length >= 12;
+
+  return phases.map((p, idx) => {
+    // Fase 0 de Grupos / Conferências: mantém os grupos com times ativos e regenera o calendário
+    if (idx === 0 && p.kind === "groups" && p.config.kind === "groups" && p.groups && p.groups.length > 0) {
+      const cleanGroups = cleanPhaseGroupsForActiveTeams(p.groups, activeTeamIds);
+      const allGroupIds = cleanGroups.flatMap((g) => g.teamIds);
+      const hasCrossConf =
+        p.matches.some((m) => m.groupId === "cross-conference") ||
+        (Boolean(opts?.conferencesEnabled) && cleanGroups.length === 2);
+      const intra = buildPhaseMatches(p.config, allGroupIds, cleanGroups);
+      const maxIntraRound = intra.reduce((m, x) => Math.max(m, x.round ?? 0), -1);
+      const cross =
+        hasCrossConf && p.config.format !== "gsl"
+          ? buildCrossConferenceMatches(cleanGroups, p.config.bestOf, maxIntraRound + 1)
+          : [];
+      return {
+        ...p,
+        groups: cleanGroups,
+        matches: [...intra, ...cross],
+        seededTeamIds: allGroupIds,
+      };
+    }
+
+    // Fase 0 Suíça: se houver IDs obsoletos ou time ativo faltando, reconstrói a Rodada 1
+    if (idx === 0 && p.kind === "swiss" && p.config.kind === "swiss" && activeTeamIds.length >= 2) {
+      const reservedDirect = new Set(
+        isThreeStageSwiss
+          ? phases
+              .slice(1)
+              .flatMap((sp) => sp.directTeamIds ?? [])
+              .filter((id) => activeSet.has(id))
+          : [],
+      );
+      const stageIds = isThreeStageSwiss
+        ? activeTeamIds.filter((id) => !reservedDirect.has(id))
+        : activeTeamIds;
+      return {
+        ...p,
+        matches: stageIds.length >= 2 ? buildPhaseMatches(p.config, stageIds, []) : [],
+        seededTeamIds: stageIds,
+      };
+    }
+
+    // Fase 0 Mata-Mata: se houver algum ID obsoleto, reconstrói com os times ativos
+    if (idx === 0 && p.kind === "bracket" && p.config.kind === "bracket" && activeTeamIds.length >= 2) {
+      const hasStaleOrMissing =
+        p.matches.some(
+          (m) =>
+            (m.teamAId !== null && !activeSet.has(m.teamAId)) ||
+            (m.teamBId !== null && !activeSet.has(m.teamBId)),
+        ) ||
+        activeTeamIds.some(
+          (id) => !p.matches.some((m) => m.teamAId === id || m.teamBId === id),
+        );
+      if (hasStaleOrMissing) {
+        return {
+          ...p,
+          matches: buildPhaseMatches(p.config, activeTeamIds, []),
+          seededTeamIds: activeTeamIds,
+        };
+      }
+    }
+
+    const fedIds = new Set<string>();
+    for (const m of p.matches) {
+      if (m.nextMatchId) fedIds.add(m.nextMatchId);
+      if (m.loserNextMatchId) fedIds.add(m.loserNextMatchId);
+    }
+
+    const sanitizeId = (id: string | null, matchId: string): string | null => {
+      if (fedIds.has(matchId)) return null;
+      if (!id) return null;
+      return activeSet.has(id) ? id : null;
+    };
+
+    return {
+      ...p,
+      groups: p.groups?.map((g) => ({
+        ...g,
+        teamIds: g.teamIds.filter((id) => activeSet.has(id)),
+      })),
+      directTeamIds: p.directTeamIds?.filter((id) => activeSet.has(id)),
+      seededTeamIds: p.seededTeamIds?.filter((id) => activeSet.has(id)),
+      matches: p.matches.map((m) => ({
+        ...m,
+        winnerId: null,
+        scoreA: undefined,
+        scoreB: undefined,
+        formEffect: undefined,
+        teamAId: sanitizeId(m.teamAId, m.id),
+        teamBId: sanitizeId(m.teamBId, m.id),
+      })),
+    };
+  });
+}
+
+function healDivisionPhases(
+  phases: Phase[],
+  activeTeamIds: string[],
+  conferencesEnabled?: boolean,
+): { phases: Phase[]; changed: boolean } {
+  if (phases.length === 0 || activeTeamIds.length < 2) {
+    return { phases, changed: false };
+  }
+  const activeSet = new Set(activeTeamIds);
+  let changed = false;
+
+  const nextPhases = phases.map((p, idx) => {
+    if (idx > 0) {
+      const hasStaleUnplayed = p.matches.some(
+        (m) =>
+          !m.winnerId &&
+          ((m.teamAId !== null && !activeSet.has(m.teamAId)) ||
+            (m.teamBId !== null && !activeSet.has(m.teamBId))),
+      );
+      if (!hasStaleUnplayed) return p;
+      changed = true;
+      return {
+        ...p,
+        matches: p.matches.map((m) =>
+          m.winnerId
+            ? m
+            : {
+                ...m,
+                teamAId: m.teamAId && activeSet.has(m.teamAId) ? m.teamAId : null,
+                teamBId: m.teamBId && activeSet.has(m.teamBId) ? m.teamBId : null,
+              },
+        ),
+      };
+    }
+
+    // Fase 0: garante grupos consistentes e remapeia partidas NÃO JOGADAS com IDs de ex-times
+    let nextGroups = p.groups;
+    let groupsChanged = false;
+    if (p.kind === "groups" && p.groups && p.groups.length > 0) {
+      const cleaned = cleanPhaseGroupsForActiveTeams(p.groups, activeTeamIds);
+      const sameGroups =
+        cleaned.length === p.groups.length &&
+        cleaned.every(
+          (g, gi) =>
+            g.teamIds.length === p.groups![gi].teamIds.length &&
+            g.teamIds.every((id, ti) => id === p.groups![gi].teamIds[ti]),
+        );
+      if (!sameGroups) {
+        nextGroups = cleaned;
+        groupsChanged = true;
+      }
+    }
+
+    const hasAnyPlayed = p.matches.some((m) => !!m.winnerId);
+    const unplayedStaleIds: string[] = [];
+    const unplayedStaleGroup = new Map<string, string>();
+    for (const m of p.matches) {
+      if (m.winnerId) continue;
+      for (const id of [m.teamAId, m.teamBId]) {
+        if (id && !activeSet.has(id)) {
+          if (!unplayedStaleIds.includes(id)) unplayedStaleIds.push(id);
+          if (m.groupId && m.groupId !== "cross-conference" && !unplayedStaleGroup.has(id)) {
+            unplayedStaleGroup.set(id, m.groupId);
+          }
+        }
+      }
+    }
+
+    // Se NENHUM jogo foi simulado na fase 0 e há IDs obsoletos ou time ativo sem jogos, reconstrói limpo
+    const activePlayedOrScheduled = new Set<string>();
+    for (const m of p.matches) {
+      if (m.teamAId && activeSet.has(m.teamAId)) activePlayedOrScheduled.add(m.teamAId);
+      if (m.teamBId && activeSet.has(m.teamBId)) activePlayedOrScheduled.add(m.teamBId);
+    }
+    const orphanActiveIds = activeTeamIds.filter((id) => !activePlayedOrScheduled.has(id));
+
+    if (
+      !hasAnyPlayed &&
+      p.kind === "groups" &&
+      p.config.kind === "groups" &&
+      nextGroups &&
+      nextGroups.length > 0 &&
+      (unplayedStaleIds.length > 0 || orphanActiveIds.length > 0 || groupsChanged)
+    ) {
+      changed = true;
+      const rebuilt = resetPhasesForActiveTeams(
+        [{ ...p, groups: nextGroups }],
+        activeTeamIds,
+        { conferencesEnabled },
+      )[0];
+      return rebuilt;
+    }
+
+    // Se já houve jogos simulados mas ainda há jogos em aberto com IDs obsoletos, remapeia 1-para-1
+    if (unplayedStaleIds.length > 0 && orphanActiveIds.length > 0) {
+      const remainingOrphans = [...orphanActiveIds];
+      const staleToActive = new Map<string, string>();
+
+      for (const staleId of unplayedStaleIds) {
+        const preferredGroupId = unplayedStaleGroup.get(staleId);
+        let pickedIdx = -1;
+        if (preferredGroupId && nextGroups) {
+          const targetGroup = nextGroups.find((g) => g.id === preferredGroupId);
+          if (targetGroup) {
+            pickedIdx = remainingOrphans.findIndex((oid) => targetGroup.teamIds.includes(oid));
+          }
+        }
+        if (pickedIdx === -1 && remainingOrphans.length > 0) {
+          pickedIdx = 0;
+        }
+        if (pickedIdx !== -1) {
+          const [replacement] = remainingOrphans.splice(pickedIdx, 1);
+          staleToActive.set(staleId, replacement);
+        }
+      }
+
+      if (staleToActive.size > 0) {
+        changed = true;
+        const mapId = (id: string | null): string | null =>
+          id && staleToActive.has(id) ? staleToActive.get(id)! : id;
+        const nextMatches = p.matches.map((m) => {
+          if (m.winnerId) return m;
+          const a = mapId(m.teamAId);
+          const b = mapId(m.teamBId);
+          if (a && b && a === b) return m;
+          return a === m.teamAId && b === m.teamBId ? m : { ...m, teamAId: a, teamBId: b };
+        });
+        return {
+          ...p,
+          groups: nextGroups,
+          matches: nextMatches,
+          seededTeamIds: p.seededTeamIds?.map((id) => staleToActive.get(id) ?? id),
+        };
+      }
+    }
+
+    if (groupsChanged) {
+      changed = true;
+      return { ...p, groups: nextGroups };
+    }
+    return p;
+  });
+
+  return { phases: changed ? nextPhases : phases, changed };
+}
+
+/**
+ * Auto-cura saves existentes que ficaram com partidas em aberto apontando para ex-times
+ * (por exemplo após um Reset antigo seguido de troca de vaga em Conferências).
+ * Nunca altera resultados de partidas já encerradas (winnerId !== null).
+ */
+export function healOrphanedPhaseMatches(c: Championship): Championship {
+  const main = healDivisionPhases(
+    c.phases,
+    c.teams.map((t) => t.id),
+    c.conferencesEnabled,
+  );
+  const serieB = c.serieB
+    ? healDivisionPhases(
+        c.serieB.phases,
+        c.serieB.teams.map((t) => t.id),
+        false,
+      )
+    : null;
+
+  if (!main.changed && !serieB?.changed) return c;
+  return {
+    ...c,
+    phases: main.phases,
+    serieB:
+      c.serieB && serieB
+        ? {
+            ...c.serieB,
+            phases: serieB.phases,
+          }
+        : c.serieB,
+  };
 }
 
 /**

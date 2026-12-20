@@ -124,8 +124,10 @@ import {
   evaluateFranchiseMerit,
   FRANCHISE_PROMO_SWISS_CONFIG,
   getFranchiseGuestTeams,
+  healOrphanedPhaseMatches,
   promotionOutcome,
   recordPromotionEventsInCareer,
+  resetPhasesForActiveTeams,
   seriesBottomN,
   seriesBottomTwo,
   seriesFinalists,
@@ -2330,6 +2332,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (updated.franchise?.enabled) {
           updated = { ...updated, franchise: undefined };
         }
+        // Auto-cura partidas em aberto presas em IDs de ex-times (ex: após reset antigo + troca de vaga)
+        updated = healOrphanedPhaseMatches(updated);
         // Auto-atualiza edições vazias antigas da Copa Intercontinental (< 4 fases) para os 3 Playoffs Continentais + Mundial 6 Times
         // e auto-cura Semifinais caso os campeões de Bye tenham sido limpos pelo bug antigo de slotFedBy!
         if (isIntercontinentalChampName(updated.name)) {
@@ -3513,32 +3517,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         revertAll(updated.phases);
         if (updated.serieB) revertAll(updated.serieB.phases);
 
-        const clearPhases = (phases: Phase[]): Phase[] =>
-          phases.map((p) => {
-            const fedIds = new Set<string>();
-            for (const m of p.matches) {
-              if (m.nextMatchId) fedIds.add(m.nextMatchId);
-              if (m.loserNextMatchId) fedIds.add(m.loserNextMatchId);
-            }
-            return {
-              ...p,
-              matches: p.matches.map((m) => ({
-                ...m,
-                winnerId: null,
-                scoreA: undefined,
-                scoreB: undefined,
-                formEffect: undefined,
-                teamAId: fedIds.has(m.id) ? null : m.teamAId,
-                teamBId: fedIds.has(m.id) ? null : m.teamBId,
-              })),
-            };
-          });
+        const activeMainIds = updated.teams.map((t) => t.id);
+        const activeSerieBIds = updated.serieB ? updated.serieB.teams.map((t) => t.id) : [];
 
         return {
           ...updated,
-          phases: clearPhases(updated.phases),
+          phases: resetPhasesForActiveTeams(updated.phases, activeMainIds, {
+            conferencesEnabled: updated.conferencesEnabled,
+          }),
           serieB: updated.serieB
-            ? { ...updated.serieB, phases: clearPhases(updated.serieB.phases) }
+            ? {
+                ...updated.serieB,
+                phases: resetPhasesForActiveTeams(updated.serieB.phases, activeSerieBIds, {
+                  conferencesEnabled: false,
+                }),
+              }
             : updated.serieB,
           momentum,
           momentumLog: log,
@@ -5887,28 +5880,50 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
 
     const swapId = (id: string | null): string | null => (id === outTeamId ? newTeamId : id);
+    const hadFinishedMatches = champ.phases[0]?.matches.some(
+      (m) => !!m.winnerId && (m.teamAId === outTeamId || m.teamBId === outTeamId),
+    );
 
     setChampionships((prev) =>
       prev.map((c) => {
         if (c.id !== championshipId) return c;
-        const nextPhases = c.phases.map((p) => ({
-          ...p,
-          groups: p.groups?.map((g) => ({
+        const nextPhases = c.phases.map((p, phaseIdx) => {
+          let nextGroups = p.groups?.map((g) => ({
             ...g,
             teamIds: g.teamIds.map((id) => (id === outTeamId ? newTeamId : id)),
-          })),
-          seededTeamIds: p.seededTeamIds?.map((id) => (id === outTeamId ? newTeamId : id)),
-          directTeamIds: p.directTeamIds?.map((id) => (id === outTeamId ? newTeamId : id)),
-          matches: p.matches.map((m) =>
-            m.winnerId
-              ? m
-              : {
-                  ...m,
-                  teamAId: swapId(m.teamAId),
-                  teamBId: swapId(m.teamBId),
-                },
-          ),
-        }));
+          }));
+          if (
+            phaseIdx === 0 &&
+            nextGroups &&
+            nextGroups.length > 0 &&
+            !nextGroups.some((g) => g.teamIds.includes(newTeamId))
+          ) {
+            let smallestIdx = 0;
+            for (let i = 1; i < nextGroups.length; i++) {
+              if (nextGroups[i].teamIds.length < nextGroups[smallestIdx].teamIds.length) {
+                smallestIdx = i;
+              }
+            }
+            nextGroups = nextGroups.map((g, gi) =>
+              gi === smallestIdx ? { ...g, teamIds: [...g.teamIds, newTeamId] } : g,
+            );
+          }
+          return {
+            ...p,
+            groups: nextGroups,
+            seededTeamIds: p.seededTeamIds?.map((id) => (id === outTeamId ? newTeamId : id)),
+            directTeamIds: p.directTeamIds?.map((id) => (id === outTeamId ? newTeamId : id)),
+            matches: p.matches.map((m) =>
+              m.winnerId
+                ? m
+                : {
+                    ...m,
+                    teamAId: swapId(m.teamAId),
+                    teamBId: swapId(m.teamBId),
+                  },
+            ),
+          };
+        });
         const activeIds = new Set([
           ...c.teams.map((t) => (t.id === outTeamId ? newTeamId : t.id)),
           ...(c.serieB?.teams ?? []).map((t) => t.id),
@@ -5939,8 +5954,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     );
 
     toast.success(`🇧🇷 ${newTeam.name} entrou no CBLOL (Draft de Expansão)!`, {
-      description: `Cota 96M/ano · Assumiu a vaga de ${outTeam.name} e draftou: ${draftedNamesText}.`,
-      duration: 7000,
+      description: hadFinishedMatches
+        ? `Aporte $${annualRevM}M/ano · Assumiu a vaga de ${outTeam.name} e draftou: ${draftedNamesText}. Jogos já encerrados deste split permanecem com o clube anterior; o novo time estreia com calendário completo ao resetar ou no próximo split.`
+        : `Aporte $${annualRevM}M/ano · Assumiu a vaga de ${outTeam.name} e draftou: ${draftedNamesText}.`,
+      duration: 7500,
     });
     return true;
   }, []);
