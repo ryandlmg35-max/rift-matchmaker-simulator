@@ -1,130 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Crown, Flag, RefreshCw, ShieldCheck, Sparkles, TrendingDown, X, XCircle } from "lucide-react";
-import type { Championship, Team } from "@/lib/lol/types";
+import {
+  Building2,
+  Check,
+  Crown,
+  Flag,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  TrendingDown,
+  X,
+  XCircle,
+} from "lucide-react";
+import type { Championship } from "@/lib/lol/types";
 import { useStore } from "@/lib/lol/store";
-import { LOCAL_REGIONS } from "@/lib/lol/local-teams";
-import { getOfficialLogo } from "@/lib/lol/official-logos";
+import {
+  APPLICANT_TIER_META,
+  generateCblolApplications,
+  normPlain,
+  type ApplicantTier,
+  type CblolApplicant,
+} from "@/lib/lol/cblol-applicants";
 import { TeamLogo } from "./team-logo";
 import { toast } from "sonner";
-
-interface BrApplication {
-  key: string;
-  name: string;
-  tag: string;
-  originLabel: "CBLOL Academy" | "Ex-Série B / Liga BR" | "Circuito Desafiante" | "Org BR Histórica";
-  logo?: string;
-  roster?: Team["roster"];
-  reason: string;
-  pitchSummary: string;
-  startingBudgetK: number;
-  startingCulture: number;
-}
-
-const MAX_APPLICANTS_PER_SPLIT = 4;
-
-/** Pool curado de organizações 100% brasileiras (Academy, Circuito Desafiante e orgs históricas BR). */
-const CURATED_BR_ORGS: Array<{
-  name: string;
-  tag: string;
-  originLabel: BrApplication["originLabel"];
-}> = [
-  { name: "KaBuM! Academy", tag: "KBM.A", originLabel: "CBLOL Academy" },
-  { name: "RED Academy", tag: "RED.A", originLabel: "CBLOL Academy" },
-  { name: "paiN Academy", tag: "PNG.A", originLabel: "CBLOL Academy" },
-  { name: "LOUD Academy", tag: "LLL.A", originLabel: "CBLOL Academy" },
-  { name: "FURIA Academy", tag: "FUR.A", originLabel: "CBLOL Academy" },
-  { name: "Vivo Keyd Academy", tag: "VKS.A", originLabel: "CBLOL Academy" },
-  { name: "Los Grandes Academy", tag: "LOS.A", originLabel: "CBLOL Academy" },
-  { name: "Fluxo Academy", tag: "FX.A", originLabel: "CBLOL Academy" },
-  { name: "Liberty", tag: "LBR", originLabel: "Circuito Desafiante" },
-  { name: "Flamengo Esports", tag: "FLA", originLabel: "Org BR Histórica" },
-  { name: "Cruzeiro Esports", tag: "CRU", originLabel: "Org BR Histórica" },
-  { name: "INTZ", tag: "ITZ", originLabel: "Org BR Histórica" },
-  { name: "Rensga Esports", tag: "RNS", originLabel: "Circuito Desafiante" },
-  { name: "Netshoes Miners", tag: "NMG", originLabel: "Circuito Desafiante" },
-  { name: "TropiCaos", tag: "TRP", originLabel: "Circuito Desafiante" },
-  { name: "Rise Gaming", tag: "RSG", originLabel: "Circuito Desafiante" },
-  { name: "CNB e-Sports Club", tag: "CNB", originLabel: "Org BR Histórica" },
-  { name: "Team oNe", tag: "ONE", originLabel: "Org BR Histórica" },
-  { name: "ProGaming Esports", tag: "PRG", originLabel: "Org BR Histórica" },
-  { name: "Uppercut Esports", tag: "UP", originLabel: "Circuito Desafiante" },
-  { name: "Falkol Esports", tag: "FLK", originLabel: "Circuito Desafiante" },
-  { name: "Santos Esports", tag: "SAN", originLabel: "Org BR Histórica" },
-  { name: "Coritiba E-Sports", tag: "CFC", originLabel: "Circuito Desafiante" },
-  { name: "Botafogo Esports", tag: "BOT", originLabel: "Org BR Histórica" },
-  { name: "MIBR", tag: "MIBR", originLabel: "Org BR Histórica" },
-  { name: "Imperial Esports", tag: "IMP", originLabel: "Org BR Histórica" },
-  { name: "ODDIK", tag: "ODK", originLabel: "Circuito Desafiante" },
-  { name: "Legacy BR", tag: "LGC", originLabel: "Circuito Desafiante" },
-  { name: "Vasco Esports", tag: "VAS", originLabel: "Org BR Histórica" },
-  { name: "Corinthians Esports", tag: "COR", originLabel: "Org BR Histórica" },
-];
-
-/** Nomes não-brasileiros presentes no legado LATAM/Sul para nunca misturar no pool BR. */
-const NON_BR_BLOCKLIST = [
-  "9z",
-  "azules",
-  "coscu",
-  "docta",
-  "leviatan",
-  "isurus",
-  "estral",
-  "rainbow7",
-  "six karma",
-  "all knights",
-  "infinity",
-  "furious",
-  "malvinas",
-  "undead",
-  "ebro",
-  "globant",
-];
-
-function hashSeed(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return Math.abs(h);
-}
-
-function normPlain(s: string): string {
-  return s
-    .trim()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/**
- * Radical canônico da organização para bloquear duplicatas e impedir que
- * um time já presente no CBLOL (ex.: "FURIA" vs "FURIA Esports",
- * "RED Canids" vs "RED Canids Kalunga") apareça pedindo vaga na própria liga.
- * Mantém o sufixo "academy" distinto para permitir candidaturas de elencos Academy.
- */
-function orgStem(name: string): string {
-  const plain = normPlain(name);
-  const isAcad = /\bacademy\b/.test(plain);
-  const cleaned = plain
-    .replace(
-      /\b(esports|e sports|gaming|club|team|kalunga|stars|idl|hotforex|br|brasil|brazil|academy|trainee|fem)\b/g,
-      " ",
-    )
-    .replace(/\s+/g, " ")
-    .trim();
-  const base = cleaned || plain;
-  return isAcad ? `${base}::academy` : base;
-}
-
-function isNonBrazilianName(name: string): boolean {
-  const plain = normPlain(name);
-  return NON_BR_BLOCKLIST.some((blocked) => plain.includes(blocked));
-}
 
 function loadRejectedSet(storageKey: string): Set<string> {
   try {
@@ -145,6 +43,7 @@ export function CblolConferencesModal({
   onClose: () => void;
 }) {
   const {
+    championships,
     career,
     convertCblolToConferences,
     togglePartnerTeam,
@@ -153,11 +52,12 @@ export function CblolConferencesModal({
 
   const [tab, setTab] = useState<"partners" | "applications">("partners");
   const [selectedOutId, setSelectedOutId] = useState<string>("");
+  const [tierFilter, setTierFilter] = useState<ApplicantTier | "all">("all");
 
   // Identificador automático de split/ciclo: muda sempre que um novo split é criado,
   // um campeão é arquivado no histórico ou as fases são resetadas!
   const baseCycleId = `${championship.id}_${championship.season ?? "s"}_${championship.history?.length ?? 0}_${championship.phases[0]?.id ?? "p0"}`;
-  const nonceKey = `cblol_br_nonce_${baseCycleId}`;
+  const nonceKey = `cblol_inv_nonce_${baseCycleId}`;
   const [windowNonce, setWindowNonce] = useState<number>(() => {
     try {
       return Number(localStorage.getItem(nonceKey) || "0") || 0;
@@ -166,8 +66,8 @@ export function CblolConferencesModal({
     }
   });
 
-  const splitStorageKey = `cblol_br_rejected_${baseCycleId}_w${windowNonce}`;
-  const filledSlotsStorageKey = `cblol_br_filled_slots_${baseCycleId}_w${windowNonce}`;
+  const splitStorageKey = `cblol_inv_rejected_${baseCycleId}_w${windowNonce}`;
+  const filledSlotsStorageKey = `cblol_inv_filled_slots_${baseCycleId}_w${windowNonce}`;
   const [rejectedKeys, setRejectedKeys] = useState<Set<string>>(() =>
     loadRejectedSet(splitStorageKey),
   );
@@ -202,7 +102,6 @@ export function CblolConferencesModal({
     const gameKey = (championship.game ?? "lol") as "lol" | "cs2";
     const ledger = career[gameKey] ?? {};
 
-    // Calcula V-D no split atual direto das partidas desta edição
     const curWins = new Map<string, number>();
     const curLosses = new Map<string, number>();
     for (const p of championship.phases) {
@@ -228,21 +127,20 @@ export function CblolConferencesModal({
           ledgerEntries.find(
             ([k, v]) =>
               normPlain(k) === plainKey ||
-              (tagKey.length >= 2 && (v.tag ?? "").trim().toUpperCase() === tagKey && normPlain(v.name).includes(plainKey)),
+              (tagKey.length >= 2 &&
+                (v.tag ?? "").trim().toUpperCase() === tagKey &&
+                normPlain(v.name).includes(plainKey)),
           )?.[1];
 
         const cW = curWins.get(t.id) ?? 0;
         const cL = curLosses.get(t.id) ?? 0;
         const hasCurrentSplit = cW + cL > 0;
 
-        // Se o clube entrou recentemente via pedido de entrada no CBLOL (`joinedAtSplitCount`),
-        // só conta os splits realizados APÓS sua entrada na liga!
         const eligibleSnapshots =
           typeof t.joinedAtSplitCount === "number"
             ? historySnapshots.slice(0, Math.max(0, historySnapshots.length - t.joinedAtSplitCount))
             : historySnapshots;
 
-        // Reúne os últimos splits reais registrados para este time (até 4 splits no total)
         const teamSplits: Array<{ label: string; w: number; l: number }> = [];
         if (hasCurrentSplit) {
           teamSplits.push({ label: championship.season || "Atual", w: cW, l: cL });
@@ -263,9 +161,6 @@ export function CblolConferencesModal({
         let windowW = teamSplits.reduce((s, r) => s + r.w, 0);
         let windowL = teamSplits.reduce((s, r) => s + r.l, 0);
 
-        // Bootstrap/recuperação para clubes veteranos de saves anteriores ao `splitHistory`
-        // (ou que tiveram splits resetados antes da gravação automática):
-        // só NÃO aplica para clubes recém-aprovados (`joinedAtSplitCount != null`), que têm 4 splits novos garantidos.
         const isFreshApplicant = typeof t.joinedAtSplitCount === "number" || filledSlotIds.has(t.id);
         const careerW = entry?.wins ?? 0;
         const careerL = entry?.losses ?? 0;
@@ -274,7 +169,10 @@ export function CblolConferencesModal({
 
         if (!isFreshApplicant && splitsCount < 4 && unrecordedCareerGames > 0) {
           const missingSplits = 4 - splitsCount;
-          const estPriorSplits = Math.min(missingSplits, Math.max(1, Math.round(unrecordedCareerGames / 9)));
+          const estPriorSplits = Math.min(
+            missingSplits,
+            Math.max(1, Math.round(unrecordedCareerGames / 9)),
+          );
           if (estPriorSplits > 0) {
             const estWr = careerPlayed > 0 ? careerW / careerPlayed : 0.5;
             const estGames = Math.min(unrecordedCareerGames, estPriorSplits * 10);
@@ -292,7 +190,6 @@ export function CblolConferencesModal({
         const alreadyReplaced = filledSlotIds.has(t.id);
         const eligibleForCut = splitsCount >= 4 && !alreadyReplaced;
 
-        // Score dos últimos 4 splits: quanto MENOR, PIOR o desempenho na janela de 4 splits
         const windowScore = winRate * 100 + (cW - cL) * 0.8;
 
         return {
@@ -312,7 +209,6 @@ export function CblolConferencesModal({
         };
       })
       .sort((a, b) => {
-        // Times que já completaram os 4 splits (elegíveis para corte) aparecem PRIMEIRO!
         if (a.eligibleForCut !== b.eligibleForCut) return a.eligibleForCut ? -1 : 1;
         return (
           a.windowScore - b.windowScore ||
@@ -332,8 +228,6 @@ export function CblolConferencesModal({
     conferenceOf,
   ]);
 
-  // Exclui equipes parceiras E vagas que já receberam um novo clube neste split,
-  // já ordenadas do PIOR para o MELHOR desempenho geral!
   const openTeams = useMemo(
     () => worstNonPartners.filter((row) => !row.alreadyReplaced).map((row) => row.team),
     [worstNonPartners],
@@ -344,179 +238,33 @@ export function CblolConferencesModal({
       ? selectedOutId
       : (openTeams[0]?.id ?? "");
 
-  // Conjunto rigoroso de times já presentes no CBLOL (nome, radical da org e tag)
-  // para impedir que qualquer time da liga envie pedido de entrada para o próprio CBLOL.
-  const currentLeagueIndex = useMemo(() => {
-    const names = new Set<string>();
-    const stems = new Set<string>();
-    const tags = new Set<string>();
-    const rawStems: string[] = [];
-
-    for (const t of championship.teams) {
-      const n = normPlain(t.name);
-      const st = orgStem(t.name);
-      if (n) names.add(n);
-      if (st) {
-        stems.add(st);
-        if (!st.endsWith("::academy") && st.length >= 3) rawStems.push(st);
-      }
-      const tg = (t.tag ?? "").trim().toUpperCase();
-      if (tg.length >= 2) tags.add(tg);
-    }
-
-    const isAlreadyInCblol = (name: string, tag: string): boolean => {
-      const n = normPlain(name);
-      const st = orgStem(name);
-      const tg = tag.trim().toUpperCase();
-      if (!n) return true;
-      if (names.has(n) || stems.has(st)) return true;
-      if (tg.length >= 2 && tags.has(tg)) return true;
-      // Bloqueia variantes compostas (ex.: "Fluxo" quando "Fluxo W7M" já está na liga),
-      // exceto quando o candidato é explicitamente uma equipe Academy.
-      if (!st.endsWith("::academy") && st.length >= 4) {
-        for (const existingStem of rawStems) {
-          if (existingStem.includes(st) || st.includes(existingStem)) {
-            return true;
-          }
-        }
-      }
-      return false;
-    };
-
-    return { isAlreadyInCblol };
-  }, [championship.teams]);
-
-  // Gera exatamente até 4 pedidos de entrada por split, 100% brasileiros e sem duplicatas.
-  const brApplications = useMemo<BrApplication[]>(() => {
-    const dedup = new Map<
-      string,
-      {
-        name: string;
-        tag: string;
-        originLabel: BrApplication["originLabel"];
-        logo?: string;
-        roster?: Team["roster"];
-      }
-    >();
-    const usedTags = new Set<string>();
-
-    const tryAdd = (cand: {
-      name: string;
-      tag: string;
-      originLabel: BrApplication["originLabel"];
-      logo?: string;
-      roster?: Team["roster"];
-    }) => {
-      if (!cand.name.trim()) return;
-      if (isNonBrazilianName(cand.name)) return;
-      if (/\b(fem|trainee|vorax)\b/i.test(normPlain(cand.name)) && !/vorax liberty/i.test(cand.name)) {
-        return;
-      }
-      if (currentLeagueIndex.isAlreadyInCblol(cand.name, cand.tag)) return;
-      const stem = orgStem(cand.name);
-      const tagUpper = cand.tag.trim().toUpperCase();
-      if (dedup.has(stem)) return;
-      if (tagUpper.length >= 2 && usedTags.has(tagUpper)) return;
-      dedup.set(stem, cand);
-      if (tagUpper.length >= 2) usedTags.add(tagUpper);
-    };
-
-    // 1) Ex-times brasileiros da Série B / arquivados deste campeonato
-    for (const ft of championship.formerTeams ?? []) {
-      tryAdd({
-        name: ft.name,
-        tag: ft.tag || ft.name.slice(0, 3).toUpperCase(),
-        originLabel: "Ex-Série B / Liga BR",
-        logo: ft.logo,
-        roster: ft.roster,
-      });
-    }
-
-    // 2) Pool curado de orgs BR (Academy, Circuito Desafiante e orgs históricas)
-    for (const org of CURATED_BR_ORGS) {
-      tryAdd({
-        name: org.name,
-        tag: org.tag,
-        originLabel: org.originLabel,
-        logo: getOfficialLogo(org.name, org.tag),
-      });
-    }
-
-    // 3) Catálogo local CBLOL (somente BRs reais que não estejam na liga)
-    const cblolCatalog = LOCAL_REGIONS.find((r) => r.id === "CBLOL");
-    for (const lt of cblolCatalog?.teams ?? []) {
-      tryAdd({
-        name: lt.name,
-        tag: lt.tag,
-        originLabel: /\bacademy\b/i.test(lt.name) ? "CBLOL Academy" : "Circuito Desafiante",
-        logo: lt.logo || getOfficialLogo(lt.name, lt.tag),
-      });
-    }
-
-    const splitKey = `${baseCycleId}|w${windowNonce}`;
-    const candidates = Array.from(dedup.entries())
-      .map(([stem, data]) => ({
-        stem,
-        data,
-        roll: hashSeed(`${splitKey}|${stem}`),
-      }))
-      .sort((a, b) => a.roll - b.roll)
-      .slice(0, MAX_APPLICANTS_PER_SPLIT);
-
-    const pitches: Array<{ reason: string; summary: string; budgetK: number; culture: number }> = [
-      {
-        reason:
-          "Projeto focado em revelar jovens talentos brasileiros da base com gaming office em São Paulo e investimento garantido para 3 splits.",
-        summary: "Base BR forte · Investimento estável · Foco em desenvolvimento",
-        budgetK: 14_000,
-        culture: 62,
-      },
-      {
-        reason:
-          "Organização brasileira tradicional com torcida engajada e patrocinadores nacionais prontos para ampliar a audiência das conferências.",
-        summary: "Grande torcida nacional · Patrocínio fechado · Estrutura completa",
-        budgetK: 18_500,
-        culture: 66,
-      },
-      {
-        reason:
-          "Destaque do cenário Academy/Desafiante buscando vaga na elite para manter sua line-up jovem junta e brigar por playoffs.",
-        summary: "Elenco entrosado · Destaque do Academy · Custo-benefício alto",
-        budgetK: 12_000,
-        culture: 60,
-      },
-      {
-        reason:
-          "Grupo investidor brasileiro montou comissão técnica experiente e centro de treinamento próprio para disputar a Conferência.",
-        summary: "CT próprio · Comissão técnica experiente · Projeto agressivo",
-        budgetK: 16_500,
-        culture: 64,
-      },
-    ];
-
-    return candidates.map(({ stem, data, roll }, idx) => {
-      const pitch = pitches[(roll + idx) % pitches.length];
-      return {
-        key: stem,
-        name: data.name,
-        tag: data.tag,
-        originLabel: data.originLabel,
-        logo: data.logo,
-        roster: data.roster,
-        reason: pitch.reason,
-        pitchSummary: pitch.summary,
-        startingBudgetK: pitch.budgetK,
-        startingCulture: pitch.culture,
-      };
-    });
-  }, [baseCycleId, windowNonce, championship.formerTeams, currentLeagueIndex]);
-
-  const visibleApplications = useMemo(
-    () => brApplications.filter((app) => !rejectedKeys.has(app.key)),
-    [brApplications, rejectedKeys],
+  // Gera a onda de pedidos/investidores escalada pela dominância real do CBLOL no simulador!
+  const { dominance, applications: allApplications } = useMemo(
+    () =>
+      generateCblolApplications({
+        championship,
+        career,
+        championships,
+        splitKey: `${baseCycleId}|w${windowNonce}`,
+      }),
+    [championship, career, championships, baseCycleId, windowNonce],
   );
 
-  const handleReject = (app: BrApplication) => {
+  const visibleApplications = useMemo(
+    () =>
+      allApplications.filter(
+        (app) =>
+          !rejectedKeys.has(app.key) && (tierFilter === "all" || app.tier === tierFilter),
+      ),
+    [allApplications, rejectedKeys, tierFilter],
+  );
+
+  const totalPendingCount = useMemo(
+    () => allApplications.filter((app) => !rejectedKeys.has(app.key)).length,
+    [allApplications, rejectedKeys],
+  );
+
+  const handleReject = (app: CblolApplicant) => {
     const next = new Set(rejectedKeys);
     next.add(app.key);
     setRejectedKeys(next);
@@ -525,12 +273,14 @@ export function CblolConferencesModal({
     } catch {
       /* ignore */
     }
-    toast.info(`Pedido de ${app.name} recusado para este split.`);
+    toast.info(`Proposta de ${app.name} recusada para este split.`);
   };
 
-  const handleAccept = (app: BrApplication) => {
+  const handleAccept = (app: CblolApplicant) => {
     if (!effectiveOutId) {
-      toast.error("Não há mais vagas abertas disponíveis neste split (todas são Parceiras ou já foram preenchidas).");
+      toast.error(
+        "Não há mais vagas abertas disponíveis neste split (todas são Parceiras ou já foram preenchidas).",
+      );
       return;
     }
     const targetSlotId = effectiveOutId;
@@ -538,9 +288,12 @@ export function CblolConferencesModal({
       name: app.name,
       tag: app.tag,
       logo: app.logo,
+      color: app.color,
       roster: app.roster,
       startingBudgetK: app.startingBudgetK,
       startingCulture: app.startingCulture,
+      monthlyRevenueM: app.monthlyRevenueM,
+      draftOvrBonus: app.draftOvrBonus,
     });
     if (ok) {
       const nextRej = new Set(rejectedKeys);
@@ -551,7 +304,6 @@ export function CblolConferencesModal({
       nextFilled.add(targetSlotId);
       setFilledSlotIds(nextFilled);
 
-      // Avança automaticamente para a próxima vaga aberta livre
       const nextOpen = openTeams.find((t) => t.id !== targetSlotId);
       setSelectedOutId(nextOpen?.id ?? "");
 
@@ -566,6 +318,15 @@ export function CblolConferencesModal({
 
   if (typeof document === "undefined") return null;
 
+  const filterTiers: Array<{ id: ApplicantTier | "all"; label: string }> = [
+    { id: "all", label: `Todos (${totalPendingCount})` },
+    { id: "megacorp", label: "🏢 Megacorps" },
+    { id: "mid_company", label: "💼 Empresas" },
+    { id: "other_esports", label: "🎮 Outros Esports" },
+    { id: "small_company", label: "🚀 Menores" },
+    { id: "br_academy", label: "🇧🇷 Academy/BR" },
+  ];
+
   return createPortal(
     <div
       role="dialog"
@@ -574,17 +335,17 @@ export function CblolConferencesModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-gold/40 bg-[#0a0c12] shadow-2xl"
+        className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gold/40 bg-[#0a0c12] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 bg-gradient-to-r from-gold/15 via-transparent to-emerald-500/10 px-5 py-4">
           <div>
             <h2 className="font-display text-xl font-extrabold uppercase tracking-wider text-gold">
-              🏛️ Conferências &amp; Equipes Parceiras · {championship.name}
+              🏛️ Conferências, Parceiras &amp; Investidores · {championship.name}
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Sem rebaixamento · Conferência Norte × Sul (estilo NFL) · Pedidos de entrada exclusivos para orgs BR (4 por split).
+              Conferência Norte × Sul (estilo NFL) · Megacorporações, empresas, clubes de outros esports e orgs BR disputando vaga (mín. 3 brasileiros).
             </p>
           </div>
           <button
@@ -619,8 +380,8 @@ export function CblolConferencesModal({
                   : "border-transparent text-muted-foreground hover:text-white"
               }`}
             >
-              <Flag className="h-3.5 w-3.5" /> Pedidos BR ({visibleApplications.length}/
-              {MAX_APPLICANTS_PER_SPLIT})
+              <Building2 className="h-3.5 w-3.5" /> Investidores &amp; Pedidos ({totalPendingCount}/
+              {dominance.maxApplicantsPerSplit})
             </button>
           </div>
         ) : null}
@@ -634,10 +395,11 @@ export function CblolConferencesModal({
                 Ativar Novo Formato de Conferências (Norte × Sul)
               </h3>
               <p className="mx-auto max-w-xl text-xs leading-relaxed text-muted-foreground">
-                Encerra a Série B e o rebaixamento, unificando as organizações brasileiras em{" "}
-                <strong>2 Conferências (Norte e Sul)</strong> com calendário estilo NFL (jogos intra + 4 rodadas
-                inter-conferência), gestão das <strong>Equipes Parceiras</strong> (200M/ano) e até{" "}
-                <strong>4 pedidos de entrada por split</strong> de organizações brasileiras (Academy / Desafiante).
+                Encerra a Série B e o rebaixamento, unificando o CBLOL em{" "}
+                <strong>2 Conferências (Norte e Sul)</strong> com calendário estilo NFL, gestão das{" "}
+                <strong>Equipes Parceiras</strong> (200M/ano) e até{" "}
+                <strong>{dominance.maxApplicantsPerSplit} pedidos por split</strong> de megacorporações,
+                empresas investidoras, clubes de outros esports e orgs BR.
               </p>
               <button
                 type="button"
@@ -664,6 +426,7 @@ export function CblolConferencesModal({
                 {championship.teams.map((t) => {
                   const isP = partnerSet.has(t.name.trim().toLowerCase());
                   const conf = conferenceOf.get(t.id) ?? "Conferência";
+                  const annualM = Math.round((t.monthlyRevenueM ?? (isP ? 17 : 8)) * 12);
                   return (
                     <button
                       key={t.id}
@@ -680,7 +443,7 @@ export function CblolConferencesModal({
                         <div className="min-w-0">
                           <div className="truncate text-sm font-bold text-white">{t.name}</div>
                           <div className="font-mono text-[10px] text-muted-foreground">
-                            {conf} · {isP ? "200M/ano · Protegida" : "96M/ano · Vaga Aberta"}
+                            {conf} · {isP ? "200M/ano · Protegida" : `${annualM}M/ano · Vaga Aberta`}
                           </div>
                         </div>
                       </div>
@@ -700,15 +463,36 @@ export function CblolConferencesModal({
             </div>
           ) : (
             <div className="space-y-4">
+              {/* Termômetro de Prestígio Global do CBLOL */}
+              <div
+                className={`rounded-xl border p-3.5 space-y-1.5 ${
+                  dominance.eraTier === "dynasty"
+                    ? "border-gold/55 bg-gradient-to-r from-gold/15 via-amber-950/25 to-emerald-950/20"
+                    : dominance.eraTier === "rising"
+                      ? "border-sky-400/45 bg-sky-950/20"
+                      : "border-emerald-500/30 bg-emerald-500/5"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-gold">
+                    {dominance.headline}
+                  </div>
+                  <span className="rounded border border-gold/40 bg-black/50 px-2 py-0.5 font-mono text-[10px] font-bold text-gold">
+                    Até {dominance.maxApplicantsPerSplit} propostas/split
+                  </span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-bone/85">{dominance.subheadline}</p>
+              </div>
+
               {/* Seletor de vaga aberta a substituir */}
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
                     <ShieldCheck className="h-4 w-4" />
-                    Pedidos de Organizações Brasileiras · {championship.season ?? "Split Atual"}
+                    Propostas de Entrada na Liga · {championship.season ?? "Split Atual"}
                   </div>
                   <span className="font-mono text-[10px] text-muted-foreground">
-                    Máx. {MAX_APPLICANTS_PER_SPLIT} pedidos por split · Somente orgs BR fora da liga
+                    Todo novo clube vira BR (mín. 3 brasileiros no elenco)
                   </span>
                 </div>
 
@@ -719,7 +503,7 @@ export function CblolConferencesModal({
                   </p>
                 ) : (
                   <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    <span>Se aceitar um pedido, substituir a vaga aberta de:</span>
+                    <span>Se aprovar uma proposta, substituir a vaga aberta de:</span>
                     <select
                       value={effectiveOutId}
                       onChange={(e) => setSelectedOutId(e.target.value)}
@@ -729,7 +513,8 @@ export function CblolConferencesModal({
                         .filter((r) => !r.alreadyReplaced)
                         .map((row, idx) => (
                           <option key={row.team.id} value={row.team.id}>
-                            #{idx + 1} · {row.team.name} ({row.winRatePct}% WR · {row.windowW}V-{row.windowL}D · {row.splitsCount}/4 splits{row.eligibleForCut ? " · ELEGÍVEL CORTE" : " · Em Estabilização"})
+                            #{idx + 1} · {row.team.name} ({row.winRatePct}% WR · {row.windowW}V-{row.windowL}D · {row.splitsCount}/4 splits
+                            {row.eligibleForCut ? " · ELEGÍVEL CORTE" : " · Em Estabilização"})
                           </option>
                         ))}
                     </select>
@@ -750,7 +535,7 @@ export function CblolConferencesModal({
                     </span>
                   </div>
 
-                  <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                  <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
                     {worstNonPartners.map((row, idx) => {
                       const isSelected = effectiveOutId === row.team.id;
                       const isDanger = row.eligibleForCut && idx < 3;
@@ -829,87 +614,187 @@ export function CblolConferencesModal({
                 </div>
               )}
 
+              {/* Filtros de Categoria + Botão Nova Onda */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {filterTiers.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setTierFilter(f.id)}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                        tierFilter === f.id
+                          ? "border-gold bg-gold/20 text-gold"
+                          : "border-white/10 bg-black/40 text-muted-foreground hover:border-white/25 hover:text-white"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = windowNonce + 1;
+                    setWindowNonce(next);
+                    setTierFilter("all");
+                    try {
+                      localStorage.setItem(nonceKey, String(next));
+                    } catch {
+                      /* ignore */
+                    }
+                    toast.success(
+                      `Nova rodada aberta com ${dominance.maxApplicantsPerSplit} propostas de investidores e organizações!`,
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gold/40 bg-gold/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gold hover:bg-gold/20"
+                >
+                  <RefreshCw className="h-3 w-3" /> Nova Onda ({dominance.maxApplicantsPerSplit})
+                </button>
+              </div>
+
               {visibleApplications.length === 0 ? (
                 <div className="rounded-xl border border-white/10 bg-white/[0.02] p-6 text-center space-y-3">
                   <p className="text-xs text-muted-foreground">
-                    Todos os {MAX_APPLICANTS_PER_SPLIT} pedidos de organizações brasileiras desta janela já foram
-                    avaliados. Novos pedidos chegam automaticamente na virada do próximo split — ou abra uma nova rodada agora:
+                    {tierFilter !== "all"
+                      ? "Nenhuma proposta pendente nesta categoria — limpe o filtro ou abra uma nova onda de investidores."
+                      : `Todas as ${dominance.maxApplicantsPerSplit} propostas desta janela já foram avaliadas. Abra uma nova onda agora ou aguarde o próximo split:`}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = windowNonce + 1;
-                      setWindowNonce(next);
-                      try {
-                        localStorage.setItem(nonceKey, String(next));
-                      } catch {
-                        /* ignore */
-                      }
-                      toast.success("Nova janela aberta com 4 pedidos de organizações brasileiras!");
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" /> Receber 4 Novos Pedidos BR
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {tierFilter !== "all" && (
+                      <button
+                        type="button"
+                        onClick={() => setTierFilter("all")}
+                        className="rounded-lg border border-white/20 bg-white/5 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/10"
+                      >
+                        Ver todas as categorias
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = windowNonce + 1;
+                        setWindowNonce(next);
+                        setTierFilter("all");
+                        try {
+                          localStorage.setItem(nonceKey, String(next));
+                        } catch {
+                          /* ignore */
+                        }
+                        toast.success(
+                          `Nova rodada aberta com ${dominance.maxApplicantsPerSplit} propostas de investidores e clubes!`,
+                        );
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" /> Receber {dominance.maxApplicantsPerSplit} Novas Propostas
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {visibleApplications.map((app) => (
-                    <div
-                      key={app.key}
-                      className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 transition hover:border-emerald-400/40"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <TeamLogo
-                            team={{ id: app.key, name: app.name, tag: app.tag, logo: app.logo }}
-                            size={34}
-                          />
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-extrabold text-white">{app.name}</span>
-                              <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
-                                🇧🇷 {app.originLabel}
-                              </span>
-                              <span className="font-mono text-[10px] text-muted-foreground">
-                                [{app.tag}]
-                              </span>
-                            </div>
-                            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                              {app.reason}
-                            </p>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-3 font-mono text-[10px] text-white/75">
-                              <span>💰 Caixa inicial: ${(app.startingBudgetK / 1000).toFixed(1)}M</span>
-                              <span>🏛️ Cultura: {app.startingCulture}</span>
-                              <span className="text-emerald-300/90">{app.pitchSummary}</span>
+                  {visibleApplications.map((app) => {
+                    const tierMeta = APPLICANT_TIER_META[app.tier];
+                    const isMega = app.tier === "megacorp";
+                    const annualM = app.monthlyRevenueM * 12;
+                    return (
+                      <div
+                        key={app.key}
+                        className={`rounded-xl border p-3.5 transition ${
+                          isMega
+                            ? "border-gold/55 bg-gradient-to-r from-gold/12 via-white/[0.03] to-transparent hover:border-gold"
+                            : "border-white/10 bg-white/[0.03] hover:border-emerald-400/40"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <TeamLogo
+                              team={{
+                                id: app.key,
+                                name: app.name,
+                                tag: app.tag,
+                                logo: app.logo,
+                                color: app.color,
+                              }}
+                              size={36}
+                            />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-extrabold text-white">{app.name}</span>
+                                <span
+                                  className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold ${tierMeta.badgeClass}`}
+                                >
+                                  {tierMeta.emoji} {app.originLabel}
+                                </span>
+                                <span className="font-mono text-[10px] text-muted-foreground">
+                                  [{app.tag}]
+                                </span>
+                              </div>
+                              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                                {app.reason}
+                              </p>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-3 font-mono text-[10px] text-white/80">
+                                <span className={isMega ? "font-bold text-gold" : ""}>
+                                  💰 Caixa inicial: ${(app.startingBudgetK / 1000).toFixed(1)}M
+                                </span>
+                                <span className={isMega ? "font-bold text-emerald-300" : ""}>
+                                  📈 Aporte: ${annualM}M/ano
+                                </span>
+                                {app.draftOvrBonus > 0 && (
+                                  <span className="text-sky-300">
+                                    ⚡ Draft +{app.draftOvrBonus} OVR
+                                  </span>
+                                )}
+                                <span>🏛️ Cultura: {app.startingCulture}</span>
+                                <span className="text-emerald-300/90">{app.pitchSummary}</span>
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        <div className="flex shrink-0 items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleReject(app)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-red-300 transition hover:bg-red-500/20"
-                          >
-                            <XCircle className="h-3.5 w-3.5" /> Recusar
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!effectiveOutId}
-                            onClick={() => handleAccept(app)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/60 bg-emerald-500/20 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-emerald-200 transition hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            <Check className="h-3.5 w-3.5" /> Aceitar
-                          </button>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleReject(app)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-red-300 transition hover:bg-red-500/20"
+                            >
+                              <XCircle className="h-3.5 w-3.5" /> Recusar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!effectiveOutId}
+                              onClick={() => handleAccept(app)}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-bold uppercase tracking-wider transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                                isMega
+                                  ? "border-gold bg-gold text-ink hover:bg-gold/90"
+                                  : "border-emerald-400 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
+                              }`}
+                            >
+                              <Check className="h-3.5 w-3.5" /> Aprovar
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
           )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-between border-t border-white/10 bg-black/40 px-5 py-3 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <Flag className="h-3.5 w-3.5 text-gold" />
+            Regra CBLOL: toda empresa ou clube aprovado vira brasileiro (mín. 3 titulares BR) e tem 4 splits para se estabilizar.
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-white/15 bg-white/5 px-3 py-1 font-semibold text-white hover:bg-white/10"
+          >
+            Fechar
+          </button>
         </div>
       </div>
     </div>,

@@ -1387,6 +1387,8 @@ interface StoreCtx {
       roster?: Team["roster"];
       startingBudgetK?: number;
       startingCulture?: number;
+      monthlyRevenueM?: number;
+      draftOvrBonus?: number;
     },
   ) => boolean;
   /** Aplica um decreto oficial da Riot Global (regras de import, patch de meta, taxa de luxo ou multa em clube). */
@@ -5765,10 +5767,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...baseRoster.map((p) => p.ign.trim().toLowerCase()),
     ]);
 
-    // Seleciona até 3 reforços fortes sem clube (priorizando brasileiros para respeitar o teto de 2 imports)
+    // Seleciona reforços fortes sem clube (até 4 para megacorporações entrando pesado, 3 no padrão;
+    // sempre priorizando brasileiros para respeitar o teto de 2 imports!)
+    const draftBonus = Math.max(0, Math.min(6, applicant.draftOvrBonus ?? 0));
+    const maxDraftPicks = draftBonus >= 4 ? 4 : 3;
     let importsPicked = 0;
     for (const cand of freePool) {
-      if (draftedPlayers.length >= 3) break;
+      if (draftedPlayers.length >= maxDraftPicks) break;
       if (draftedRoles.has(cand.role)) continue;
       const isBr = (cand.country ?? "BR").toUpperCase() === "BR";
       if (!isBr && importsPicked >= 1) continue;
@@ -5783,10 +5788,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       });
     }
 
-    // Se faltou completar os 3 reforços do Draft, revela agentes livres brasileiros de nível competitivo
-    const targetDraftOvr = Math.max(78, Math.round(leagueAvgOvr - 3));
+    // Se faltou completar os reforços do Draft, revela agentes livres brasileiros de nível competitivo
+    // (megacorporações com grana pesada atraem estrelas acima da média da liga já na estreia!)
+    const targetDraftOvr = Math.min(
+      97,
+      Math.max(78, Math.round(leagueAvgOvr - 3 + draftBonus)),
+    );
     for (const role of rolesOrder) {
-      if (draftedPlayers.length >= 3) break;
+      if (draftedPlayers.length >= maxDraftPicks) break;
       if (draftedRoles.has(role)) continue;
       const freeStar = generateAcademyRookie({
         role,
@@ -5841,6 +5850,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       .map((p) => `${p.ign} (${Math.round(playerOverall(p))})`)
       .join(", ");
 
+    const monthlyRevM = Math.max(8, Math.round(applicant.monthlyRevenueM ?? 8));
+    const annualRevM = monthlyRevM * 12;
     const newTeamId = uid();
     const newTeam: Team = {
       id: newTeamId,
@@ -5854,19 +5865,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       manualRoster: true,
       isPartner: false,
       joinedAtSplitCount: champ.splitHistory?.length ?? 0,
-      monthlyRevenueM: 8, // 96M/ano (cota reforçada de Vaga Aberta)
+      monthlyRevenueM: monthlyRevM,
       parachuteActive: false,
       budget: Math.max(
         applicant.startingBudgetK && applicant.startingBudgetK > 0 ? applicant.startingBudgetK : 1600,
         Math.round(2400 * (leagueAvgOvr > 95 ? 1 + (leagueAvgOvr - 95) * 0.014 : 1)),
       ),
       culture: Math.max(applicant.startingCulture ?? 62, 62),
-      synergy: 18,
+      synergy: draftBonus >= 4 ? 22 : 18,
     };
 
     const newsItem = {
       id: uid(),
-      headline: `🇧🇷 DRAFT DE EXPANSÃO CBLOL: ${newTeam.name} assumiu a vaga de ${outTeam.name} (cota 96M/ano) e draftou ${draftedNamesText}!`,
+      headline: `🇧🇷 EXPANSÃO CBLOL: ${newTeam.name} assumiu a vaga de ${outTeam.name} (caixa $${(newTeam.budget! / 1000).toFixed(1)}M · aporte $${annualRevM}M/ano) e contratou ${draftedNamesText}!`,
       fromTeam: outTeam.name,
       toTeam: newTeam.name,
       playerIgn: draftedPlayers[0]?.ign || "Vaga Aberta",
