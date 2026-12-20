@@ -1840,6 +1840,12 @@ export function ManagerDashboard({
               state.staff,
               state.manager,
             )}
+            rosterA={playersByTeam.get(nextUserMatch.teamAId) ?? []}
+            rosterB={playersByTeam.get(nextUserMatch.teamBId) ?? []}
+            staff={state.staff}
+            userIsSideA={nextUserMatch.teamAId === state.userTeamId}
+            tacticsEnabled={isFeatureEnabled(state.featureFlags, "liveTacticalDecisions")}
+            seedBase={`${state.id}_${state.step}`}
             onFinish={(res) => {
               setLiveMatchModalOpen(false);
               onAdvanceRound(res);

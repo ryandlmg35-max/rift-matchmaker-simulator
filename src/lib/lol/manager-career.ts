@@ -3212,14 +3212,15 @@ export function advanceCareerRound(
 
   // Caso B: Temporada Regular ou Playoffs das Ligas
   let userWonThisStep: boolean | null = null;
-  let userMatchPlayed: {
+  type UserMatchSummary = {
     matchId: string;
     opponentName: string;
     opponentTag: string;
     won: boolean;
     scoreLine: string;
     featuredPlayerIgn: string;
-  } | null = null;
+  };
+  const userMatchRef: { current: UserMatchSummary | null } = { current: null };
   let userPrizeEarnedK = 0;
 
   for (const league of ALL_LEAGUES) {
@@ -3271,7 +3272,7 @@ export function advanceCareerRound(
               resolved.mvpIgn ??
               userRosterHere.slice().sort((a, b) => b.overall - a.overall)[0]?.ign ??
               "Capitão";
-            userMatchPlayed = {
+            userMatchRef.current = {
               matchId: resolved.id,
               opponentName: opp?.name ?? "Rival",
               opponentTag: opp?.tag ?? "RIV",
@@ -3728,6 +3729,7 @@ export function advanceCareerRound(
   }
 
   // Melhoria #2: Gera coletiva interativa pós-jogo com memória de declarações anteriores
+  const userMatchPlayed = userMatchRef.current;
   const userTeamNameNow = nextTeamsMap.get(state.userTeamId)?.name ?? "Seu Clube";
   const userRosterNow = nextPlayersByTeam.get(state.userTeamId) ?? [];
   const nextPendingPress =
