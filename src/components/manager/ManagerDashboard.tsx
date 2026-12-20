@@ -64,9 +64,12 @@ import {
 } from "./BoardPressurePanel";
 import { CareerPressConferenceModal } from "./CareerPressConferenceModal";
 import {
+  DIFFICULTY_PRESETS,
+  GAME_MODE_META,
   isFeatureEnabled,
   type GameplayFeatureFlagKey,
 } from "@/lib/lol/gameplay";
+import { getCareerDifficultyContext } from "@/lib/lol/manager-career";
 import { Mic, Sliders } from "lucide-react";
 
 type TabId = "overview" | "roster" | "staff" | "market" | "finances" | "tournaments";
@@ -254,6 +257,7 @@ export function ManagerDashboard({
     { id: "tournaments", label: "Liga & Torneios", icon: Trophy },
   ];
 
+  const diffCtx = useMemo(() => getCareerDifficultyContext(state), [state]);
   const avgMorale = useMemo(() => {
     if (userRoster.length === 0) return 75;
     return Math.round(userRoster.reduce((s, p) => s + p.morale, 0) / userRoster.length);
@@ -288,6 +292,19 @@ export function ManagerDashboard({
                 <span className="border border-gold/50 bg-gold/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-gold">
                   {state.userLeague} · #{userRank}
                 </span>
+                {isFeatureEnabled(state.featureFlags, "difficultyModes") && (
+                  <span
+                    className={`border px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest ${
+                      diffCtx.gameMode === "hardcore"
+                        ? "border-red-500/70 bg-blood/25 text-red-200"
+                        : diffCtx.gameMode === "sandbox"
+                          ? "border-sky-500/60 bg-sky-950/40 text-sky-200"
+                          : "border-border bg-black/60 text-muted-foreground"
+                    }`}
+                  >
+                    {DIFFICULTY_PRESETS[diffCtx.difficulty].label} · {GAME_MODE_META[diffCtx.gameMode].label}
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-muted-foreground">
                 Manager: <strong className="text-bone">{state.manager.name}</strong> ({MANAGER_STYLES[state.manager.style].label}) ·{" "}
@@ -345,14 +362,16 @@ export function ManagerDashboard({
                 <Sliders className="h-4 w-4" />
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              title="Reiniciar Carreira de Manager"
-              className="border border-border bg-black/65 p-2 text-muted-foreground transition-colors hover:border-red-500/60 hover:text-red-400"
-            >
-              <RotateCcw className="h-4 w-4" />
-            </button>
+            {diffCtx.modeMeta.allowSoftRestart && (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                title="Reiniciar Carreira de Manager"
+                className="border border-border bg-black/65 p-2 text-muted-foreground transition-colors hover:border-red-500/60 hover:text-red-400"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -388,7 +407,7 @@ export function ManagerDashboard({
               {/* Melhoria #1: Diretoria & Pressão */}
               <BoardPressureCard
                 board={state.boardState}
-                enabled={isFeatureEnabled(state.featureFlags, "boardPressure")}
+                enabled={diffCtx.boardPressureEnabled}
                 onAcceptJobOffer={onAcceptJobOffer}
               />
 

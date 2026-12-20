@@ -39,17 +39,21 @@ import {
   type WindowContext,
 } from "./negotiation-engine";
 import {
+  computeStartingCashK,
   createInitialBoardState,
   evaluateEndOfSplitBoard,
   evaluateRoundBoardPressure,
   generateClubJobOffers,
   generateInteractivePressSession,
   isFeatureEnabled,
+  resolveDifficultyContext,
   resolveGameplayFlags,
   resolvePressQuestionAnswer,
   statusForPressure,
   type BoardState,
+  type CareerGameMode,
   type ClubJobOffer,
+  type DifficultyLevel,
   type GameplayFeatureFlagKey,
   type GameplayFeatureFlags,
   type InteractivePressSession,
@@ -425,6 +429,9 @@ export interface ManagerCareerState {
   rivalryHeatByTeam?: Record<string, number>;
   sponsorMood?: number;
   pendingPressSession?: InteractivePressSession | null;
+  /** Melhoria #4: dificuldade e modo de jogo (Padrão / Sandbox / Hardcore). */
+  difficulty?: DifficultyLevel;
+  gameMode?: CareerGameMode;
 }
 
 export function generateSponsorOffers(league: LeagueId, seed = 1): SponsorContract[] {
@@ -890,6 +897,9 @@ export interface NewCareerConfig {
   customTeamTag?: string;
   customTeamColor?: string;
   customLeague?: LeagueId;
+  /** Melhoria #4: dificuldade e modo de jogo escolhidos no assistente. */
+  difficulty?: DifficultyLevel;
+  gameMode?: CareerGameMode;
 }
 
 export function getRealTeamsCatalog(): Array<{
@@ -1102,9 +1112,31 @@ export function createNewManagerCareer(cfg: NewCareerConfig): ManagerCareerState
   // 3. Adiciona Pool de Free Agents globais
   players.push(...buildFreeAgentPool(existingIgns));
 
-  // 4. Dinheiro inicial pré-definido (Infinito)
+  // 4. Dinheiro inicial calibrado pela liga, estilo, dificuldade e modo (Sandbox = caixa livre)
+  const initialFlags = resolveGameplayFlags();
+  const difficulty: DifficultyLevel = cfg.difficulty ?? "normal";
+  const gameMode: CareerGameMode = cfg.gameMode ?? "standard";
+  const diffCtx = resolveDifficultyContext({
+    difficulty,
+    gameMode,
+    difficultyFeatureEnabled: isFeatureEnabled(initialFlags, "difficultyModes"),
+    boardPressureFeatureEnabled: isFeatureEnabled(initialFlags, "boardPressure"),
+  });
   const baseCash = LEAGUE_META[targetLeague].baseCashK;
-  const startingCashK = 999999999;
+  const startingCashK = computeStartingCashK({
+    leagueBaseCashK: baseCash,
+    managerStyle: cfg.managerStyle,
+    difficulty,
+    gameMode,
+    difficultyFeatureEnabled: isFeatureEnabled(initialFlags, "difficultyModes"),
+  });
+
+  // Ajusta orçamento dos rivais conforme dificuldade escolhida
+  for (const t of teams) {
+    if (!t.isUserTeam) {
+      t.aiBudgetK = Math.round(t.aiBudgetK * diffCtx.modifiers.rivalBudgetMultiplier);
+    }
+  }
 
   // 5. Inicializa calendário das 6 ligas
   const leagues = {} as Record<LeagueId, LeagueSeasonState>;
@@ -1190,7 +1222,9 @@ export function createNewManagerCareer(cfg: NewCareerConfig): ManagerCareerState
     activeSponsor: null,
     incomingOffers: [],
     worldTransfers: [],
-    featureFlags: resolveGameplayFlags(),
+    featureFlags: initialFlags,
+    difficulty,
+    gameMode,
     boardState: createInitialBoardState({
       teamOvr: Math.round(userTeam.elo),
       leagueSize: leagues[targetLeague].standingsIds.length,
@@ -1201,6 +1235,7 @@ export function createNewManagerCareer(cfg: NewCareerConfig): ManagerCareerState
       youthStartersCount: players.filter(
         (p) => p.teamId === userTeamId && !p.sub && (p.age ?? 22) <= 21,
       ).length,
+      strictnessMultiplier: diffCtx.modifiers.boardStrictnessMultiplier,
       seedKey: `${userTeam.id}_2026_1`,
     }),
   };
@@ -1248,12 +1283,24 @@ export function migrateGameplayCareerSave(state: ManagerCareerState): ManagerCar
   return {
     ...state,
     featureFlags: flags,
+    difficulty: state.difficulty ?? "normal",
+    gameMode: state.gameMode ?? "standard",
     boardState,
     pressMemory: state.pressMemory ?? [],
     rivalryHeatByTeam: state.rivalryHeatByTeam ?? {},
     sponsorMood: typeof state.sponsorMood === "number" ? state.sponsorMood : 60,
     pendingPressSession: state.pendingPressSession ?? null,
   };
+}
+
+export function getCareerDifficultyContext(state: ManagerCareerState) {
+  const flags = resolveGameplayFlags(state.featureFlags);
+  return resolveDifficultyContext({
+    difficulty: state.difficulty,
+    gameMode: state.gameMode,
+    difficultyFeatureEnabled: isFeatureEnabled(flags, "difficultyModes"),
+    boardPressureFeatureEnabled: isFeatureEnabled(flags, "boardPressure"),
+  });
 }
 
 function inferDominantSquadPersonality(roster: CareerPlayer[]): PressPersonalityHint {
@@ -1583,7 +1630,8 @@ export function getUserSponsorIncomePerRoundK(state: ManagerCareerState): number
     state.activeSponsor && state.activeSponsor.status === "active"
       ? state.activeSponsor.perRoundBonusK
       : 0;
-  return Math.round(base * fanMult * commMult * tycoonMult * repMult) + sponsorBonus;
+  const diffMult = getCareerDifficultyContext(state).modifiers.sponsorIncomeMultiplier;
+  return Math.round((base * fanMult * commMult * tycoonMult * repMult + sponsorBonus) * diffMult);
 }
 
 function simulateSeriesScore(
@@ -3688,7 +3736,7 @@ export function advanceCareerRound(
   const youthStartersNow = (nextPlayersByTeam.get(state.userTeamId) ?? []).filter(
     (p) => !p.sub && (p.age ?? 22) <= 21,
   ).length;
-  const boardEnabled = isFeatureEnabled(migratedForBoard.featureFlags, "boardPressure");
+  const diffCtxRound = getCareerDifficultyContext(migratedForBoard);
   const boardRoundRes = evaluateRoundBoardPressure({
     board: migratedForBoard.boardState!,
     step: state.step + 1,
@@ -3702,7 +3750,8 @@ export function advanceCareerRound(
     qualifiedInternational: Boolean(
       nextInternational?.qualifiedTeamIds.includes(state.userTeamId),
     ),
-    enabled: boardEnabled,
+    enabled: diffCtxRound.boardPressureEnabled,
+    pressureMultiplier: diffCtxRound.modifiers.boardPressureMultiplier,
   });
   let nextBoardState = boardRoundRes.board;
   if (boardRoundRes.headlineEvent) {
@@ -4036,7 +4085,8 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
   const youthPrevCount = state.players.filter(
     (p) => p.teamId === state.userTeamId && !p.sub && (p.age ?? 22) <= 21,
   ).length;
-  const boardEnabledSplit = isFeatureEnabled(migratedSplit.featureFlags, "boardPressure");
+  const diffCtxSplit = getCareerDifficultyContext(migratedSplit);
+  const boardEnabledSplit = diffCtxSplit.boardPressureEnabled;
   const endSplitEval = evaluateEndOfSplitBoard({
     board: migratedSplit.boardState!,
     step: state.step + 1,
@@ -4050,6 +4100,7 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
     fanApproval: state.fanApproval,
     youthStartersCount: youthPrevCount,
     enabled: boardEnabledSplit,
+    pressureMultiplier: diffCtxSplit.modifiers.boardPressureMultiplier,
   });
 
   const nextManager: ManagerProfile = {

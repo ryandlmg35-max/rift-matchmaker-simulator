@@ -23,6 +23,15 @@ import {
   type ManagerStyle,
   type NewCareerConfig,
 } from "@/lib/lol/manager-career";
+import {
+  ALL_DIFFICULTIES,
+  ALL_GAME_MODES,
+  DIFFICULTY_PRESETS,
+  GAME_MODE_META,
+  computeStartingCashK,
+  type CareerGameMode,
+  type DifficultyLevel,
+} from "@/lib/lol/gameplay";
 
 const COUNTRIES = ["BR", "KR", "CN", "US", "DE", "FR", "ES", "DK", "TW", "VN", "JP", "CA", "AR"];
 const COLORS = [
@@ -48,6 +57,8 @@ export function ManagerSetupWizard({
   const [managerCountry, setManagerCountry] = useState("BR");
   const [managerAge, setManagerAge] = useState(27);
   const [managerStyle, setManagerStyle] = useState<ManagerStyle>("tactical");
+  const [difficulty, setDifficulty] = useState<DifficultyLevel>("normal");
+  const [gameMode, setGameMode] = useState<CareerGameMode>("standard");
 
   // Passo 2: Time Real ou Clube Próprio
   const [clubMode, setClubMode] = useState<"existing" | "custom">("existing");
@@ -89,8 +100,13 @@ export function ManagerSetupWizard({
 
   const chosenLeague = clubMode === "existing" ? selectedReal.league : customLeague;
   const baseCash = LEAGUE_META[chosenLeague].baseCashK;
-  const startingCash =
-    managerStyle === "tycoon" ? Math.round(baseCash * 1.35) : baseCash;
+  const startingCash = computeStartingCashK({
+    leagueBaseCashK: baseCash,
+    managerStyle,
+    difficulty,
+    gameMode,
+    difficultyFeatureEnabled: true,
+  });
 
   const handleLaunch = () => {
     onStartCareer({
@@ -98,6 +114,8 @@ export function ManagerSetupWizard({
       managerCountry,
       managerAge: Math.max(18, Math.min(80, managerAge)),
       managerStyle,
+      difficulty,
+      gameMode,
       mode: clubMode,
       existingTeamName: selectedReal.name,
       existingLeague: selectedReal.league,
@@ -257,6 +275,76 @@ export function ManagerSetupWizard({
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Melhoria #4: Dificuldade e Modo de Jogo */}
+              <div className="space-y-4 border-t border-gold/20 pt-4">
+                <div>
+                  <label className="mb-2 block text-[11px] font-bold uppercase tracking-widest text-gold/80">
+                    Nível de Dificuldade (altera números reais da simulação)
+                  </label>
+                  <div className="grid gap-2 sm:grid-cols-4">
+                    {ALL_DIFFICULTIES.map((lvl) => {
+                      const d = DIFFICULTY_PRESETS[lvl];
+                      const active = difficulty === lvl;
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => setDifficulty(lvl)}
+                          className={`border p-3 text-left transition-all ${
+                            active
+                              ? "border-gold bg-gold/15 text-bone"
+                              : "border-border bg-black/45 text-muted-foreground hover:border-gold/40"
+                          }`}
+                        >
+                          <div className="font-display text-sm uppercase tracking-wider text-bone">
+                            {d.label}
+                          </div>
+                          <div className="mt-1 font-mono text-[10px] text-gold">
+                            Caixa ×{d.userCashMultiplier} · IA ×{d.rivalBudgetMultiplier}
+                          </div>
+                          <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
+                            {d.description}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-[11px] font-bold uppercase tracking-widest text-gold/80">
+                    Modo de Carreira
+                  </label>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {ALL_GAME_MODES.map((m) => {
+                      const meta = GAME_MODE_META[m];
+                      const active = gameMode === m;
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setGameMode(m)}
+                          className={`border p-3 text-left transition-all ${
+                            active
+                              ? m === "hardcore"
+                                ? "border-blood bg-blood/20 text-bone"
+                                : "border-gold bg-gold/15 text-bone"
+                              : "border-border bg-black/45 text-muted-foreground hover:border-gold/40"
+                          }`}
+                        >
+                          <div className="font-display text-sm uppercase tracking-wider text-bone">
+                            {meta.label}
+                          </div>
+                          <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
+                            {meta.description}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
