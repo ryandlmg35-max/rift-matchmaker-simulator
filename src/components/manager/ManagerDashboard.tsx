@@ -439,6 +439,45 @@ export function ManagerDashboard({
                   </div>
                 )}
 
+              {/* Melhoria #5: Histórias em Andamento (Arcos Multi-Split) */}
+              {isFeatureEnabled(state.featureFlags, "livingNarratives") &&
+                (state.activeStorylines?.length ?? 0) > 0 && (
+                  <div className="border border-gold/30 bg-card/85 p-4">
+                    <div className="mb-2.5 flex items-center justify-between border-b border-gold/20 pb-2">
+                      <span className="flex items-center gap-1.5 font-display text-sm uppercase tracking-wider text-gold">
+                        <Sparkles className="h-4 w-4" /> Histórias em Andamento
+                      </span>
+                      <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                        Arcos Multi-Split
+                      </span>
+                    </div>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {state.activeStorylines!.slice(0, 4).map((arc) => (
+                        <div
+                          key={arc.id}
+                          className={`border p-3 text-xs ${
+                            arc.status === "resolved"
+                              ? "border-emerald-500/40 bg-emerald-950/15"
+                              : "border-gold/25 bg-black/45"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <strong className="text-bone">{arc.title}</strong>
+                            <span className="font-mono text-[10px] text-gold">
+                              {arc.status === "resolved"
+                                ? "Concluído"
+                                : `Cap. ${arc.chapter}/${arc.maxChapters}`}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                            {arc.summary}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
               {/* Central de Simulação */}
               <div className="border-2 border-gold/40 bg-card/85 p-5 shadow-[0_12px_30px_-15px_rgba(0,0,0,0.9)]">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/20 pb-3">

@@ -39,6 +39,7 @@ import {
   type WindowContext,
 } from "./negotiation-engine";
 import {
+  advanceOngoingStorylines,
   computeStartingCashK,
   createInitialBoardState,
   evaluateEndOfSplitBoard,
@@ -46,6 +47,7 @@ import {
   generateClubJobOffers,
   generateInteractivePressSession,
   isFeatureEnabled,
+  pickLivingText,
   resolveDifficultyContext,
   resolveGameplayFlags,
   resolvePressQuestionAnswer,
@@ -57,6 +59,8 @@ import {
   type GameplayFeatureFlagKey,
   type GameplayFeatureFlags,
   type InteractivePressSession,
+  type NarrativeMood,
+  type OngoingStoryline,
   type PressMemoryEntry,
   type PressPersonalityHint,
 } from "./gameplay";
@@ -432,6 +436,9 @@ export interface ManagerCareerState {
   /** Melhoria #4: dificuldade e modo de jogo (Padrão / Sandbox / Hardcore). */
   difficulty?: DifficultyLevel;
   gameMode?: CareerGameMode;
+  /** Melhoria #5: histórico de templates usados (anti-repetição) e arcos narrativos multi-split. */
+  recentNarrativeIds?: string[];
+  activeStorylines?: OngoingStoryline[];
 }
 
 export function generateSponsorOffers(league: LeagueId, seed = 1): SponsorContract[] {
@@ -1290,6 +1297,8 @@ export function migrateGameplayCareerSave(state: ManagerCareerState): ManagerCar
     rivalryHeatByTeam: state.rivalryHeatByTeam ?? {},
     sponsorMood: typeof state.sponsorMood === "number" ? state.sponsorMood : 60,
     pendingPressSession: state.pendingPressSession ?? null,
+    recentNarrativeIds: state.recentNarrativeIds ?? [],
+    activeStorylines: state.activeStorylines ?? [],
   };
 }
 
@@ -3269,6 +3278,8 @@ export function advanceCareerRound(
     featuredPlayerIgn: string;
   };
   const userMatchRef: { current: UserMatchSummary | null } = { current: null };
+  const narrativeStateRef = { recentIds: [...(state.recentNarrativeIds ?? [])] };
+  const livingTextsEnabled = isFeatureEnabled(state.featureFlags, "livingNarratives");
   let userPrizeEarnedK = 0;
 
   for (const league of ALL_LEAGUES) {
@@ -3328,13 +3339,47 @@ export function advanceCareerRound(
               scoreLine: `${resolved.scoreA ?? 0}–${resolved.scoreB ?? 0}`,
               featuredPlayerIgn: featuredIgn,
             };
+            const userTeamObj = teamsMap.get(state.userTeamId);
+            let matchHeadline = `Rodada ${roundToPlay}: ${won ? "Vitória" : "Derrota"} vs ${opp?.tag ?? "Rival"} (${resolved.scoreA}–${resolved.scoreB})`;
+            let matchDetail = resolved.mvpIgn ? `Destaque da série: ${resolved.mvpIgn}.` : "Partida da temporada regular.";
+            if (livingTextsEnabled) {
+              const mood: NarrativeMood =
+                (state.boardState?.pressure ?? 25) >= 60
+                  ? "crisis"
+                  : (userTeamObj?.elo ?? 72) - (opp?.elo ?? 72) >= 5
+                    ? "dominant"
+                    : (opp?.elo ?? 72) - (userTeamObj?.elo ?? 72) >= 5
+                      ? "underdog"
+                      : won
+                        ? "hot"
+                        : "calm";
+              const living = pickLivingText({
+                context: won ? "match_win" : "match_loss",
+                mood,
+                recentIds: narrativeStateRef.recentIds,
+                vars: {
+                  team: userTeamObj?.name ?? "Seu Clube",
+                  teamTag: userTeamObj?.tag ?? "YOU",
+                  opponent: opp?.name ?? "Rival",
+                  opponentTag: opp?.tag ?? "RIV",
+                  score: `${resolved.scoreA ?? 0}–${resolved.scoreB ?? 0}`,
+                  round: roundToPlay,
+                  splitLabel,
+                  mvp: resolved.mvpIgn,
+                },
+                seedKey: `${state.id}:${state.step + 1}:${resolved.id}`,
+              });
+              matchHeadline = living.headline;
+              matchDetail = living.detail;
+              narrativeStateRef.recentIds = living.nextRecentIds;
+            }
             newEvents.push({
               id: uid(),
               step: state.step + 1,
               splitLabel,
               category: "match",
-              headline: `Rodada ${roundToPlay}: ${won ? "Vitória" : "Derrota"} vs ${opp?.tag ?? "Rival"} (${resolved.scoreA}–${resolved.scoreB})`,
-              detail: resolved.mvpIgn ? `Destaque da série: ${resolved.mvpIgn}.` : "Partida da temporada regular.",
+              headline: matchHeadline,
+              detail: matchDetail,
               impactTags: won ? ["Moral +2", "Sinergia +1", "Torcida +3"] : ["Moral -2", "Torcida -2"],
             });
           }
@@ -3820,6 +3865,8 @@ export function advanceCareerRound(
     rivalryHeatByTeam: migratedForBoard.rivalryHeatByTeam ?? {},
     sponsorMood: migratedForBoard.sponsorMood ?? 60,
     pendingPressSession: nextPendingPress,
+    recentNarrativeIds: narrativeStateRef.recentIds,
+    activeStorylines: migratedForBoard.activeStorylines ?? [],
     transactions: [...newTransactions, ...state.transactions].slice(0, 80),
     events: [...newEvents, ...state.events].slice(0, 60),
     history: nextHistory.slice(0, 40),
@@ -4170,6 +4217,56 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
       }
     : null;
 
+  // Melhoria #5: Textos vivos na abertura de split + progressão de arcos multi-split
+  const livingSplitEnabled = isFeatureEnabled(migratedSplit.featureFlags, "livingNarratives");
+  let nextRecentNarrativeIds = [...(migratedSplit.recentNarrativeIds ?? [])];
+  let kickoffHeadline = `Início do ${nextSplitLabel} — Escolha seu Novo Patrocinador Master!`;
+  let kickoffDetail = `Cota inicial de ${formatMoneyK(splitGrantK)} liberada, ${aiOffseason.records.length} transferências da IA concluídas e 3 propostas de patrocínio na mesa.`;
+
+  if (livingSplitEnabled) {
+    const kickText = pickLivingText({
+      context: "split_kickoff",
+      mood: userLeaguePrev?.championId === state.userTeamId ? "dominant" : endSplitEval.board.pressure >= 55 ? "crisis" : "calm",
+      recentIds: nextRecentNarrativeIds,
+      vars: {
+        team: userTeamNow?.name ?? "Seu Clube",
+        teamTag: userTeamNow?.tag ?? "YOU",
+        opponent: "Liga",
+        opponentTag: state.userLeague,
+        score: "0–0",
+        round: 1,
+        splitLabel: nextSplitLabel,
+      },
+      seedKey: `${state.id}:kick:${nextSeasonYear}:${nextSplitNumber}`,
+    });
+    kickoffHeadline = kickText.headline;
+    kickoffDetail = `${kickText.detail} Cota inicial de ${formatMoneyK(splitGrantK)} e ${aiOffseason.records.length} transferências da IA concluídas.`;
+    nextRecentNarrativeIds = kickText.nextRecentIds;
+  }
+
+  const storylineStep = livingSplitEnabled
+    ? advanceOngoingStorylines({
+        currentStorylines: migratedSplit.activeStorylines ?? [],
+        splitLabel: nextSplitLabel,
+        userTeamName: userTeamNow?.name ?? "Seu Clube",
+        userRank: finalRankPrev,
+        wonLeague: userLeaguePrev?.championId === state.userTeamId,
+        roster: aiOffseason.players.filter((p) => p.teamId === state.userTeamId),
+        rivalryHeatByTeam: migratedSplit.rivalryHeatByTeam ?? {},
+        seedKey: `${state.id}:arc:${nextSeasonYear}:${nextSplitNumber}`,
+      })
+    : { storylines: migratedSplit.activeStorylines ?? [], headlineUpdates: [] };
+
+  const storylineEvents: ClubEvent[] = storylineStep.headlineUpdates.slice(0, 3).map((line) => ({
+    id: uid(),
+    step: state.step + 1,
+    splitLabel: nextSplitLabel,
+    category: "morale",
+    headline: line,
+    detail: "História em andamento acompanhada pela imprensa e torcida ao longo dos splits.",
+    impactTags: ["Arco Multi-Split"],
+  }));
+
   return {
     ...state,
     seasonYear: nextSeasonYear,
@@ -4191,6 +4288,8 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
     incomingOffers: [],
     featureFlags: migratedSplit.featureFlags,
     boardState: nextSplitBoard,
+    recentNarrativeIds: nextRecentNarrativeIds,
+    activeStorylines: storylineStep.storylines,
     worldTransfers: [...aiOffseason.records, ...(state.worldTransfers ?? [])].slice(0, 60),
     transactions: [
       ...(promiseTitleBonusPaidTotalK > 0
@@ -4217,13 +4316,14 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
     ].slice(0, 80),
     events: [
       ...(boardSplitEvent ? [boardSplitEvent] : []),
+      ...storylineEvents,
       {
         id: uid(),
         step: state.step + 1,
         splitLabel: nextSplitLabel,
         category: "finance" as const,
-        headline: `Início do ${nextSplitLabel} — Escolha seu Novo Patrocinador Master!`,
-        detail: `Cota inicial de ${formatMoneyK(splitGrantK)} liberada, ${aiOffseason.records.length} transferências da IA concluídas e 3 propostas de patrocínio na mesa.`,
+        headline: kickoffHeadline,
+        detail: kickoffDetail,
         impactTags: [`Caixa +${formatMoneyK(splitGrantK)}`, "Novos Patrocinadores"],
       },
       ...promiseEvents.slice(0, 6),
