@@ -147,6 +147,11 @@ import {
   type ExternalLeagueUpdate,
 } from "./transfers";
 import { migrateSimulatorChampionshipSave } from "./negotiation-engine";
+import {
+  LOL_STARTER_SEED_FLAG,
+  ensureStarterLoLChampionship,
+  readSimulatorGameplayFlags,
+} from "./gameplay";
 
 const STORAGE_KEY = "lol-esports-sim:v2";
 const CS2_SEED_FLAG = "lol-esports-sim:cs2-seeded-v3";
@@ -2298,6 +2303,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         window.localStorage.setItem(LOL_INTL_SEED_FLAG, "1");
       } else {
         next = ensureDefaultLoLInternationalChampionships(next, careerRef.current);
+      }
+
+      // Melhoria #8: Primeira experiência guiada — em armazenamento limpo, entrega o CBLOL pronto para jogar
+      // sem nunca sobrescrever saves existentes, manualRoster ou dados de CS2.
+      if (!window.localStorage.getItem(LOL_STARTER_SEED_FLAG)) {
+        const flags = readSimulatorGameplayFlags();
+        const seeded = ensureStarterLoLChampionship(next, flags.guidedOnboarding);
+        if (seeded.added) {
+          next = seeded.championships;
+        }
+        window.localStorage.setItem(LOL_STARTER_SEED_FLAG, "1");
       }
 
       // Auto-correção para Rift Masters se todos os 32 times caíram no Stage 1 sem jogos disputados

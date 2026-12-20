@@ -6,3 +6,4 @@ export * from "./difficulty";
 export * from "./living-texts";
 export * from "./squad-life";
 export * from "./legacy";
+export * from "./onboarding";

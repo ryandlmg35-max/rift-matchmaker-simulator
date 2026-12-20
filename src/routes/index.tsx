@@ -11,6 +11,11 @@ import { ConfirmDialog } from "@/components/lol/confirm-dialog";
 import { useConfirm } from "@/components/lol/use-confirm";
 import type { GameId } from "@/lib/lol/types";
 import { Button } from "@/components/ui/button";
+import {
+  ONBOARDING_DISMISSED_KEY,
+  ONBOARDING_RULES_GUIDE,
+  readSimulatorGameplayFlags,
+} from "@/lib/lol/gameplay";
 
 type Search = { game?: GameId };
 
@@ -50,7 +55,29 @@ function Index() {
   const [riotModalOpen, setRiotModalOpen] = useState(false);
   const [splitPromptOpen, setSplitPromptOpen] = useState(false);
   const [splitInput, setSplitInput] = useState("");
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showRulesHelp, setShowRulesHelp] = useState(false);
   const backupInputRef = useRef<HTMLInputElement>(null);
+
+  // Carrega preferência de onboarding apenas no efeito de montagem (SSR idêntico ao cliente)
+  useEffect(() => {
+    try {
+      const flags = readSimulatorGameplayFlags();
+      const dismissed = window.localStorage.getItem(ONBOARDING_DISMISSED_KEY) === "1";
+      setShowOnboarding(flags.guidedOnboarding && !dismissed);
+    } catch {
+      setShowOnboarding(false);
+    }
+  }, []);
+
+  const dismissOnboarding = () => {
+    setShowOnboarding(false);
+    try {
+      window.localStorage.setItem(ONBOARDING_DISMISSED_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+  };
   const { confirm, confirmDialog } = useConfirm();
 
   const handleExportSuperBackup = () => {
@@ -331,6 +358,85 @@ function Index() {
       </header>
 
       <main className="mx-auto w-full max-w-[1680px] px-6 py-8">
+        {/* Melhoria #8: Guia de Início Rápido (< 2 min) exibido após hidratação apenas no LoL */}
+        {hydrated && game === "lol" && showOnboarding && (() => {
+          const playableLoL = clubVisible.find((c) => c.teams.length >= 2);
+          return (
+            <div className="mb-6 border-2 border-gold/45 bg-gradient-to-r from-gold/10 via-card/90 to-blood/10 p-5">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="max-w-2xl">
+                  <div className="text-[10px] font-bold uppercase tracking-[0.26em] text-gold">
+                    Início Rápido · Jogue sua 1ª partida em menos de 2 minutos
+                  </div>
+                  <h2 className="mt-1 font-display text-xl uppercase tracking-wider text-bone sm:text-2xl">
+                    Bem-vindo ao Rift Matchmaker Simulator
+                  </h2>
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                    {playableLoL
+                      ? `Preparamos o ${playableLoL.name} com ${playableLoL.teams.length} clubes reais e rodadas sorteadas. Abra a liga e clique em "Próxima rodada" para simular imediatamente — ou assuma um clube no Modo Carreira.`
+                      : "Crie sua liga em segundos com o botão Novo Campeonato ou assuma um clube completo no Modo Carreira Manager."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={dismissOnboarding}
+                  className="border border-border bg-black/50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground hover:border-gold/50 hover:text-bone"
+                >
+                  Já conheço · Ocultar guia
+                </button>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                {playableLoL ? (
+                  <Link
+                    to="/championship/$id"
+                    params={{ id: playableLoL.id }}
+                    className="inline-flex items-center gap-2 bg-gold px-4 py-2 font-display text-xs uppercase tracking-widest text-ink transition-opacity hover:opacity-90"
+                  >
+                    <Play className="h-3.5 w-3.5" /> Jogar 1ª Partida Agora ({playableLoL.name})
+                  </Link>
+                ) : (
+                  <Link
+                    to="/create"
+                    search={{ game: "lol" }}
+                    className="inline-flex items-center gap-2 bg-gold px-4 py-2 font-display text-xs uppercase tracking-widest text-ink transition-opacity hover:opacity-90"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Criar 1ª Liga
+                  </Link>
+                )}
+                <Link
+                  to="/manager"
+                  className="inline-flex items-center gap-2 border border-gold/50 bg-black/60 px-4 py-2 font-display text-xs uppercase tracking-widest text-gold transition-colors hover:bg-gold/15"
+                >
+                  <Briefcase className="h-3.5 w-3.5" /> Entrar no Modo Carreira
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setShowRulesHelp((v) => !v)}
+                  className="inline-flex items-center gap-1.5 border border-border bg-black/50 px-3.5 py-2 text-[11px] font-semibold text-bone/90 hover:border-gold/40"
+                >
+                  {showRulesHelp ? "Ocultar Regras & Ranking" : "Entender Ranking & Regras"}
+                </button>
+              </div>
+
+              {showRulesHelp && (
+                <div className="mt-4 grid gap-3 border-t border-gold/20 pt-4 sm:grid-cols-3">
+                  {ONBOARDING_RULES_GUIDE.map((r) => (
+                    <div key={r.id} className="border border-border/70 bg-black/55 p-3 text-xs">
+                      <div className="font-display text-sm uppercase tracking-wider text-gold">
+                        {r.title}
+                      </div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                        {r.body}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Abas separadas: Ligas & Torneios de Clubes vs Copa do Mundo de Seleções */}
         <div className="mb-6 flex flex-wrap items-center gap-3">
           <button
