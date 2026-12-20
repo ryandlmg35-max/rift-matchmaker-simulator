@@ -10,6 +10,7 @@ import {
   completeCareerNegotiation,
   counterIncomingOffer,
   createNewManagerCareer,
+  dismissLatestSeasonRecap,
   executeTransferAttempt,
   firePlayer,
   fireStaffMember,
@@ -148,6 +149,9 @@ function ManagerCareerPage() {
       onClosePress={() => commit((prev) => closeCareerPressSession(prev))}
       onResolveSquadEvent={(eventId, choiceId) =>
         commit((prev) => resolveCareerSquadEvent(prev, eventId, choiceId))
+      }
+      onDismissSeasonRecap={() =>
+        commit((prev) => dismissLatestSeasonRecap(prev))
       }
       onSubmitTransfer={(params) => {
         const { nextState, evalResult } = executeTransferAttempt(career, params);

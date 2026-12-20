@@ -40,8 +40,10 @@ import {
 } from "./negotiation-engine";
 import {
   advanceOngoingStorylines,
+  buildEndOfSeasonRecapAndUpdateLegacy,
   computeStartingCashK,
   createInitialBoardState,
+  createInitialLegacyState,
   evaluateEndOfSplitBoard,
   evaluateRoundBoardPressure,
   evaluateSquadLifeEvent,
@@ -49,6 +51,7 @@ import {
   generateInteractivePressSession,
   isFeatureEnabled,
   pickLivingText,
+  recordCareerDecision,
   resolveDifficultyContext,
   resolveGameplayFlags,
   resolvePressQuestionAnswer,
@@ -60,6 +63,7 @@ import {
   type GameplayFeatureFlagKey,
   type GameplayFeatureFlags,
   type InteractivePressSession,
+  type LegacyState,
   type NarrativeMood,
   type OngoingStoryline,
   type PressMemoryEntry,
@@ -444,6 +448,8 @@ export interface ManagerCareerState {
   /** Melhoria #6: eventos causais de vestiário (conflito, mentoria, burnout, lesão, saudade, pedido de saída). */
   activeSquadEvents?: SquadLifeEvent[];
   resolvedSquadEvents?: SquadLifeEvent[];
+  /** Melhoria #7: metas multi-split, conquistas, Hall da Fama e resumos de fim de temporada. */
+  legacyState?: LegacyState;
 }
 
 export function generateSponsorOffers(league: LeagueId, seed = 1): SponsorContract[] {
@@ -1306,6 +1312,27 @@ export function migrateGameplayCareerSave(state: ManagerCareerState): ManagerCar
     activeStorylines: state.activeStorylines ?? [],
     activeSquadEvents: state.activeSquadEvents ?? [],
     resolvedSquadEvents: state.resolvedSquadEvents ?? [],
+    legacyState:
+      state.legacyState ??
+      createInitialLegacyState({
+        existingTitles: state.manager.titlesWon,
+        existingPlayoffs: state.manager.playoffsReached,
+        existingReputation: state.manager.reputation,
+        existingIntlTitles: state.manager.intlTitlesWon,
+      }),
+  };
+}
+
+export function dismissLatestSeasonRecap(
+  state: ManagerCareerState,
+): ManagerCareerState {
+  if (!state.legacyState) return state;
+  return {
+    ...state,
+    legacyState: {
+      ...state.legacyState,
+      latestUnreadRecapId: null,
+    },
   };
 }
 
@@ -1421,6 +1448,16 @@ export function resolveCareerSquadEvent(
     boardState: nextBoard,
     activeSquadEvents: nextActive,
     resolvedSquadEvents: nextResolved,
+    legacyState: recordCareerDecision(migrated.legacyState!, {
+      id: `dec_sq_${migrated.step}_${ev.id}`,
+      step: migrated.step,
+      splitLabel,
+      category: "squad",
+      title: `Vestiário (${ev.playerIgn}): ${choice.label}`,
+      detail: ev.cause,
+      impactScore: ev.kind === "transfer_request" ? 82 : ev.kind === "conflict" ? 72 : 58,
+      outcomeSummary: choice.tradeoffTag,
+    }),
     transactions: nextTransactions,
     events: [
       {
@@ -1522,6 +1559,17 @@ export function answerCareerPressQuestion(
     boardState: nextBoard,
     pressMemory: updatedMemory,
     pendingPressSession: res.session,
+    legacyState: recordCareerDecision(migrated.legacyState!, {
+      id: `dec_press_${migrated.step}_${questionId}`,
+      step: migrated.step,
+      splitLabel: session.splitLabel,
+      category: "press",
+      title: `Coletiva (${res.chosenOption.toneLabel}) vs ${session.opponentTag}`,
+      detail: res.chosenOption.quote,
+      impactScore:
+        res.chosenOption.tone === "provoke_rival" || res.citedMemoryId ? 68 : 42,
+      outcomeSummary: impactTags.join(" · ") || "Impacto moderado",
+    }),
     events: [
       {
         id: uid(),
@@ -4449,6 +4497,38 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
     impactTags: ["Arco Multi-Split"],
   }));
 
+  // Melhoria #7: Gera resumo de fim de temporada e atualiza metas multi-split, conquistas e Hall da Fama
+  const prevSplitLabel = `${state.seasonYear} Split ${state.splitNumber}`;
+  const nextLegacyState = buildEndOfSeasonRecapAndUpdateLegacy({
+    legacy: migratedSplit.legacyState!,
+    splitLabel: prevSplitLabel,
+    teamName: userTeamNow?.name ?? "Seu Clube",
+    league: state.userLeague,
+    finalRank: finalRankPrev,
+    wins: migratedSplit.boardState?.splitWins ?? 0,
+    losses: migratedSplit.boardState?.splitLosses ?? 0,
+    wonLeague: userLeaguePrev?.championId === state.userTeamId,
+    wonIntl: state.international?.championId === state.userTeamId,
+    qualifiedIntl: Boolean(state.international?.qualifiedTeamIds.includes(state.userTeamId)),
+    cashDeltaK: state.cashK - (migratedSplit.boardState?.splitStartCashK ?? state.cashK),
+    reputationEnd: nextManager.reputation,
+    totalTitles: nextManager.titlesWon,
+    totalIntlTitles: nextManager.intlTitlesWon,
+    totalPlayoffs: nextManager.playoffsReached,
+    resolvedSquadEventsCount: (migratedSplit.resolvedSquadEvents ?? []).length,
+    pressMemoryCount: (migratedSplit.pressMemory ?? []).length,
+    roster: state.players
+      .filter((p) => p.teamId === state.userTeamId)
+      .map((p) => ({
+        id: p.id,
+        ign: p.ign,
+        role: p.role,
+        overall: p.overall,
+        mvps: p.mvps,
+      })),
+    enabled: isFeatureEnabled(migratedSplit.featureFlags, "legacyAndSeasonRecap"),
+  });
+
   return {
     ...state,
     seasonYear: nextSeasonYear,
@@ -4472,6 +4552,7 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
     boardState: nextSplitBoard,
     recentNarrativeIds: nextRecentNarrativeIds,
     activeStorylines: storylineStep.storylines,
+    legacyState: nextLegacyState,
     worldTransfers: [...aiOffseason.records, ...(state.worldTransfers ?? [])].slice(0, 60),
     transactions: [
       ...(promiseTitleBonusPaidTotalK > 0

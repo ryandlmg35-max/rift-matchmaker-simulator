@@ -63,6 +63,7 @@ import {
   GameplayFlagsModal,
 } from "./BoardPressurePanel";
 import { CareerPressConferenceModal } from "./CareerPressConferenceModal";
+import { LegacyTabView, SeasonRecapModal } from "./LegacyRecapPanel";
 import {
   DIFFICULTY_PRESETS,
   GAME_MODE_META,
@@ -72,7 +73,7 @@ import {
 import { getCareerDifficultyContext } from "@/lib/lol/manager-career";
 import { Mic, Sliders } from "lucide-react";
 
-type TabId = "overview" | "roster" | "staff" | "market" | "finances" | "tournaments";
+type TabId = "overview" | "roster" | "staff" | "market" | "finances" | "tournaments" | "legacy";
 
 export function ManagerDashboard({
   state,
@@ -94,6 +95,7 @@ export function ManagerDashboard({
   onAnswerPress,
   onClosePress,
   onResolveSquadEvent,
+  onDismissSeasonRecap,
   onSubmitTransfer,
   onResetCareer,
 }: {
@@ -116,6 +118,7 @@ export function ManagerDashboard({
   onAnswerPress?: (questionId: string, optionId: string) => void;
   onClosePress?: () => void;
   onResolveSquadEvent?: (eventId: string, choiceId: string) => void;
+  onDismissSeasonRecap?: () => void;
   onSubmitTransfer: (params: {
     playerId: string;
     offeredFeeK: number;
@@ -257,6 +260,7 @@ export function ManagerDashboard({
     { id: "market", label: "Mercado Global", icon: Globe },
     { id: "finances", label: "Finanças", icon: Coins },
     { id: "tournaments", label: "Liga & Torneios", icon: Trophy },
+    { id: "legacy", label: "Legado & Hall da Fama", icon: Award },
   ];
 
   const diffCtx = useMemo(() => getCareerDifficultyContext(state), [state]);
@@ -1917,6 +1921,17 @@ export function ManagerDashboard({
             </div>
           </div>
         )}
+        {/* ================= TAB: LEGADO & HALL DA FAMA ================= */}
+        {tab === "legacy" && (
+          <LegacyTabView
+            legacy={state.legacyState}
+            managerName={state.manager.name}
+            reputation={state.manager.reputation}
+            titlesWon={state.manager.titlesWon}
+            intlTitlesWon={state.manager.intlTitlesWon}
+            enabled={isFeatureEnabled(state.featureFlags, "legacyAndSeasonRecap")}
+          />
+        )}
       </main>
 
       {/* Modal de Negociação Realista */}
@@ -1977,6 +1992,19 @@ export function ManagerDashboard({
             onResetCareer={onResetCareer}
           />
         )}
+
+      {/* Modal de Resumo de Fim de Temporada (Melhoria #7) */}
+      {isFeatureEnabled(state.featureFlags, "legacyAndSeasonRecap") &&
+        state.legacyState?.latestUnreadRecapId &&
+        onDismissSeasonRecap &&
+        (() => {
+          const recap = state.legacyState!.seasonRecaps.find(
+            (r) => r.id === state.legacyState!.latestUnreadRecapId,
+          );
+          return recap ? (
+            <SeasonRecapModal recap={recap} onDismiss={onDismissSeasonRecap} />
+          ) : null;
+        })()}
 
       {/* Modal de Coletiva Interativa Pós-Jogo */}
       {pressModalOpen &&
