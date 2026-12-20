@@ -93,6 +93,7 @@ export function ManagerDashboard({
   onToggleFeatureFlag,
   onAnswerPress,
   onClosePress,
+  onResolveSquadEvent,
   onSubmitTransfer,
   onResetCareer,
 }: {
@@ -114,6 +115,7 @@ export function ManagerDashboard({
   onToggleFeatureFlag?: (key: GameplayFeatureFlagKey, enabled: boolean) => void;
   onAnswerPress?: (questionId: string, optionId: string) => void;
   onClosePress?: () => void;
+  onResolveSquadEvent?: (eventId: string, choiceId: string) => void;
   onSubmitTransfer: (params: {
     playerId: string;
     offeredFeeK: number;
@@ -436,6 +438,57 @@ export function ManagerDashboard({
                     >
                       Abrir Coletiva ({Object.keys(state.pendingPressSession.answers).length}/{state.pendingPressSession.questions.length})
                     </button>
+                  </div>
+                )}
+
+              {/* Melhoria #6: Vestiário Vivo (Eventos Causais do Elenco) */}
+              {isFeatureEnabled(state.featureFlags, "squadLifeEvents") &&
+                (state.activeSquadEvents?.length ?? 0) > 0 &&
+                onResolveSquadEvent && (
+                  <div className="space-y-3 border-2 border-blood/60 bg-blood/10 p-4">
+                    <div className="flex items-center justify-between border-b border-blood/30 pb-2">
+                      <span className="flex items-center gap-1.5 font-display text-sm uppercase tracking-wider text-red-300">
+                        <HeartHandshake className="h-4 w-4 text-blood" /> Vestiário Vivo · Decisão Necessária ({state.activeSquadEvents!.length})
+                      </span>
+                      <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                        Causa visível no elenco
+                      </span>
+                    </div>
+                    {state.activeSquadEvents!.map((ev) => (
+                      <div key={ev.id} className="space-y-2.5 border border-border/70 bg-black/60 p-3.5 text-xs">
+                        <div>
+                          <div className="font-display text-base uppercase tracking-wider text-bone">
+                            {ev.title}
+                          </div>
+                          <div className="mt-1 text-[11px] font-semibold text-amber-300">
+                            Causa: {ev.cause}
+                          </div>
+                          <p className="mt-1 text-[11px] text-muted-foreground">
+                            {ev.description}
+                          </p>
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {ev.choices.map((ch) => (
+                            <button
+                              key={ch.id}
+                              type="button"
+                              onClick={() => onResolveSquadEvent(ev.id, ch.id)}
+                              className="flex flex-col justify-between border border-gold/35 bg-card/85 p-2.5 text-left transition-colors hover:border-gold hover:bg-gold/10"
+                            >
+                              <div>
+                                <div className="font-bold text-bone">{ch.label}</div>
+                                <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground">
+                                  {ch.description}
+                                </p>
+                              </div>
+                              <div className="mt-1.5 font-mono text-[10px] text-gold">
+                                {ch.tradeoffTag}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
 

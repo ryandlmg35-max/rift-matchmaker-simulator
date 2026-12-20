@@ -44,6 +44,7 @@ import {
   createInitialBoardState,
   evaluateEndOfSplitBoard,
   evaluateRoundBoardPressure,
+  evaluateSquadLifeEvent,
   generateClubJobOffers,
   generateInteractivePressSession,
   isFeatureEnabled,
@@ -63,6 +64,7 @@ import {
   type OngoingStoryline,
   type PressMemoryEntry,
   type PressPersonalityHint,
+  type SquadLifeEvent,
 } from "./gameplay";
 
 export const MANAGER_STORAGE_KEY = "esports-manager-career-v1";
@@ -439,6 +441,9 @@ export interface ManagerCareerState {
   /** Melhoria #5: histórico de templates usados (anti-repetição) e arcos narrativos multi-split. */
   recentNarrativeIds?: string[];
   activeStorylines?: OngoingStoryline[];
+  /** Melhoria #6: eventos causais de vestiário (conflito, mentoria, burnout, lesão, saudade, pedido de saída). */
+  activeSquadEvents?: SquadLifeEvent[];
+  resolvedSquadEvents?: SquadLifeEvent[];
 }
 
 export function generateSponsorOffers(league: LeagueId, seed = 1): SponsorContract[] {
@@ -1299,6 +1304,136 @@ export function migrateGameplayCareerSave(state: ManagerCareerState): ManagerCar
     pendingPressSession: state.pendingPressSession ?? null,
     recentNarrativeIds: state.recentNarrativeIds ?? [],
     activeStorylines: state.activeStorylines ?? [],
+    activeSquadEvents: state.activeSquadEvents ?? [],
+    resolvedSquadEvents: state.resolvedSquadEvents ?? [],
+  };
+}
+
+export function resolveCareerSquadEvent(
+  state: ManagerCareerState,
+  eventId: string,
+  choiceId: string,
+): ManagerCareerState {
+  const migrated = migrateGameplayCareerSave(state);
+  const activeList = migrated.activeSquadEvents ?? [];
+  const ev = activeList.find((e) => e.id === eventId);
+  if (!ev) return state;
+  const choice = ev.choices.find((c) => c.id === choiceId);
+  if (!choice) return state;
+
+  const { effects } = choice;
+  const targetPlayer = migrated.players.find((p) => p.id === ev.playerId);
+
+  const nextPlayers = migrated.players.map((p) => {
+    if (p.teamId !== migrated.userTeamId) return p;
+    let nextP = { ...p };
+    if (p.id === ev.playerId) {
+      nextP.morale = clampAttr(p.morale + effects.playerMoraleDelta, 10, 100);
+      if (effects.clearTransferRequest) nextP.transferRequested = false;
+      if (effects.setTransferRequest) nextP.transferRequested = true;
+      if (effects.promotePlayerToStarter) nextP.sub = false;
+      if (effects.youngOvrBoost && effects.youngOvrBoost > 0) {
+        nextP.attrs = {
+          ...p.attrs,
+          mechanics: Math.round(p.attrs.mechanics + effects.youngOvrBoost),
+          gameIq: Math.round(p.attrs.gameIq + effects.youngOvrBoost),
+        };
+        nextP.overall = Math.round(playerOverall(nextP));
+      }
+    } else if (ev.secondaryPlayerId && p.id === ev.secondaryPlayerId) {
+      nextP.morale = clampAttr(
+        p.morale + (effects.secondaryMoraleDelta ?? effects.squadMoraleDelta),
+        10,
+        100,
+      );
+    } else {
+      nextP.morale = clampAttr(p.morale + effects.squadMoraleDelta, 10, 100);
+      // Se promoveu o jogador do evento para titular, coloca o titular anterior da mesma rota no banco
+      if (
+        effects.promotePlayerToStarter &&
+        targetPlayer &&
+        !p.sub &&
+        p.role === targetPlayer.role
+      ) {
+        nextP.sub = true;
+      }
+    }
+    return nextP;
+  });
+
+  const nextTeams = migrated.teams.map((t) =>
+    t.id === migrated.userTeamId
+      ? {
+          ...t,
+          culture: clampAttr((t.culture ?? 60) + effects.cultureDelta, 15, 100),
+          synergy: clampAttr((t.synergy ?? 18) + effects.synergyDelta, 0, 50),
+        }
+      : t,
+  );
+
+  let nextBoard = migrated.boardState;
+  if (
+    nextBoard &&
+    effects.boardPressureDelta !== 0 &&
+    getCareerDifficultyContext(migrated).boardPressureEnabled
+  ) {
+    const nextPressure = clampAttr(
+      nextBoard.pressure + effects.boardPressureDelta,
+      0,
+      100,
+    );
+    nextBoard = {
+      ...nextBoard,
+      pressure: nextPressure,
+      status: statusForPressure(nextPressure, Boolean(nextBoard.ultimatum), nextBoard.fired),
+    };
+  }
+
+  const resolvedEv: SquadLifeEvent = {
+    ...ev,
+    resolvedChoiceId: choice.id,
+    resolvedSummary: `${choice.label} (${choice.tradeoffTag})`,
+  };
+  const nextActive = activeList.filter((e) => e.id !== eventId);
+  const nextResolved = [resolvedEv, ...(migrated.resolvedSquadEvents ?? [])].slice(0, 30);
+  const splitLabel = `${migrated.seasonYear} Split ${migrated.splitNumber}`;
+
+  const nextTransactions =
+    effects.cashDeltaK !== 0
+      ? [
+          {
+            id: uid(),
+            step: migrated.step,
+            splitLabel,
+            type: (effects.cashDeltaK > 0 ? "income" : "expense") as "income" | "expense",
+            title: `Vestiário: ${choice.label} (${ev.playerIgn})`,
+            amountK: effects.cashDeltaK,
+          },
+          ...migrated.transactions,
+        ].slice(0, 80)
+      : migrated.transactions;
+
+  return {
+    ...migrated,
+    cashK: migrated.cashK + effects.cashDeltaK,
+    teams: nextTeams,
+    players: nextPlayers,
+    boardState: nextBoard,
+    activeSquadEvents: nextActive,
+    resolvedSquadEvents: nextResolved,
+    transactions: nextTransactions,
+    events: [
+      {
+        id: uid(),
+        step: migrated.step,
+        splitLabel,
+        category: "morale" as const,
+        headline: `Vestiário (${ev.playerIgn}): ${choice.label}`,
+        detail: `${ev.cause} Decisão tomada: ${choice.description}`,
+        impactTags: [choice.tradeoffTag],
+      },
+      ...migrated.events,
+    ].slice(0, 60),
   };
 }
 
@@ -3845,6 +3980,51 @@ export function advanceCareerRound(
         })
       : migratedForBoard.pendingPressSession ?? null;
 
+  // Melhoria #6: Avalia disparo causal de evento de vestiário
+  const userTeamAfter = nextTeamsMap.get(state.userTeamId);
+  const squadLifeEnabled = isFeatureEnabled(migratedForBoard.featureFlags, "squadLifeEvents");
+  const triggeredSquadEv = evaluateSquadLifeEvent({
+    step: state.step + 1,
+    splitLabel,
+    roster: userRosterNow.map((p) => ({
+      id: p.id,
+      ign: p.ign,
+      role: p.role,
+      overall: p.overall,
+      age: p.age,
+      country: p.country,
+      sub: p.sub,
+      morale: p.morale,
+      wins: p.wins,
+      losses: p.losses,
+      promisedRole: p.promisedRole,
+      starterGuarantee: p.starterGuarantee,
+      transferRequested: p.transferRequested,
+      isImport: isImportInRegion(p.country, state.userLeague),
+    })),
+    teamCulture: userTeamAfter?.culture ?? 60,
+    teamSynergy: userTeamAfter?.synergy ?? 18,
+    boardPressure: nextBoardState.pressure,
+    recentLosses: userWonThisStep === false ? Math.max(1, nextBoardState.splitLosses) : 0,
+    existingActiveEvents: migratedForBoard.activeSquadEvents ?? [],
+    seedKey: `${state.id}:sq:${state.step + 1}`,
+    enabled: squadLifeEnabled,
+  });
+  const nextActiveSquadEvents = triggeredSquadEv
+    ? [triggeredSquadEv, ...(migratedForBoard.activeSquadEvents ?? [])].slice(0, 2)
+    : migratedForBoard.activeSquadEvents ?? [];
+  if (triggeredSquadEv) {
+    newEvents.unshift({
+      id: uid(),
+      step: state.step + 1,
+      splitLabel,
+      category: "morale",
+      headline: `Vestiário: ${triggeredSquadEv.title}`,
+      detail: `Causa: ${triggeredSquadEv.cause}`,
+      impactTags: ["Decisão no Vestiário", triggeredSquadEv.playerIgn],
+    });
+  }
+
   return {
     ...state,
     step: state.step + 1,
@@ -3867,6 +4047,8 @@ export function advanceCareerRound(
     pendingPressSession: nextPendingPress,
     recentNarrativeIds: narrativeStateRef.recentIds,
     activeStorylines: migratedForBoard.activeStorylines ?? [],
+    activeSquadEvents: nextActiveSquadEvents,
+    resolvedSquadEvents: migratedForBoard.resolvedSquadEvents ?? [],
     transactions: [...newTransactions, ...state.transactions].slice(0, 80),
     events: [...newEvents, ...state.events].slice(0, 60),
     history: nextHistory.slice(0, 40),

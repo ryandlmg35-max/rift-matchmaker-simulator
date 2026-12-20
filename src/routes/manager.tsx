@@ -17,6 +17,7 @@ import {
   loadManagerCareer,
   reallocateCareerBudget,
   rejectIncomingOffer,
+  resolveCareerSquadEvent,
   saveManagerCareer,
   selectSponsorContract,
   setCareerFeatureFlag,
@@ -145,6 +146,9 @@ function ManagerCareerPage() {
         commit((prev) => answerCareerPressQuestion(prev, questionId, optionId))
       }
       onClosePress={() => commit((prev) => closeCareerPressSession(prev))}
+      onResolveSquadEvent={(eventId, choiceId) =>
+        commit((prev) => resolveCareerSquadEvent(prev, eventId, choiceId))
+      }
       onSubmitTransfer={(params) => {
         const { nextState, evalResult } = executeTransferAttempt(career, params);
         if (nextState !== career) {
