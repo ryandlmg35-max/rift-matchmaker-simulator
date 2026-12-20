@@ -38,6 +38,18 @@ import {
   type TransferDealType,
   type WindowContext,
 } from "./negotiation-engine";
+import {
+  createInitialBoardState,
+  evaluateEndOfSplitBoard,
+  evaluateRoundBoardPressure,
+  generateClubJobOffers,
+  isFeatureEnabled,
+  resolveGameplayFlags,
+  type BoardState,
+  type ClubJobOffer,
+  type GameplayFeatureFlagKey,
+  type GameplayFeatureFlags,
+} from "./gameplay";
 
 export const MANAGER_STORAGE_KEY = "esports-manager-career-v1";
 
@@ -398,6 +410,10 @@ export interface ManagerCareerState {
   activeSponsor?: SponsorContract | null;
   incomingOffers?: IncomingTransferOffer[];
   worldTransfers?: WorldTransferRecord[];
+  /** Chaves de ligar/desligar cada melhoria de jogabilidade. */
+  featureFlags?: GameplayFeatureFlags;
+  /** Melhoria #1: metas da diretoria, medidor de pressão, aviso/ultimato, demissão e propostas de clubes. */
+  boardState?: BoardState;
 }
 
 export function generateSponsorOffers(league: LeagueId, seed = 1): SponsorContract[] {
@@ -474,7 +490,7 @@ export function loadManagerCareer(): ManagerCareerState | null {
     }
     if (!parsed.incomingOffers) parsed.incomingOffers = [];
     if (!parsed.worldTransfers) parsed.worldTransfers = [];
-    return migrateManagerCareerSave(parsed);
+    return migrateGameplayCareerSave(migrateManagerCareerSave(parsed));
   } catch {
     return null;
   }
@@ -1163,6 +1179,157 @@ export function createNewManagerCareer(cfg: NewCareerConfig): ManagerCareerState
     activeSponsor: null,
     incomingOffers: [],
     worldTransfers: [],
+    featureFlags: resolveGameplayFlags(),
+    boardState: createInitialBoardState({
+      teamOvr: Math.round(userTeam.elo),
+      leagueSize: leagues[targetLeague].standingsIds.length,
+      leagueName: targetLeague,
+      leaguePrestige: LEAGUE_META[targetLeague].prestige,
+      managerStyle: cfg.managerStyle,
+      splitStartCashK: startingCashK,
+      youthStartersCount: players.filter(
+        (p) => p.teamId === userTeamId && !p.sub && (p.age ?? 22) <= 21,
+      ).length,
+      seedKey: `${userTeam.id}_2026_1`,
+    }),
+  };
+}
+
+function buildJobOfferCandidates(state: ManagerCareerState) {
+  return state.teams.map((t) => {
+    const roster = state.players.filter((p) => p.teamId === t.id && !p.sub);
+    const avgOvr =
+      roster.length > 0
+        ? Math.round(roster.reduce((s, p) => s + p.overall, 0) / roster.length)
+        : Math.round(t.elo);
+    return {
+      id: t.id,
+      name: t.name,
+      tag: t.tag,
+      league: t.league,
+      ovr: avgOvr,
+      leaguePrestige: LEAGUE_META[t.league].prestige,
+      baseCashK: LEAGUE_META[t.league].baseCashK,
+    };
+  });
+}
+
+export function migrateGameplayCareerSave(state: ManagerCareerState): ManagerCareerState {
+  const flags = resolveGameplayFlags(state.featureFlags);
+  let boardState = state.boardState;
+  if (!boardState) {
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    const leagueSize = state.leagues[state.userLeague]?.standingsIds?.length ?? 8;
+    const youthCount = state.players.filter(
+      (p) => p.teamId === state.userTeamId && !p.sub && (p.age ?? 22) <= 21,
+    ).length;
+    boardState = createInitialBoardState({
+      teamOvr: Math.round(userTeam?.elo ?? 72),
+      leagueSize,
+      leagueName: state.userLeague,
+      leaguePrestige: LEAGUE_META[state.userLeague].prestige,
+      managerStyle: state.manager.style,
+      splitStartCashK: state.cashK,
+      youthStartersCount: youthCount,
+      seedKey: `${state.userTeamId}_${state.seasonYear}_${state.splitNumber}`,
+    });
+  }
+  return {
+    ...state,
+    featureFlags: flags,
+    boardState,
+  };
+}
+
+export function setCareerFeatureFlag(
+  state: ManagerCareerState,
+  key: GameplayFeatureFlagKey,
+  enabled: boolean,
+): ManagerCareerState {
+  const nextFlags = resolveGameplayFlags({
+    ...state.featureFlags,
+    [key]: enabled,
+  });
+  return {
+    ...state,
+    featureFlags: nextFlags,
+  };
+}
+
+export function acceptClubJobOffer(
+  state: ManagerCareerState,
+  offerId: string,
+): ManagerCareerState {
+  const migrated = migrateGameplayCareerSave(state);
+  const offer: ClubJobOffer | undefined = migrated.boardState?.jobOffers.find(
+    (o) => o.id === offerId,
+  );
+  if (!offer) return state;
+
+  const targetTeam = migrated.teams.find((t) => t.id === offer.teamId);
+  if (!targetTeam) return state;
+
+  const splitLabel = `${migrated.seasonYear} Split ${migrated.splitNumber}`;
+  const nextTeams = migrated.teams.map((t) => ({
+    ...t,
+    isUserTeam: t.id === targetTeam.id,
+  }));
+
+  const targetRoster = migrated.players.filter((p) => p.teamId === targetTeam.id);
+  const newWageCap = Math.max(
+    240,
+    Math.round(targetRoster.reduce((s, p) => s + p.salaryPerRoundK, 0) * 1.4 + 60),
+  );
+  const newCashK = offer.startingCashK;
+  const youthCount = targetRoster.filter((p) => !p.sub && (p.age ?? 22) <= 21).length;
+  const nextBoard = createInitialBoardState({
+    teamOvr: offer.teamOvr,
+    leagueSize: migrated.leagues[targetTeam.league]?.standingsIds?.length ?? 8,
+    leagueName: targetTeam.league,
+    leaguePrestige: LEAGUE_META[targetTeam.league].prestige,
+    managerStyle: migrated.manager.style,
+    splitStartCashK: newCashK,
+    youthStartersCount: youthCount,
+    seedKey: `${targetTeam.id}_${migrated.seasonYear}_${migrated.splitNumber}_${migrated.step + 1}`,
+  });
+
+  return {
+    ...migrated,
+    step: migrated.step + 1,
+    userTeamId: targetTeam.id,
+    userLeague: targetTeam.league,
+    cashK: newCashK,
+    wageBudgetPerRoundK: newWageCap,
+    fanApproval: targetTeam.fanSupport,
+    teams: nextTeams,
+    staff: starterStaffForLeague(targetTeam.league),
+    sponsorOffers: generateSponsorOffers(targetTeam.league, migrated.step + 1),
+    activeSponsor: null,
+    incomingOffers: [],
+    boardState: nextBoard,
+    transactions: [
+      {
+        id: uid(),
+        step: migrated.step + 1,
+        splitLabel,
+        type: "income" as const,
+        title: `Novo ciclo na ${targetTeam.name} (${targetTeam.league})`,
+        amountK: newCashK,
+      },
+      ...migrated.transactions,
+    ].slice(0, 80),
+    events: [
+      {
+        id: uid(),
+        step: migrated.step + 1,
+        splitLabel,
+        category: "staff" as const,
+        headline: `${migrated.manager.name} assina contrato com a ${targetTeam.name} (${targetTeam.league})`,
+        detail: `Nova meta da diretoria: ${offer.boardExpectation}. Orçamento inicial: ${formatMoneyK(newCashK)}.`,
+        impactTags: [targetTeam.league, `OVR ${offer.teamOvr}`, `Caixa ${formatMoneyK(newCashK)}`],
+      },
+      ...migrated.events,
+    ].slice(0, 60),
   };
 }
 
@@ -3361,6 +3528,72 @@ export function advanceCareerRound(
     });
   }
 
+  // Melhoria #1: Atualiza pressão da diretoria após a rodada do usuário
+  const migratedForBoard = migrateGameplayCareerSave(state);
+  const userLeagueAfter = nextLeagues[state.userLeague];
+  const userLeagueIds = nextTeams
+    .filter((t) => t.league === state.userLeague)
+    .map((t) => t.id);
+  const nextPlayersByTeam = new Map<string, CareerPlayer[]>();
+  for (const p of finalPlayers) {
+    if (!p.teamId) continue;
+    const list = nextPlayersByTeam.get(p.teamId) ?? [];
+    list.push(p);
+    nextPlayersByTeam.set(p.teamId, list);
+  }
+  const latestStandings = computeLeagueStandings(
+    userLeagueIds,
+    userLeagueAfter.regularMatches,
+    nextTeamsMap,
+    nextPlayersByTeam,
+  );
+  const userRankAfter = Math.max(
+    1,
+    latestStandings.findIndex((s) => s.teamId === state.userTeamId) + 1,
+  );
+  const youthStartersNow = (nextPlayersByTeam.get(state.userTeamId) ?? []).filter(
+    (p) => !p.sub && (p.age ?? 22) <= 21,
+  ).length;
+  const boardEnabled = isFeatureEnabled(migratedForBoard.featureFlags, "boardPressure");
+  const boardRoundRes = evaluateRoundBoardPressure({
+    board: migratedForBoard.boardState!,
+    step: state.step + 1,
+    splitLabel,
+    wonMatch: userWonThisStep,
+    currentRank: userRankAfter,
+    leagueSize: userLeagueIds.length,
+    cashK: nextCash,
+    fanApproval: nextFanApproval,
+    youthStartersCount: youthStartersNow,
+    qualifiedInternational: Boolean(
+      nextInternational?.qualifiedTeamIds.includes(state.userTeamId),
+    ),
+    enabled: boardEnabled,
+  });
+  let nextBoardState = boardRoundRes.board;
+  if (boardRoundRes.headlineEvent) {
+    newEvents.unshift({
+      id: uid(),
+      step: state.step + 1,
+      splitLabel,
+      category: boardRoundRes.justFired ? "staff" : "morale",
+      headline: boardRoundRes.headlineEvent.headline,
+      detail: boardRoundRes.headlineEvent.detail,
+      impactTags: boardRoundRes.headlineEvent.impactTags,
+    });
+  }
+  if (boardRoundRes.justFired) {
+    nextManager.reputation = clampAttr(nextManager.reputation - 6, 15, 100);
+    const jobOffers = generateClubJobOffers({
+      candidates: buildJobOfferCandidates({ ...state, teams: nextTeams, players: finalPlayers }),
+      currentTeamId: state.userTeamId,
+      managerReputation: nextManager.reputation,
+      wasFired: true,
+      seedKey: `${state.id}_fired_${state.step + 1}`,
+    });
+    nextBoardState = { ...nextBoardState, jobOffers };
+  }
+
   return {
     ...state,
     step: state.step + 1,
@@ -3375,6 +3608,8 @@ export function advanceCareerRound(
     activeSponsor: nextActiveSponsor,
     incomingOffers: nextIncomingOffers,
     worldTransfers: nextWorldTransfers,
+    featureFlags: migratedForBoard.featureFlags,
+    boardState: nextBoardState,
     transactions: [...newTransactions, ...state.transactions].slice(0, 80),
     events: [...newEvents, ...state.events].slice(0, 60),
     history: nextHistory.slice(0, 40),
@@ -3633,10 +3868,95 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
   }
 
   const splitGrantK = Math.round(LEAGUE_META[state.userLeague].baseCashK * 0.35);
+  const migratedSplit = migrateGameplayCareerSave(state);
+  const userLeaguePrev = state.leagues[state.userLeague];
+  const prevStandingsIdx = userLeaguePrev?.standingsIds?.indexOf(state.userTeamId) ?? -1;
+  const finalRankPrev = prevStandingsIdx >= 0 ? prevStandingsIdx + 1 : 6;
+  const youthPrevCount = state.players.filter(
+    (p) => p.teamId === state.userTeamId && !p.sub && (p.age ?? 22) <= 21,
+  ).length;
+  const boardEnabledSplit = isFeatureEnabled(migratedSplit.featureFlags, "boardPressure");
+  const endSplitEval = evaluateEndOfSplitBoard({
+    board: migratedSplit.boardState!,
+    step: state.step + 1,
+    splitLabel: `${state.seasonYear} Split ${state.splitNumber}`,
+    finalRank: finalRankPrev,
+    wonLeague: userLeaguePrev?.championId === state.userTeamId,
+    qualifiedInternational: Boolean(
+      state.international?.qualifiedTeamIds.includes(state.userTeamId),
+    ),
+    cashK: state.cashK,
+    fanApproval: state.fanApproval,
+    youthStartersCount: youthPrevCount,
+    enabled: boardEnabledSplit,
+  });
+
   const nextManager: ManagerProfile = {
     ...state.manager,
-    reputation: clampAttr(state.manager.reputation + promiseRepDelta, 15, 100),
+    reputation: clampAttr(
+      state.manager.reputation + promiseRepDelta + endSplitEval.reputationDelta,
+      15,
+      100,
+    ),
   };
+
+  const nextCashAfterSplit = state.cashK + splitGrantK - promiseTitleBonusPaidTotalK;
+  const userTeamNow = state.teams.find((t) => t.id === state.userTeamId);
+  const youthNextCount = aiOffseason.players.filter(
+    (p) => p.teamId === state.userTeamId && !p.sub && (p.age ?? 22) <= 21,
+  ).length;
+  const shouldGenerateOffers =
+    boardEnabledSplit &&
+    (endSplitEval.board.fired ||
+      userLeaguePrev?.championId === state.userTeamId ||
+      nextManager.reputation >= 65);
+  const splitJobOffers = shouldGenerateOffers
+    ? generateClubJobOffers({
+        candidates: buildJobOfferCandidates({ ...state, players: aiOffseason.players }),
+        currentTeamId: state.userTeamId,
+        managerReputation: nextManager.reputation,
+        wasFired: endSplitEval.board.fired,
+        seedKey: `${state.id}_split_${nextSeasonYear}_${nextSplitNumber}_${state.step + 1}`,
+      })
+    : [];
+
+  const nextSplitBoard: BoardState = endSplitEval.board.fired
+    ? { ...endSplitEval.board, jobOffers: splitJobOffers }
+    : {
+        ...createInitialBoardState({
+          teamOvr: Math.round(userTeamNow?.elo ?? 72),
+          leagueSize: leagues[state.userLeague].standingsIds.length,
+          leagueName: state.userLeague,
+          leaguePrestige: LEAGUE_META[state.userLeague].prestige,
+          managerStyle: nextManager.style,
+          splitStartCashK: nextCashAfterSplit,
+          youthStartersCount: youthNextCount,
+          seedKey: `${state.userTeamId}_${nextSeasonYear}_${nextSplitNumber}`,
+        }),
+        pressure: Math.max(15, Math.min(70, Math.round(endSplitEval.board.pressure * 0.65))),
+        jobOffers: splitJobOffers,
+        lastEvaluationSummary: endSplitEval.summary,
+        pressureHistory: endSplitEval.board.pressureHistory,
+      };
+
+  const boardSplitEvent: ClubEvent | null = boardEnabledSplit
+    ? {
+        id: uid(),
+        step: state.step + 1,
+        splitLabel: nextSplitLabel,
+        category: endSplitEval.board.fired ? "staff" : "morale",
+        headline: endSplitEval.board.fired
+          ? "DEMISSÃO NO FIM DO SPLIT: Diretoria encerrou seu contrato"
+          : `Avaliação da Diretoria: ${endSplitEval.metCount}/${endSplitEval.board.objectives.length} metas cumpridas`,
+        detail: endSplitEval.summary,
+        impactTags: [
+          ...(endSplitEval.reputationDelta !== 0
+            ? [`Reputação ${endSplitEval.reputationDelta > 0 ? "+" : ""}${endSplitEval.reputationDelta}`]
+            : []),
+          ...(splitJobOffers.length > 0 ? [`${splitJobOffers.length} ofertas de clubes`] : []),
+        ],
+      }
+    : null;
 
   return {
     ...state,
@@ -3644,7 +3964,7 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
     splitNumber: nextSplitNumber,
     step: state.step + 1,
     manager: nextManager,
-    cashK: state.cashK + splitGrantK - promiseTitleBonusPaidTotalK,
+    cashK: nextCashAfterSplit,
     wageBudgetPerRoundK: Math.max(
       getUserWageBudgetPerRoundK(state),
       Math.round(getUserPayrollPerRoundK({ ...state, players: aiOffseason.players }) * 1.15),
@@ -3657,6 +3977,8 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
     sponsorOffers: generateSponsorOffers(state.userLeague, state.step + 1),
     activeSponsor: null,
     incomingOffers: [],
+    featureFlags: migratedSplit.featureFlags,
+    boardState: nextSplitBoard,
     worldTransfers: [...aiOffseason.records, ...(state.worldTransfers ?? [])].slice(0, 60),
     transactions: [
       ...(promiseTitleBonusPaidTotalK > 0
@@ -3682,6 +4004,7 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
       ...state.transactions,
     ].slice(0, 80),
     events: [
+      ...(boardSplitEvent ? [boardSplitEvent] : []),
       {
         id: uid(),
         step: state.step + 1,

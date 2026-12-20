@@ -57,6 +57,16 @@ import type {
 } from "@/lib/lol/negotiation-engine";
 import { NegotiationModal } from "./NegotiationModal";
 import { LiveCareerMatchModal } from "./LiveCareerMatchModal";
+import {
+  BoardPressureCard,
+  FiredJobOffersModal,
+  GameplayFlagsModal,
+} from "./BoardPressurePanel";
+import {
+  isFeatureEnabled,
+  type GameplayFeatureFlagKey,
+} from "@/lib/lol/gameplay";
+import { Sliders } from "lucide-react";
 
 type TabId = "overview" | "roster" | "staff" | "market" | "finances" | "tournaments";
 
@@ -75,6 +85,8 @@ export function ManagerDashboard({
   onCounterIncomingOffer,
   onCompleteNegotiation,
   onReallocateBudget,
+  onAcceptJobOffer,
+  onToggleFeatureFlag,
   onSubmitTransfer,
   onResetCareer,
 }: {
@@ -92,6 +104,8 @@ export function ManagerDashboard({
   onCounterIncomingOffer?: (offerId: string, counter: SellCounterInput) => SellRoundResult | null;
   onCompleteNegotiation?: (session: NegotiationSession) => void;
   onReallocateBudget?: (wageDeltaPerRoundK: number) => void;
+  onAcceptJobOffer?: (offerId: string) => void;
+  onToggleFeatureFlag?: (key: GameplayFeatureFlagKey, enabled: boolean) => void;
   onSubmitTransfer: (params: {
     playerId: string;
     offeredFeeK: number;
@@ -117,6 +131,7 @@ export function ManagerDashboard({
 
   // Live Match modal
   const [liveMatchModalOpen, setLiveMatchModalOpen] = useState(false);
+  const [flagsModalOpen, setFlagsModalOpen] = useState(false);
 
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -314,6 +329,16 @@ export function ManagerDashboard({
             >
               <ArrowLeft className="h-3.5 w-3.5" /> Sair p/ Simulador
             </Link>
+            {onToggleFeatureFlag && (
+              <button
+                type="button"
+                onClick={() => setFlagsModalOpen(true)}
+                title="Chaves de Jogabilidade"
+                className="border border-gold/40 bg-black/65 p-2 text-gold transition-colors hover:bg-gold hover:text-ink"
+              >
+                <Sliders className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setConfirmReset(true)}
@@ -354,6 +379,13 @@ export function ManagerDashboard({
           <div className="grid gap-6 lg:grid-cols-12">
             {/* Coluna Esquerda: Próximo Jogo + Ação de Simulação + Saúde do Clube */}
             <div className="space-y-6 lg:col-span-7">
+              {/* Melhoria #1: Diretoria & Pressão */}
+              <BoardPressureCard
+                board={state.boardState}
+                enabled={isFeatureEnabled(state.featureFlags, "boardPressure")}
+                onAcceptJobOffer={onAcceptJobOffer}
+              />
+
               {/* Central de Simulação */}
               <div className="border-2 border-gold/40 bg-card/85 p-5 shadow-[0_12px_30px_-15px_rgba(0,0,0,0.9)]">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/20 pb-3">
@@ -1781,6 +1813,28 @@ export function ManagerDashboard({
             onClose={() => setLiveMatchModalOpen(false)}
           />
         )}
+
+      {/* Modal de Demissão & Ofertas de Outros Clubes */}
+      {state.boardState?.fired &&
+        isFeatureEnabled(state.featureFlags, "boardPressure") &&
+        onAcceptJobOffer && (
+          <FiredJobOffersModal
+            board={state.boardState}
+            managerName={state.manager.name}
+            reputation={state.manager.reputation}
+            onAcceptJobOffer={onAcceptJobOffer}
+            onResetCareer={onResetCareer}
+          />
+        )}
+
+      {/* Modal Chaves de Jogabilidade */}
+      {flagsModalOpen && onToggleFeatureFlag && (
+        <GameplayFlagsModal
+          flags={state.featureFlags}
+          onToggleFlag={onToggleFeatureFlag}
+          onClose={() => setFlagsModalOpen(false)}
+        />
+      )}
 
       {/* Modal Confirmar Nova Carreira */}
       {confirmReset && (

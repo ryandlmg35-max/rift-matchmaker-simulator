@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
   ALL_LEAGUES,
+  acceptClubJobOffer,
   acceptIncomingOffer,
   advanceCareerRound,
   completeCareerNegotiation,
@@ -16,6 +17,7 @@ import {
   rejectIncomingOffer,
   saveManagerCareer,
   selectSponsorContract,
+  setCareerFeatureFlag,
   startNextCareerSplit,
   toggleStarterStatus,
   type ManagerCareerState,
@@ -130,6 +132,12 @@ function ManagerCareerPage() {
       }
       onReallocateBudget={(wageDeltaPerRoundK) =>
         commit((prev) => reallocateCareerBudget(prev, wageDeltaPerRoundK))
+      }
+      onAcceptJobOffer={(offerId) =>
+        commit((prev) => acceptClubJobOffer(prev, offerId))
+      }
+      onToggleFeatureFlag={(key, enabled) =>
+        commit((prev) => setCareerFeatureFlag(prev, key, enabled))
       }
       onSubmitTransfer={(params) => {
         const { nextState, evalResult } = executeTransferAttempt(career, params);
