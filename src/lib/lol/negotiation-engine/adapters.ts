@@ -8,6 +8,7 @@
  */
 
 import { effectiveRating, ensureRoster, getResolvedAttrs, pickStarters, playerOverall } from "../players";
+import { getOfficialRegionRanking, inferTeamRegion, normalizeRegion } from "../international";
 import type { CareerLedger, Championship, GameId, Player, PlayerRole, Team } from "../types";
 import type {
   CareerPlayer,
@@ -33,6 +34,8 @@ const REGION_PRESTIGE_MAP: Record<string, number> = {
   PCS: 69,
 };
 
+const RANK_BASE_PRESTIGE = [96, 92, 85, 80, 74, 69];
+
 const REGION_NATIVE_COUNTRIES: Record<string, string[]> = {
   LCK: ["KR"],
   LPL: ["CN", "TW", "HK"],
@@ -42,16 +45,124 @@ const REGION_NATIVE_COUNTRIES: Record<string, string[]> = {
   LCP: ["TW", "VN", "JP", "TH", "PH", "SG", "HK"],
 };
 
-export function normalizeLeaguePrestige(regionRaw?: string, isSerieB = false): number {
-  const key = (regionRaw ?? "CBLOL").trim().toUpperCase();
-  const base = REGION_PRESTIGE_MAP[key] ?? 68;
+/** Converte aliases como "BR", "Brasil", "NA", "KR", "EMEA" para o código oficial da liga ("CBLOL", "LCS", "LCK", "LEC"). */
+export function canonicalLeagueCode(regionRaw?: string, game: GameId = "lol"): string {
+  const norm = normalizeRegion(regionRaw ?? "", game);
+  if (norm && norm !== "INTERNACIONAL") return norm;
+  const raw = (regionRaw ?? "CBLOL").trim().toUpperCase();
+  if (!raw || raw === "BR" || raw === "BRASIL" || raw === "BRAZIL" || raw === "LTAS") return "CBLOL";
+  if (raw === "NA" || raw === "LTA" || raw === "LTAN") return "LCS";
+  if (raw === "EU" || raw === "EMEA" || raw === "EULCS") return "LEC";
+  if (raw === "KR" || raw === "KOREA" || raw === "COREIA") return "LCK";
+  if (raw === "CN" || raw === "CHINA") return "LPL";
+  if (raw === "PCS" || raw === "VCS" || raw === "APAC" || raw === "PACIFICO") return "LCP";
+  return raw;
+}
+
+function countRegionInternationalTitles(
+  canonicalReg: string,
+  career?: CareerLedger,
+  championships?: Championship[],
+  game: GameId = "lol",
+): number {
+  const seen = new Set<string>();
+  let count = 0;
+
+  const teamRegByName = new Map<string, string>();
+  for (const [k, row] of Object.entries(career?.[game] ?? {})) {
+    const r = normalizeRegion(row.region ?? "", game) || inferTeamRegion(row.name, row.region);
+    if (r) teamRegByName.set(k.trim().toLowerCase(), canonicalLeagueCode(r, game));
+  }
+  for (const ch of championships ?? []) {
+    if ((ch.game ?? "lol") !== game) continue;
+    const chReg = normalizeRegion(ch.region || ch.name, game);
+    if (!chReg || chReg === "INTERNACIONAL") continue;
+    for (const t of [...ch.teams, ...(ch.serieB?.teams ?? [])]) {
+      const k = t.name.trim().toLowerCase();
+      if (!teamRegByName.has(k)) teamRegByName.set(k, chReg);
+    }
+  }
+
+  const isIntlTitleName = (name?: string) =>
+    /(worlds|mundial|msi|mid-season|first stand|intercontinental|global masters|rift masters|esports world cup)/i.test(
+      name ?? "",
+    );
+
+  for (const t of career?.titles ?? []) {
+    if ((t.game ?? "lol") !== game) continue;
+    if (!isIntlTitleName(t.champName)) continue;
+    const tName = t.teamName.trim().toLowerCase();
+    const resolvedReg =
+      teamRegByName.get(tName) ||
+      canonicalLeagueCode(inferTeamRegion(t.teamName), game);
+    if (resolvedReg !== canonicalReg) continue;
+    const dedupeKey = `${(t.champName ?? "").trim().toLowerCase()}::${(t.label ?? "").trim().toLowerCase()}::${tName}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    count++;
+  }
+
+  for (const ch of championships ?? []) {
+    if ((ch.game ?? "lol") !== game) continue;
+    if (!ch.isInternational && !isIntlTitleName(ch.name)) continue;
+    for (const h of ch.history ?? []) {
+      const tName = h.teamName.trim().toLowerCase();
+      const resolvedReg =
+        teamRegByName.get(tName) ||
+        canonicalLeagueCode(inferTeamRegion(h.teamName), game);
+      if (resolvedReg !== canonicalReg) continue;
+      const dedupeKey = `${ch.name.trim().toLowerCase()}::${(h.splitLabel ?? "").trim().toLowerCase()}::${tName}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      count++;
+    }
+  }
+
+  return count;
+}
+
+export function normalizeLeaguePrestige(
+  regionRaw?: string,
+  isSerieB = false,
+  career?: CareerLedger,
+  game: GameId = "lol",
+  championships?: Championship[],
+): number {
+  const key = canonicalLeagueCode(regionRaw, game);
+  let base = REGION_PRESTIGE_MAP[key] ?? 68;
+
+  // Lê o simulador inteiro: se já existe histórico/ranking internacional ou títulos,
+  // o prestígio da liga acompanha a posição REAL no Ranking Global + títulos internacionais.
+  if (career) {
+    const hasIntlHistory = (career.intlHistory?.[game]?.length ?? 0) > 0;
+    const hasIntlPoints = Object.values(career.international?.[game] ?? {}).some(
+      (r) => (r.points ?? 0) > 0,
+    );
+    const intlTitles = countRegionInternationalTitles(key, career, championships, game);
+
+    if (hasIntlHistory || hasIntlPoints) {
+      const ranking = getOfficialRegionRanking(career, game);
+      const entry = ranking.find((r) => r.region === key);
+      if (entry) {
+        const rankBase =
+          RANK_BASE_PRESTIGE[Math.min(Math.max(0, entry.rank - 1), RANK_BASE_PRESTIGE.length - 1)] ?? 69;
+        const titleBonus = Math.min(3, intlTitles);
+        const momentumBonus =
+          entry.momentumScore >= 40 ? 2 : entry.momentumScore >= 15 ? 1 : entry.momentumScore <= -15 ? -2 : 0;
+        base = Math.max(58, Math.min(99, rankBase + titleBonus + momentumBonus));
+      }
+    } else if (intlTitles > 0) {
+      base = Math.max(base, Math.min(98, base + Math.min(27, intlTitles * 7)));
+    }
+  }
+
   return isSerieB ? Math.max(42, base - 16) : base;
 }
 
 export function isImportInRegion(country?: string, regionRaw?: string): boolean {
   const c = (country ?? "").trim().toUpperCase();
   if (!c) return false;
-  const reg = (regionRaw ?? "CBLOL").trim().toUpperCase();
+  const reg = canonicalLeagueCode(regionRaw, "lol");
   const natives = REGION_NATIVE_COUNTRIES[reg];
   if (!natives) return false;
   return !natives.includes(c);
@@ -73,11 +184,18 @@ export function normalizeLegacyRole(
 }
 
 /** Calcula o teto de folha salarial por split derivado para um clube do Simulador. */
-export function deriveSimulatorWageCapK(team: Team, regionRaw?: string, isSerieB = false): number {
+export function deriveSimulatorWageCapK(
+  team: Team,
+  regionRaw?: string,
+  isSerieB = false,
+  career?: CareerLedger,
+  game: GameId = "lol",
+  championships?: Championship[],
+): number {
   if (typeof team.wageBudgetCapK === "number" && team.wageBudgetCapK > 0) {
     return Math.round(team.wageBudgetCapK);
   }
-  const prestige = normalizeLeaguePrestige(team.region || regionRaw, isSerieB);
+  const prestige = normalizeLeaguePrestige(team.region || regionRaw, isSerieB, career, game, championships);
   const roster = ensureRoster(team) ?? [];
   const currentPayroll = roster.reduce(
     (sum, p) =>
@@ -132,6 +250,9 @@ export function toNegotiationPlayerFromSim(params: {
   cooldownUntilStep?: number;
   fallbackSalaryK?: number;
   fallbackSplits?: number;
+  career?: CareerLedger;
+  game?: GameId;
+  championships?: Championship[];
 }): NegotiationPlayer {
   const {
     player,
@@ -142,6 +263,9 @@ export function toNegotiationPlayerFromSim(params: {
     cooldownUntilStep,
     fallbackSalaryK,
     fallbackSplits,
+    career,
+    game = "lol",
+    championships,
   } = params;
 
   const ovr = Math.round(playerOverall(player));
@@ -154,7 +278,7 @@ export function toNegotiationPlayerFromSim(params: {
       ? Math.max(0, Math.round(player.contractSplits))
       : (fallbackSplits ?? 2);
 
-  const leaguePrestige = normalizeLeaguePrestige(region, isSerieB);
+  const leaguePrestige = normalizeLeaguePrestige(region, isSerieB, career, game, championships);
   const currentSalaryK =
     typeof player.salary === "number" && player.salary > 0
       ? Math.round(player.salary)
@@ -209,6 +333,7 @@ export function toNegotiationClubFromSim(params: {
   isSerieB?: boolean;
   targetRole: PlayerRole;
   career?: CareerLedger;
+  championships?: Championship[];
   game?: GameId;
   transferBudgetOverrideK?: number;
   wageBudgetCapOverrideK?: number;
@@ -220,10 +345,11 @@ export function toNegotiationClubFromSim(params: {
 }): NegotiationClub {
   const {
     team,
-    region = team.region || "CBLOL",
+    region: regionRaw = team.region || "CBLOL",
     isSerieB = false,
     targetRole,
     career,
+    championships,
     game = "lol",
     transferBudgetOverrideK,
     wageBudgetCapOverrideK,
@@ -234,6 +360,7 @@ export function toNegotiationClubFromSim(params: {
     serieBFfpCapK = 5000,
   } = params;
 
+  const region = canonicalLeagueCode(regionRaw, game);
   const roster = team.roster && team.roster.length > 0 ? team.roster : (ensureRoster(team) ?? []);
   const starters = pickStarters(roster);
   const avgStarterOvr =
@@ -241,7 +368,7 @@ export function toNegotiationClubFromSim(params: {
       ? Math.round(starters.reduce((s, p) => s + playerOverall(p), 0) / starters.length)
       : 70;
   const strength = Math.round(effectiveRating(undefined, roster, team.synergy, team.culture));
-  const leaguePrestige = normalizeLeaguePrestige(region, isSerieB);
+  const leaguePrestige = normalizeLeaguePrestige(region, isSerieB, career, game, championships);
   const careerEntry = career?.[game]?.[team.name.trim().toLowerCase()];
 
   const currentInRole = starters.find((p) => p.role === targetRole);
@@ -282,7 +409,7 @@ export function toNegotiationClubFromSim(params: {
   const wageBudgetCapK =
     typeof wageBudgetCapOverrideK === "number" && wageBudgetCapOverrideK > 0
       ? wageBudgetCapOverrideK
-      : deriveSimulatorWageCapK(team, region, isSerieB);
+      : deriveSimulatorWageCapK(team, region, isSerieB, career, game, championships);
 
   const bannedMap = career?.riotGlobal?.bannedClubs ?? {};
   const underTransferBan = Boolean(bannedMap[team.name.trim().toLowerCase()]);

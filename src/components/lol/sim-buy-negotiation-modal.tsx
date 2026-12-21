@@ -104,6 +104,9 @@ export function SimBuyNegotiationModal({
       isSerieB: sellerLookup?.isSerieB ?? false,
       isFreeAgent: item.isFree,
       fallbackSalaryK: item.salary,
+      career,
+      game,
+      championships,
     });
 
     const buyerClub = toNegotiationClubFromSim({
@@ -112,6 +115,7 @@ export function SimBuyNegotiationModal({
       isSerieB: buyerIsSerieB,
       targetRole: item.player.role,
       career,
+      championships,
       game,
       transferBudgetOverrideK: buyerCashK,
       wageBudgetCapOverrideK: career?.controlledClub?.wageBudgetCapK ?? buyerTeam.wageBudgetCapK,
@@ -126,6 +130,7 @@ export function SimBuyNegotiationModal({
           isSerieB: sellerLookup.isSerieB,
           targetRole: item.player.role,
           career,
+          championships,
           game,
           hostilityLevel,
         })
@@ -194,7 +199,13 @@ export function SimBuyNegotiationModal({
 
   const swapCandidates = useMemo(() => {
     if (!sellerLookup || !buyerTeam.roster || buyerTeam.roster.length <= 5) return [];
-    const sellerPrestige = normalizeLeaguePrestige(sellerLookup.region, sellerLookup.isSerieB);
+    const sellerPrestige = normalizeLeaguePrestige(
+      sellerLookup.region,
+      sellerLookup.isSerieB,
+      career,
+      game,
+      championships,
+    );
     return buyerTeam.roster
       .filter((p) => !p.loanInfo)
       .map((p) =>
@@ -206,7 +217,7 @@ export function SimBuyNegotiationModal({
           sellerLeaguePrestige: sellerPrestige,
         }),
       );
-  }, [buyerTeam.roster, buyerRegion, sellerLookup]);
+  }, [buyerTeam.roster, buyerRegion, sellerLookup, career, game, championships]);
 
   const selectedSwap = swapCandidates.find((c) => c.id === selectedSwapId) ?? null;
 

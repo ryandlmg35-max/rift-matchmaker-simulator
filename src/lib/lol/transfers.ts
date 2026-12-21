@@ -990,6 +990,8 @@ export function evaluatePlayerTransferInterest(params: {
       player,
       region: fromTeam?.region || fromRegion || targetRegion,
       isFreeAgent: !fromTeam,
+      career,
+      game,
     });
     const buyerClub = toNegotiationClubFromSim({
       team: targetTeam,
@@ -1470,6 +1472,8 @@ function moveSingleTeam(params: {
       lockedInWindow: lockedIgns?.has(cand.ign.trim().toLowerCase()) ?? false,
       fallbackSalaryK: getPlayerSalary(cand, region, career, game),
       fallbackSplits: getPlayerContractSplits(cand),
+      career,
+      game,
     });
     const buyerClub = toNegotiationClubFromSim({
       team,
@@ -2269,6 +2273,8 @@ export function runAutonomousMarket(params: {
         region,
         isFreeAgent: true,
         lockedInWindow: false,
+        career,
+        game,
       });
 
       const bids: Parameters<typeof resolveCompetingOffers>[0]["bids"] = [];

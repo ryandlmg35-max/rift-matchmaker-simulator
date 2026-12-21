@@ -943,6 +943,19 @@ function evaluatePlayerTableRound(
     leaguePts = 3;
   }
   totalScore += leaguePts;
+  const formatLeague = (reg?: string, cap = false): string => {
+    const clean = (reg || "CBLOL").trim().toUpperCase();
+    const display = clean === "BR" || clean === "BRASIL" ? "CBLOL" : clean;
+    const isMasc = display === "CBLOL";
+    const art = isMasc ? (cap ? "O" : "o") : cap ? "A" : "a";
+    return `${art} ${display}`;
+  };
+  const formatLeagueTo = (reg?: string): string => {
+    const clean = (reg || "CBLOL").trim().toUpperCase();
+    const display = clean === "BR" || clean === "BRASIL" ? "CBLOL" : clean;
+    return display === "CBLOL" ? `ao ${display}` : `à ${display}`;
+  };
+
   reasons.push({
     label: session.isFreeAgent ? "Agente Livre" : "Prestígio da Liga",
     impact: leaguePts >= 5 ? "positive" : leaguePts < 0 ? "negative" : "neutral",
@@ -950,9 +963,9 @@ function evaluatePlayerTableRound(
     detail: session.isFreeAgent
       ? `${player.ign} está livre e motivado para voltar a competir.`
       : prestigeDiff >= 6
-        ? `A ${buyer.region} oferece vitrine maior que a ${seller?.region}.`
+        ? `${formatLeague(buyer.region, true)} oferece vitrine maior que ${formatLeague(seller?.region)}.`
         : prestigeDiff <= -8
-          ? `A ${buyer.region} tem prestígio inferior à ${seller?.region}.`
+          ? `${formatLeague(buyer.region, true)} tem prestígio inferior ${formatLeagueTo(seller?.region)}.`
           : `Nível competitivo equivalente à liga atual.`,
   });
 

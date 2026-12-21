@@ -602,11 +602,15 @@ export function checkPlayerHardBlockers(params: {
   if (!isFree && seller && !departure.wantsToLeave) {
     const prestigeDiff = buyer.leaguePrestige - seller.leaguePrestige;
     if (player.ovr >= 86 && prestigeDiff <= -16 && (buyer.goldenRoadCount ?? 0) === 0 && buyer.strength < 85) {
-      const detail = `${player.ign} (OVR ${Math.round(player.ovr)}) não troca a ${seller.region} pela ${buyer.region} sem um elenco de nível mundial.`;
+      const sellerDisplay = seller.region === "BR" ? "CBLOL" : seller.region;
+      const buyerDisplay = buyer.region === "BR" ? "CBLOL" : buyer.region;
+      const fromLeague = sellerDisplay === "CBLOL" ? `o ${sellerDisplay}` : `a ${sellerDisplay}`;
+      const toLeague = buyerDisplay === "CBLOL" ? `pelo ${buyerDisplay}` : `pela ${buyerDisplay}`;
+      const detail = `${player.ign} (OVR ${Math.round(player.ovr)}) não troca ${fromLeague} ${toLeague} sem um elenco de nível mundial.`;
       return {
         blocked: true,
         headline: "Recusa por Diferença de Prestígio da Liga",
-        quote: `"Agradeço o esforço da ${buyer.name}, mas nesta fase da carreira não vou trocar a ${seller.region} pela ${buyer.region}."`,
+        quote: `"Agradeço o esforço da ${buyer.name}, mas nesta fase da carreira não vou trocar ${fromLeague} ${toLeague}."`,
         primaryReason: detail,
         suggestion: "Eleve a força/títulos do elenco ou mire estrelas insatisfeitas/em fim de contrato.",
         reasons: [{ label: "Queda de Prestígio da Liga", impact: "negative", points: -100, detail, isHardBlocker: true }],
