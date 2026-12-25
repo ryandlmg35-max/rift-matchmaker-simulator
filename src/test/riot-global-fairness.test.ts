@@ -211,4 +211,82 @@ describe("Justiça e coerência do Conselho Global da Riot", () => {
     expect(localRefund.actionType).toBe("repeal_sanction");
     expect(localRefund.refundK).toBe(2000);
   });
+
+  it("blocks absurd fines/sanctions for sporting dominance or high winrate while allowing real rule infractions", () => {
+    const champs: Championship[] = [
+      {
+        id: "cblol",
+        name: "CBLOL",
+        game: "lol",
+        region: "CBLOL",
+        teams: [
+          {
+            id: "t-kbm",
+            name: "KaBuM! Esports",
+            tag: "KBM",
+            region: "CBLOL",
+            roster: makeRoster(["top", "jungle", "mid", "adc", "support"]),
+          },
+        ],
+        phases: [],
+        updatedAt: 1,
+      },
+    ];
+    const currentRules: RiotGlobalState = {
+      importCap: 2,
+      metaMode: "normal",
+      taxMultiplier: 1,
+      bannedClubs: {},
+      decrees: [],
+    };
+    const career: CareerLedger = {
+      lol: {},
+      cs2: {},
+      seen: {},
+      riotGlobal: currentRules,
+    };
+
+    // Relatório do ecossistema não deve mais sinalizar taxa de vitórias alta como anomalia
+    const report = buildFairRiotEcosystemReport({
+      championships: champs,
+      career,
+      game: "lol",
+    });
+    expect(report).not.toMatch(/dominando de forma extrema/i);
+
+    // Se a IA tentar multar por "domínio abusivo" / "86% de vitórias" / "monopólio técnico", é bloqueado!
+    const blockedDominance = enforceFairRiotDecree({
+      decree: {
+        title: "SANÇÃO POR DOMÍNIO ABUSIVO NO CBLOL",
+        statement:
+          "A KaBuM! Esports apresentou uma taxa de vitórias de 86%, excedendo os limites de equilíbrio competitivo regional. Aplicamos multa financeira para mitigar o impacto do monopólio técnico e incentivar a paridade.",
+        actionType: "fine_club",
+        summaryEffect: "Multa de 1550k aplicada à KaBuM! Esports por domínio abusivo.",
+        targetClubName: "KaBuM! Esports",
+        fineK: 1550,
+      },
+      currentRules,
+      championships: champs,
+      career,
+      game: "lol",
+    });
+    expect(blockedDominance.actionType).toBe("status_quo");
+
+    // Já uma multa por infração real (excesso de estrangeiros) continua sendo permitida
+    const validImportFine = enforceFairRiotDecree({
+      decree: {
+        title: "Infração ao Limite de Imports",
+        statement: "O clube escalou 3 estrangeiros acima do teto de 2 imports titulares.",
+        actionType: "fine_club",
+        summaryEffect: "Multa por violação do limite de imports",
+        targetClubName: "KaBuM! Esports",
+        fineK: 800,
+      },
+      currentRules,
+      championships: champs,
+      career,
+      game: "lol",
+    });
+    expect(validImportFine.actionType).toBe("fine_club");
+  });
 });

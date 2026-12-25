@@ -10,7 +10,6 @@ import type {
 } from "./types";
 import { ensureRoster, pickStarters, playerOverall } from "./players";
 import { getLocalIdentityStatus } from "./transfers";
-import { seasonRecords } from "./momentum";
 
 const ALL_ROLES: PlayerRole[] = ["top", "jungle", "mid", "adc", "support"];
 
@@ -136,14 +135,12 @@ export function buildFairRiotEcosystemReport(params: {
   const { championships, career, game, triggerReason } = params;
   const sameGame = championships.filter((c) => (c.game ?? "lol") === game);
   const heavyImports: string[] = [];
-  const dominantTeams: string[] = [];
   const incompleteRosters: string[] = [];
   const spotlightClubs: string[] = [];
   const seenTeams = new Set<string>();
   const bannedMap = career.riotGlobal?.bannedClubs ?? {};
 
   for (const c of sameGame) {
-    const rec = seasonRecords(c.phases);
     let pickedFromLeague = 0;
     for (const t of c.teams) {
       const key = normClub(t.name);
@@ -171,10 +168,6 @@ export function buildFairRiotEcosystemReport(params: {
           pickedFromLeague++;
         }
       }
-      const r = rec.get(t.id);
-      if (r && r.played >= 6 && r.winRate >= 0.82) {
-        dominantTeams.push(`${t.name} (${c.name}: ${r.w}V-${r.l}D)`);
-      }
     }
   }
 
@@ -194,9 +187,6 @@ export function buildFairRiotEcosystemReport(params: {
     lines.push(`- Clubes com excesso de estrangeiros (3+ imports): ${heavyImports.slice(0, 8).join("; ")}`);
   } else {
     lines.push("- Nenhum clube violando o limite de estrangeiros no momento.");
-  }
-  if (dominantTeams.length > 0) {
-    lines.push(`- Clubes dominando de forma extrema (>82% vitórias): ${dominantTeams.slice(0, 6).join("; ")}`);
   }
 
   const controlled = career.controlledClub;
@@ -245,11 +235,32 @@ function looksLikeBanOrRosterReliefPetition(petition: string): boolean {
   );
 }
 
+function looksLikeSportingDominancePunishment(
+  decree: Omit<RiotDecree, "id" | "createdAt">,
+): boolean {
+  const text = `${decree.title ?? ""} ${decree.statement ?? ""} ${decree.summaryEffect ?? ""}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  // Se cita infração real de regulamento (imports, poaching, fraude, aposta, elenco ilegal), não é punição por vitória
+  const citesRealRuleInfraction =
+    /(import|estrangeir|poaching|aliciamento|fraude|match.?fixing|aposta|manipulac|salari|ffp|fair play financeiro|contrato irregular)/i.test(
+      text,
+    );
+  if (citesRealRuleInfraction) return false;
+
+  return /(dominio abusivo|dominio excessivo|dominio extremo|monopolio tecnico|monopolio competitivo|monopolio esportivo|taxa de vitorias|winrate|win rate|vencer demais|ganhar demais|excedendo os limites de equilibrio|equilibrio competitivo|paridade competitiva|incentivar a paridade|hegemonia|superioridade tecnica|invencibilidade|vitorias consecutivas)/i.test(
+    text,
+  );
+}
+
 /**
  * Garante coerência e justiça nas decisões do Conselho Global (tanto via IA quanto local):
  * 1) Jamais retaliar com multa/sanção contra o clube que apenas enviou uma petição.
  * 2) Clube banido com < 5 jogadores que pede liberação SEMPRE recebe revogação ou licença emergencial.
  * 3) Nunca aplicar transfer_ban em um clube que já está com < 5 jogadores.
+ * 4) NUNCA punir um clube por mérito esportivo (vencer muito, alta taxa de vitórias, "domínio abusivo").
  */
 export function enforceFairRiotDecree(params: {
   decree: Omit<RiotDecree, "id" | "createdAt">;
@@ -330,6 +341,17 @@ export function enforceFairRiotDecree(params: {
         targetClubName: decree.targetClubName,
       };
     }
+  }
+
+  // REGRA 4: Jamais punir um clube por mérito esportivo (vencer jogos, alta taxa de vitórias, "domínio abusivo")!
+  if (PUNITIVE_ACTIONS.has(decree.actionType) && looksLikeSportingDominancePunishment(decree)) {
+    return {
+      title: "Parecer do Conselho: Mérito Esportivo Respeitado",
+      statement:
+        "O Conselho verificou o cenário competitivo e confirmou que não há infração regulamentar. Vencer partidas e liderar a liga dentro das regras é mérito esportivo legítimo e jamais gera multa ou sanção.",
+      actionType: "status_quo",
+      summaryEffect: "Nenhuma infração — mérito esportivo mantido sem punição",
+    };
   }
 
   return decree;
