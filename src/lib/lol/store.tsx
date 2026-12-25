@@ -116,6 +116,11 @@ import {
   revertPlayerDeltas,
   stripDerivedRoster,
 } from "./players";
+import {
+  applyClubPointsDelta,
+  decayClubPoints,
+  recalibrateZeroedClubRankingV3,
+} from "./club-ranking";
 import { classifyLoLIntlTournament, extractSeasonYear, playerGoatKey } from "./goats";
 import {
   advanceChampionshipWithGlobalMarket,
@@ -501,14 +506,14 @@ export function creditMatch(
     lossPoints = isPlayoff ? 3 : 4;
   }
 
-  w.points = Math.max(0, w.points + winPoints);
+  w.points = applyClubPointsDelta(w.points, winPoints);
   w.wins += 1;
   w.played += 1;
   w.tag = w.tag ?? winner.tag;
   w.logo = w.logo ?? winner.logo;
   w.region = w.region ?? winner.region;
   const l = { ...ensure(loser) };
-  l.points = Math.max(0, l.points - lossPoints);
+  l.points = applyClubPointsDelta(l.points, -lossPoints);
   l.losses += 1;
   l.played += 1;
   l.tag = l.tag ?? loser.tag;
@@ -681,11 +686,11 @@ function creditBonus(
       const decayFactor = 0.72;
       for (const [k, row] of Object.entries(table)) {
         if (isIntl) {
-          table[k] = { ...row, points: Math.max(0, Math.round(row.points * decayFactor)) };
+          table[k] = { ...row, points: decayClubPoints(row.points, decayFactor) };
         } else if (champRegionNorm && champRegionNorm !== "OUTROS") {
           const rowReg = normalizeRegion(row.region || inferTeamRegion(row.name));
           if (rowReg === champRegionNorm) {
-            table[k] = { ...row, points: Math.max(0, Math.round(row.points * decayFactor)) };
+            table[k] = { ...row, points: decayClubPoints(row.points, decayFactor) };
           }
         }
       }
@@ -698,7 +703,7 @@ function creditBonus(
 
     // Internacional vale o triplo (3x) do título local: +45 pts vs +15 pts
     const creditPts = isIntl ? 45 : 15;
-    entry.points = Math.max(0, entry.points + creditPts);
+    entry.points = applyClubPointsDelta(entry.points, creditPts);
     entry.titles += 1;
     // Registra na lista de títulos (alimento do pódio permanente).
     next.titles = [
@@ -717,7 +722,7 @@ function creditBonus(
   } else {
     // Vice-campeão: internacional vale o triplo (3x) do local: +24 pts vs +8 pts
     const creditPts = isIntl ? 24 : 8;
-    entry.points = Math.max(0, entry.points + creditPts);
+    entry.points = applyClubPointsDelta(entry.points, creditPts);
   }
   // Seleções da Copa do Mundo vão apenas para o Pódio (next.titles), nunca para o ranking de clubes
   if (!isWorldCupChamp(c)) {
@@ -875,7 +880,7 @@ function normalizeCareerLedger(ledger: CareerLedger): CareerLedger {
         table[normKey(row.name)] = {
           ...row,
           titles: uniqueTitles,
-          points: Math.max(0, row.points - pointsLost),
+          points: applyClubPointsDelta(row.points, -pointsLost),
         };
       }
     }
@@ -2625,12 +2630,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         };
       };
       if (!window.localStorage.getItem(CAREER_SEED_FLAG)) {
-        setCareer(recalibrateClubRankingV2(stripRealLifeSeedTitles(seedCs2IfEmpty(seedCareer(next)))));
+        setCareer(
+          recalibrateZeroedClubRankingV3(
+            recalibrateClubRankingV2(stripRealLifeSeedTitles(seedCs2IfEmpty(seedCareer(next)))),
+          ),
+        );
         window.localStorage.setItem(CAREER_SEED_FLAG, "1");
       } else {
         setCareer(
-          recalibrateClubRankingV2(
-            stripRealLifeSeedTitles(seedCs2IfEmpty(backfillIntlHistory(loadCareer(), next))),
+          recalibrateZeroedClubRankingV3(
+            recalibrateClubRankingV2(
+              stripRealLifeSeedTitles(seedCs2IfEmpty(backfillIntlHistory(loadCareer(), next))),
+            ),
           ),
         );
       }
@@ -6112,7 +6123,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               ...(nextGameTable ?? {}),
               [tKey]: {
                 ...existing,
-                points: Math.max(0, existing.points - pts),
+                points: applyClubPointsDelta(existing.points, -pts),
               },
             };
           }

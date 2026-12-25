@@ -929,7 +929,15 @@ function RankingPage() {
                         </span>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-center font-display text-xl text-bone">
+                    <td
+                      className={`px-4 py-3 text-center font-display text-xl ${
+                        stats.points < 0
+                          ? "text-red-400"
+                          : stats.points > 0
+                            ? "text-bone"
+                            : "text-muted-foreground"
+                      }`}
+                    >
                       {stats.points}
                     </td>
                     <td className="px-4 py-3 text-center text-sm font-bold text-gold">

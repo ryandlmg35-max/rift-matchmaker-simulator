@@ -561,7 +561,7 @@ export function getOfficialRegionRanking(
       latestEdCoef: null,
       prevEdCoef: null,
     };
-    entry.points += stats.points ?? 0;
+    entry.points += Math.max(0, stats.points ?? 0);
     entry.titles += stats.titles ?? 0;
     entry.teamsCount += 1;
     statsMap.set(reg, entry);

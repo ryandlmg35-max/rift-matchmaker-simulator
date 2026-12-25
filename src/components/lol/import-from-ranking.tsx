@@ -262,7 +262,13 @@ export function ImportFromRanking({
                           </span>
                         </div>
                         <div className="shrink-0 text-right">
-                          <div className="font-mono text-sm font-bold text-gold">{t.points} pts</div>
+                          <div
+                            className={`font-mono text-sm font-bold ${
+                              t.points < 0 ? "text-red-400" : "text-gold"
+                            }`}
+                          >
+                            {t.points} pts
+                          </div>
                           <div className="text-[9px] uppercase tracking-widest text-muted-foreground">
                             {t.titles > 0 ? `${t.titles}🏆` : ""} · {t.wins}V-{t.losses}D · ELO {Math.round(rating)}
                           </div>
