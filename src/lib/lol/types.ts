@@ -644,6 +644,45 @@ export interface RetiredPlayerRecord {
   replacementKind?: "sub" | "rookie";
 }
 
+export interface ScrimPlayerGain {
+  playerId: string;
+  ign: string;
+  role: PlayerRole;
+  ovrDelta: number;
+  attrHighlights: string[];
+}
+
+export interface ScrimTeamSummary {
+  teamId: string;
+  teamName: string;
+  teamTag: string;
+  region?: string;
+  regionRank?: number | null;
+  ovrBefore: number;
+  ovrAfter: number;
+  synergyDelta: number;
+  formDelta: number;
+  playerGains: ScrimPlayerGain[];
+}
+
+export interface ScrimLogEntry {
+  id: string;
+  at: string;
+  division: 1 | 2;
+  isInternational: boolean;
+  blockLabel?: string;
+  status: "completed" | "declined";
+  inviter: ScrimTeamSummary;
+  invitee: ScrimTeamSummary;
+  /** Placar do bloco de treinos (ex: 3–2 ou 4–1) quando concluído. */
+  scoreInviter?: number;
+  scoreInvitee?: number;
+  /** Motivo da aceitação ou recusa (considerando Hall da Fama, região e OVR). */
+  decisionReason: string;
+  /** Qualidade competitiva do treino ("high" | "medium" | "low"). */
+  quality?: "high" | "medium" | "low";
+}
+
 export interface Championship {
   id: string;
   name: string;
@@ -686,6 +725,10 @@ export interface Championship {
   momentum?: Record<string, MomentumState>;
   /** Log de eventos narrativos de momentum (mais recentes primeiro). */
   momentumLog?: MomentumEvent[];
+  /** Log de treinos (scrims) realizados e convites recusados durante o campeonato (mais recentes primeiro). */
+  scrimLog?: ScrimLogEntry[];
+  /** Se true (ou undefined = padrão ativo), roda blocos de treino automaticamente entre rodadas simuladas. */
+  autoScrims?: boolean;
   /**
    * Times removidos do campeonato — a identidade fica arquivada para que a
    * HISTÓRIA (títulos, ranking, confrontos antigos) não suma quando um time

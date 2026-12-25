@@ -8,6 +8,7 @@ import {
   BookOpen,
   CalendarPlus,
   Download,
+  Dumbbell,
   Globe,
   Info,
   Medal,
@@ -38,6 +39,7 @@ import { ConfirmDialog } from "@/components/lol/confirm-dialog";
 import { useConfirm } from "@/components/lol/use-confirm";
 import { PromotionSection } from "@/components/lol/promotion-section";
 import { MomentumPanel } from "@/components/lol/momentum-panel";
+import { ScrimLogDrawer } from "@/components/lol/scrim-log-drawer";
 import { SwissStageView } from "@/components/lol/swiss-stage-view";
 import { ChampionCelebrationModal } from "@/components/lol/champion-celebration-modal";
 import { LiveFinalModal } from "@/components/lol/live-final-modal";
@@ -110,6 +112,10 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     saveChampionToHistory,
     seedPhaseTeams,
     syncChampionshipRosters,
+    runScrimBlock,
+    inviteScrim,
+    toggleAutoScrims,
+    clearScrimLog,
     redrawSwiss,
     championships,
     career,
@@ -140,6 +146,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
   const [pressConferenceOpen, setPressConferenceOpen] = useState(false);
   const [selectedTeamProfile, setSelectedTeamProfile] = useState<Team | null>(null);
   const [showAllLeagueHistory, setShowAllLeagueHistory] = useState(false);
+  const [scrimLogOpen, setScrimLogOpen] = useState(false);
 
   const [activeDivision, setActiveDivision] = useState<1 | 2>(1);
 
@@ -1057,6 +1064,24 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
               }`}
             >
               🔥 Mídia &amp; Drama
+            </button>
+            <button
+              type="button"
+              onClick={() => setScrimLogOpen((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
+                scrimLogOpen
+                  ? "bg-emerald-600 text-white shadow-[0_0_14px_rgba(16,185,129,0.4)]"
+                  : "border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+              }`}
+              title="Abrir ou fechar o log lateral de treinos (scrims) e evolução"
+            >
+              <Dumbbell className="h-3.5 w-3.5" />
+              Treinos
+              {(championship.scrimLog?.length ?? 0) > 0 ? (
+                <span className="rounded bg-black/35 px-1.5 py-0.2 font-mono text-[10px]">
+                  {championship.scrimLog?.length}
+                </span>
+              ) : null}
             </button>
             {poolPhases.length === 0 ? (
               <span className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-1.5 text-xs uppercase tracking-widest text-muted-foreground">
@@ -2236,6 +2261,25 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
 
       {/* Painel lateral da Janela de Transferências (substitui o chat de mídia ao vivo) */}
       <TransferWindowFeed championship={championship} isInternational={isIntl} />
+
+      {/* Log lateral de Treinos / Scrims (só aparece quando o usuário abrir) */}
+      <ScrimLogDrawer
+        open={scrimLogOpen}
+        onClose={() => setScrimLogOpen(false)}
+        championship={championship}
+        career={career}
+        division={activeDivision}
+        isInternational={isIntl}
+        poolTeams={poolTeams}
+        poolPhases={poolPhases}
+        currentPhaseName={currentPhase?.name}
+        onRunScrimBlock={(label) => runScrimBlock(championship.id, activeDivision, label)}
+        onInviteScrim={(inviterId, inviteeId, label) =>
+          inviteScrim(championship.id, activeDivision, inviterId, inviteeId, label)
+        }
+        onToggleAutoScrims={(enabled) => toggleAutoScrims(championship.id, enabled)}
+        onClearLog={() => clearScrimLog(championship.id)}
+      />
     </div>
   );
 }

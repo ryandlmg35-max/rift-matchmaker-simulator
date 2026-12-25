@@ -27,10 +27,12 @@ import type {
   PromotionRecord,
   RiotDecree,
   RiotGlobalState,
+  ScrimLogEntry,
   SerieB,
   SwissConfig,
   Team,
 } from "./types";
+import { runChampionshipScrimBlock, runSingleScrimInvite } from "./scrims";
 import {
   automaticPlayInAdvanceCount,
   adaptPlayoffConfig,
@@ -1262,6 +1264,24 @@ interface StoreCtx {
   seedPhaseTeams: (championshipId: string, phaseId: string) => void;
   /** Sincroniza os elencos de um campeonato (ex.: internacional / 3 stages) a partir das ligas regionais ativas. */
   syncChampionshipRosters: (championshipId: string) => number;
+  /** Roda um bloco completo de treinos (scrims) entre os times do campeonato/divisão. */
+  runScrimBlock: (
+    championshipId: string,
+    division: Division,
+    blockLabel?: string,
+  ) => ScrimLogEntry[];
+  /** Envia um convite individual de treino de um time para outro do mesmo campeonato/divisão. */
+  inviteScrim: (
+    championshipId: string,
+    division: Division,
+    inviterTeamId: string,
+    inviteeTeamId: string,
+    blockLabel?: string,
+  ) => ScrimLogEntry | null;
+  /** Ativa/desativa treinos automáticos entre rodadas simuladas. */
+  toggleAutoScrims: (championshipId: string, enabled: boolean) => void;
+  /** Limpa o histórico do log de treinos de um campeonato. */
+  clearScrimLog: (championshipId: string) => void;
   updateTeam: (championshipId: string, team: Team) => void;
   /** Atualiza o elenco de um time em todos os campeonatos do mesmo jogo (contratação/demissão manual). */
   controlTeamRoster: (
@@ -1566,6 +1586,7 @@ function storableChampionship(c: Championship): Championship {
     teams: c.teams.map(stripDerivedRoster),
     phases: c.phases.map(prunePhaseForStorage),
     momentumLog: c.momentumLog ? c.momentumLog.slice(0, 30) : undefined,
+    scrimLog: c.scrimLog ? c.scrimLog.slice(0, 60) : undefined,
     transferHistory: c.transferHistory ? c.transferHistory.slice(0, 35) : undefined,
     retiredPlayers: c.retiredPlayers ? c.retiredPlayers.slice(0, 50) : undefined,
     history: c.history?.map((h) => ({ ...h, teamLogo: cleanLogo(h.teamName, h.teamLogo) })),
@@ -3431,6 +3452,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                   }
                 }
               }
+            }
+          }
+          // Treino automático discreto entre rodadas simuladas (quando habilitado)
+          if (updated.autoScrims !== false && results.length >= 2) {
+            const isIntl = isInternationalChamp(updated);
+            const activePhaseName = divisionPhases(updated, division).find(
+              (p) => p.id === phaseId,
+            )?.name;
+            const poolCount = divisionTeams(updated, division).length;
+            if (poolCount >= 2) {
+              const scrimRes = runChampionshipScrimBlock({
+                championship: updated,
+                career: careerRef.current,
+                division,
+                isInternational: isIntl,
+                blockLabel: activePhaseName ? `Treino · ${activePhaseName}` : "Treino da rodada",
+                maxSessions: Math.min(3, Math.max(1, Math.floor(poolCount / 2))),
+              });
+              updated = scrimRes.championship;
             }
           }
           return updated;
@@ -6775,6 +6815,66 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     saveChampionToHistory,
   ]);
 
+  const runScrimBlock: StoreCtx["runScrimBlock"] = useCallback(
+    (championshipId, division, blockLabel) => {
+      const current = championshipsRef.current.find((c) => c.id === championshipId);
+      if (!current) return [];
+      const isIntl = isInternationalChamp(current);
+      const res = runChampionshipScrimBlock({
+        championship: current,
+        career: careerRef.current,
+        division,
+        isInternational: isIntl,
+        blockLabel,
+      });
+      if (res.entries.length > 0) {
+        setChampionships((prev) => {
+          const nextList = prev.map((c) => (c.id === championshipId ? res.championship : c));
+          return syncTeamRostersAcrossChampionships(nextList, res.championship);
+        });
+      }
+      return res.entries;
+    },
+    [],
+  );
+
+  const inviteScrim: StoreCtx["inviteScrim"] = useCallback(
+    (championshipId, division, inviterTeamId, inviteeTeamId, blockLabel) => {
+      const current = championshipsRef.current.find((c) => c.id === championshipId);
+      if (!current) return null;
+      const isIntl = isInternationalChamp(current);
+      const res = runSingleScrimInvite({
+        championship: current,
+        career: careerRef.current,
+        division,
+        isInternational: isIntl,
+        inviterTeamId,
+        inviteeTeamId,
+        blockLabel,
+      });
+      if (res.entry) {
+        setChampionships((prev) => {
+          const nextList = prev.map((c) => (c.id === championshipId ? res.championship : c));
+          return syncTeamRostersAcrossChampionships(nextList, res.championship);
+        });
+      }
+      return res.entry;
+    },
+    [],
+  );
+
+  const toggleAutoScrims: StoreCtx["toggleAutoScrims"] = useCallback((championshipId, enabled) => {
+    setChampionships((prev) =>
+      prev.map((c) => (c.id === championshipId ? { ...c, autoScrims: enabled } : c)),
+    );
+  }, []);
+
+  const clearScrimLog: StoreCtx["clearScrimLog"] = useCallback((championshipId) => {
+    setChampionships((prev) =>
+      prev.map((c) => (c.id === championshipId ? { ...c, scrimLog: [] } : c)),
+    );
+  }, []);
+
   const value = useMemo<StoreCtx>(
     () => ({
       championships,
@@ -6798,6 +6898,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       advanceToPhase,
       seedPhaseTeams,
       syncChampionshipRosters,
+      runScrimBlock,
+      inviteScrim,
+      toggleAutoScrims,
+      clearScrimLog,
       redrawSwiss,
       updateTeam,
       controlTeamRoster,
@@ -6885,6 +6989,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       advanceToPhase,
       seedPhaseTeams,
       syncChampionshipRosters,
+      runScrimBlock,
+      inviteScrim,
+      toggleAutoScrims,
+      clearScrimLog,
       redrawSwiss,
       updateTeam,
       controlTeamRoster,
