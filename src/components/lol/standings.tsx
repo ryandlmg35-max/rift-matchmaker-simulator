@@ -76,188 +76,249 @@ export const StandingsTable = memo(function StandingsTable({
   }, [rows, relegateSet, qualifySlots, franchiseActive, teamById, franchise]);
   const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null);
 
+  const showQualifyCutoff = qualifySlots > 0 && qualifySlots < rows.length;
+  const firstRelegateIdx =
+    !franchiseActive && relegateRowIds.size > 0
+      ? rows.findIndex((r, idx) => !(qualifySlots > 0 && idx < qualifySlots) && relegateRowIds.has(r.teamId))
+      : -1;
+
   return (
-    <div className="noise-layer border-2 border-ink bg-card shadow-[4px_4px_0_0_var(--blood)]">
-      <div className="flex items-center justify-between border-b-2 border-ink bg-blood px-4 py-2 text-bone">
-        <h3 className="font-display text-lg uppercase tracking-widest">{group.name}</h3>
+    <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#0e1118] shadow-[0_14px_38px_-14px_rgba(0,0,0,0.85)]">
+      {/* Faixa superior estilo broadcast */}
+      <div className="flex items-center justify-between border-b border-white/10 bg-gradient-to-r from-[#8f1d24] via-[#7c1920] to-[#561116] px-4 py-2.5 text-white">
+        <h3 className="font-display text-base font-extrabold uppercase tracking-[0.14em] sm:text-lg">
+          {group.name}
+        </h3>
         <span
-          className="font-display text-xs uppercase tracking-widest opacity-80"
+          className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-white/75"
           title="Critérios de desempate: 1º Confronto Direto (H2H) · 2º Saldo de Mapas · 3º Força das Vitórias"
         >
           Classificação · H2H / SG
         </span>
       </div>
-      <table className="w-full">
-        <thead className="bg-ink text-bone">
-          <tr className="text-[10px] uppercase tracking-widest">
-            <th className="w-8 px-2 py-2 text-left">#</th>
-            <th className="px-3 py-2 text-left">Time</th>
-            <th className="w-12 px-1 py-2 text-center text-gold">V</th>
-            <th className="w-12 px-1 py-2 text-center text-blood">D</th>
-            <th className="w-24 px-2 py-2 text-center">Forma</th>
-            <th
-              className="w-10 px-1 py-2 text-center text-gold"
-              title="Força do elenco (média dos titulares, curva de idade aplicada)"
-            >
-              EL
-            </th>
-            <th className="w-16 px-2 py-2 text-center">%</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => {
-            const t = teamById[r.teamId];
-            const teamStrength = rosterStrength(t?.roster);
-            const inQualify = qualifySlots > 0 && i < qualifySlots;
-            const inRelegate = !inQualify && relegateRowIds.has(r.teamId);
-            const isFixedFranchise = franchiseActive && !!t && isFranchiseTeam(t, franchise);
-            const isExpanded = expandedTeamId === r.teamId;
-            return (
-              <Fragment key={r.teamId}>
-                <tr
-                  onClick={() => setExpandedTeamId(isExpanded ? null : r.teamId)}
-                  className={`cursor-pointer border-t border-ink/60 transition-colors ${
-                    inQualify ? "bg-gold/8" : inRelegate ? "bg-blood/15" : "odd:bg-black/20"
-                  } hover:bg-blood/15`}
-                >
-                  <td className="px-2 py-2">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`h-full w-1.5 self-stretch ${
-                          inQualify ? "bg-gold" : inRelegate ? "bg-blood" : "bg-border"
-                        }`}
-                        style={{ minHeight: 24 }}
-                      />
-                      <span
-                        className={`font-display text-lg ${
-                          inQualify
-                            ? "text-gold"
-                            : inRelegate
-                              ? "text-blood"
-                              : "text-muted-foreground"
-                        }`}
-                      >
-                        {i + 1}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-3 py-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <TeamLogo team={t} size={26} />
-                        <div className="flex flex-col leading-tight">
-                          <span className="inline-flex items-center gap-1.5 font-display text-base uppercase tracking-wider text-bone">
-                            {t?.name}
-                            {(() => {
-                              const gr = t?.name
-                                ? goldenRoadByTeam.get(t.name.trim().toLowerCase())
-                                : undefined;
-                              if (!gr || gr.length === 0) return null;
-                              return (
-                                <span
-                                  title={`✨ Imortal da Golden Road (${gr.map((r) => r.year).join(", ")}) — Venceu 2 Splits + MSI + Worlds no mesmo ano`}
-                                  className="rounded border border-gold/70 bg-gradient-to-r from-amber-500/25 via-yellow-400/25 to-amber-500/25 px-1.5 py-0.5 font-mono text-[9px] font-black uppercase tracking-wider text-gold shadow-[0_0_8px_rgba(234,179,8,0.35)]"
-                                >
-                                  ✨ GR{gr.length > 1 ? ` ×${gr.length}` : ""}
-                                </span>
-                              );
-                            })()}
+
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[540px] border-collapse">
+          <thead>
+            <tr className="border-b border-white/[0.06] bg-[#0a0d13] font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+              <th className="w-11 py-2.5 pl-3 pr-1 text-left">#</th>
+              <th className="px-3 py-2.5 text-left">Time</th>
+              <th className="w-11 px-1 py-2.5 text-center text-[#e5bf52]">V</th>
+              <th className="w-11 px-1 py-2.5 text-center text-[#e05252]">D</th>
+              <th className="w-28 px-2 py-2.5 text-center">Forma</th>
+              <th
+                className="w-12 px-1 py-2.5 text-center text-slate-300"
+                title="Força do elenco (média dos titulares, curva de idade aplicada)"
+              >
+                EL
+              </th>
+              <th className="w-14 py-2.5 pl-1 pr-3 text-right">%</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => {
+              const t = teamById[r.teamId];
+              const teamStrength = rosterStrength(t?.roster);
+              const inQualify = qualifySlots > 0 && i < qualifySlots;
+              const inRelegate = !inQualify && relegateRowIds.has(r.teamId);
+              const isFixedFranchise = franchiseActive && !!t && isFranchiseTeam(t, franchise);
+              const isExpanded = expandedTeamId === r.teamId;
+              const isQualifyCutoffRow = showQualifyCutoff && i === qualifySlots - 1;
+              const showRelegateHeaderBefore = firstRelegateIdx > 0 && i === firstRelegateIdx;
+
+              return (
+                <Fragment key={r.teamId}>
+                  {showRelegateHeaderBefore ? (
+                    <tr className="pointer-events-none bg-[#0b0d13]">
+                      <td colSpan={7} className="px-4 py-1.5">
+                        <div className="flex items-center gap-3">
+                          <div className="h-px flex-1 bg-gradient-to-r from-transparent via-rose-500/45 to-rose-500/60" />
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/45 bg-[#1b0e12] px-3 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-rose-400">
+                            ▼ Zona de Rebaixamento ({relegateRowIds.size})
                           </span>
-                          <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
-                            {t?.tag}
-                          </span>
+                          <div className="h-px flex-1 bg-gradient-to-l from-transparent via-rose-500/45 to-rose-500/60" />
                         </div>
-                        {isFixedFranchise ? (
-                          <span
-                            className="ml-1 rounded border border-emerald-500/45 bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-emerald-300"
-                            title="Vaga fixa (franquia protegida contra rebaixamento)"
-                          >
-                            🛡️ Fixo
-                          </span>
-                        ) : franchiseActive ? (
-                          <span
-                            className="ml-1 rounded border border-border/60 bg-black/40 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-muted-foreground"
-                            title="Vaga convidada (disputa permanência com o Tier 2)"
-                          >
-                            Tier 2
-                          </span>
-                        ) : null}
-                        {classification?.[r.teamId] === "qualified" ? (
-                          <span className="ml-1 border border-emerald-500/70 bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-widest text-emerald-300">
-                            Classificado
-                          </span>
-                        ) : null}
-                        {classification?.[r.teamId] === "eliminated" ? (
-                          <span className="ml-1 border border-blood/70 bg-blood/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-widest text-blood">
-                            Eliminado
-                          </span>
-                        ) : null}
-                      </div>
-                      <span
-                        className="shrink-0 rounded border border-border/60 bg-black/40 p-1 text-muted-foreground transition-colors hover:border-gold/60 hover:text-gold"
-                        title={isExpanded ? "Ocultar elenco" : "Ver elenco completo"}
-                      >
-                        {isExpanded ? (
-                          <ChevronUp className="h-3.5 w-3.5 text-gold" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        )}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-1 py-2 text-center font-display text-lg text-gold">{r.w}</td>
-                  <td className="px-1 py-2 text-center font-display text-lg text-blood">{r.l}</td>
-                  <td className="px-2 py-2 text-center">
-                    <div className="flex items-center justify-center gap-0.5">
-                      {(last5?.[r.teamId] ?? []).map((res, j) => (
+                      </td>
+                    </tr>
+                  ) : null}
+
+                  <tr
+                    onClick={() => setExpandedTeamId(isExpanded ? null : r.teamId)}
+                    className={`group cursor-pointer border-t border-white/[0.045] transition-colors ${
+                      inQualify
+                        ? "bg-gradient-to-r from-[#241d11]/90 via-[#1a1610]/75 to-[#10131b]/70 hover:from-[#2f2616] hover:via-[#221d14] hover:to-[#161a25]"
+                        : inRelegate
+                          ? "bg-gradient-to-r from-[#261116]/85 via-[#1a1014]/70 to-[#10131b]/70 hover:from-[#32151c]"
+                          : "bg-[#0f131b] even:bg-[#121620] hover:bg-white/[0.045]"
+                    }`}
+                  >
+                    <td className="py-2.5 pl-2.5 pr-1">
+                      <div className="flex items-center gap-2.5">
                         <span
-                          key={j}
-                          className={`inline-block px-1 font-mono text-[10px] font-bold ${
-                            res === "W" ? "bg-emerald-500/80 text-black" : "bg-blood/80 text-bone"
+                          className={`h-6 w-[3px] shrink-0 rounded-full ${
+                            inQualify
+                              ? "bg-gradient-to-b from-[#f3d26a] to-[#c4962b]"
+                              : inRelegate
+                                ? "bg-gradient-to-b from-rose-400 to-rose-600"
+                                : "bg-white/10"
+                          }`}
+                        />
+                        <span
+                          className={`font-display text-base font-bold tabular-nums ${
+                            inQualify
+                              ? "text-[#e5bf52]"
+                              : inRelegate
+                                ? "text-rose-400"
+                                : "text-slate-400"
                           }`}
                         >
-                          {res}
+                          {i + 1}
                         </span>
-                      ))}
-                      {(last5?.[r.teamId] ?? []).length === 0 ? (
-                        <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
-                          —
+                      </div>
+                    </td>
+
+                    <td className="px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <TeamLogo team={t} size={26} />
+                          <div className="flex min-w-0 flex-col leading-tight">
+                            <span className="inline-flex items-center gap-1.5 truncate font-display text-sm font-bold uppercase tracking-[0.06em] text-slate-100 sm:text-[15px]">
+                              <span className="truncate">{t?.name}</span>
+                              {(() => {
+                                const gr = t?.name
+                                  ? goldenRoadByTeam.get(t.name.trim().toLowerCase())
+                                  : undefined;
+                                if (!gr || gr.length === 0) return null;
+                                return (
+                                  <span
+                                    title={`✨ Imortal da Golden Road (${gr.map((rec) => rec.year).join(", ")}) — Venceu 2 Splits + MSI + Worlds no mesmo ano`}
+                                    className="shrink-0 rounded border border-[#d4af37]/60 bg-gradient-to-r from-amber-500/20 via-yellow-400/20 to-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-black uppercase tracking-wider text-[#f2d06b] shadow-[0_0_8px_rgba(212,175,55,0.28)]"
+                                  >
+                                    ✨ GR{gr.length > 1 ? ` ×${gr.length}` : ""}
+                                  </span>
+                                );
+                              })()}
+                            </span>
+                            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500">
+                              {t?.tag}
+                            </span>
+                          </div>
+                          {isFixedFranchise ? (
+                            <span
+                              className="ml-1 shrink-0 rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-emerald-300"
+                              title="Vaga fixa (franquia protegida contra rebaixamento)"
+                            >
+                              🛡️ Fixo
+                            </span>
+                          ) : franchiseActive ? (
+                            <span
+                              className="ml-1 shrink-0 rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-slate-400"
+                              title="Vaga convidada (disputa permanência com o Tier 2)"
+                            >
+                              Tier 2
+                            </span>
+                          ) : null}
+                          {classification?.[r.teamId] === "qualified" ? (
+                            <span className="ml-1 shrink-0 rounded border border-emerald-500/50 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-emerald-300">
+                              Classificado
+                            </span>
+                          ) : null}
+                          {classification?.[r.teamId] === "eliminated" ? (
+                            <span className="ml-1 shrink-0 rounded border border-rose-500/50 bg-rose-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-rose-400">
+                              Eliminado
+                            </span>
+                          ) : null}
+                        </div>
+                        <span
+                          className="shrink-0 rounded-md border border-white/[0.06] bg-white/[0.03] p-1 text-slate-500 opacity-60 transition-all group-hover:border-[#d4af37]/40 group-hover:text-[#e5bf52] group-hover:opacity-100"
+                          title={isExpanded ? "Ocultar elenco" : "Ver elenco completo"}
+                        >
+                          {isExpanded ? (
+                            <ChevronUp className="h-3.5 w-3.5 text-[#e5bf52]" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          )}
                         </span>
-                      ) : null}
-                    </div>
-                  </td>
-                  <td
-                    className="px-1 py-2 text-center font-display text-sm tabular-nums text-bone"
-                    title={t ? `Elenco de ${t.name}` : undefined}
-                  >
-                    {teamStrength != null ? Math.round(teamStrength) : "—"}
-                  </td>
-                  <td className="px-2 py-2 text-center font-mono text-xs text-muted-foreground">
-                    {(r.pct * 100).toFixed(0)}%
-                  </td>
-                </tr>
-                {isExpanded ? (
-                  <tr className="border-t border-gold/30 bg-ink/80">
-                    <td colSpan={7} className="p-0">
-                      <TeamRosterInline team={t} />
+                      </div>
+                    </td>
+
+                    <td className="px-1 py-2.5 text-center font-mono text-sm font-bold tabular-nums text-[#e5bf52]">
+                      {r.w}
+                    </td>
+                    <td className="px-1 py-2.5 text-center font-mono text-sm font-bold tabular-nums text-[#e05252]">
+                      {r.l}
+                    </td>
+
+                    <td className="px-2 py-2.5 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        {(last5?.[r.teamId] ?? []).map((res, j) => (
+                          <span
+                            key={j}
+                            className={`inline-flex h-[18px] w-[18px] items-center justify-center rounded-[3px] font-mono text-[9px] font-black ${
+                              res === "W"
+                                ? "bg-emerald-500/90 text-slate-950"
+                                : "bg-rose-600/90 text-white"
+                            }`}
+                          >
+                            {res}
+                          </span>
+                        ))}
+                        {(last5?.[r.teamId] ?? []).length === 0 ? (
+                          <span className="font-mono text-[10px] text-slate-600">—</span>
+                        ) : null}
+                      </div>
+                    </td>
+
+                    <td
+                      className="px-1 py-2.5 text-center font-mono text-xs font-bold tabular-nums text-slate-200"
+                      title={t ? `Elenco de ${t.name}` : undefined}
+                    >
+                      {teamStrength != null ? Math.round(teamStrength) : "—"}
+                    </td>
+
+                    <td className="py-2.5 pl-1 pr-3 text-right font-mono text-xs font-medium tabular-nums text-slate-400">
+                      {(r.pct * 100).toFixed(0)}%
                     </td>
                   </tr>
-                ) : null}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
-      {qualifySlots > 0 ? (
-        <div className="border-t border-ink/60 bg-black/40 px-4 py-1.5 text-[10px] font-bold uppercase tracking-widest text-gold">
-          ▸ Top {qualifySlots} classifica
+
+                  {isExpanded ? (
+                    <tr className="border-t border-[#d4af37]/25 bg-[#0a0d13]">
+                      <td colSpan={7} className="p-0">
+                        <TeamRosterInline team={t} />
+                      </td>
+                    </tr>
+                  ) : null}
+
+                  {/* Linha divisória centralizada de classificação (igual broadcast) */}
+                  {isQualifyCutoffRow ? (
+                    <tr className="pointer-events-none bg-[#0b0e14]">
+                      <td colSpan={7} className="px-4 py-2">
+                        <div className="flex items-center gap-3">
+                          <div className="h-px flex-1 bg-gradient-to-r from-transparent via-[#d4af37]/40 to-[#d4af37]/65" />
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d4af37]/50 bg-[#17140d] px-3.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#e5bf52] shadow-[0_0_12px_rgba(212,175,55,0.16)]">
+                            ✦ Top {qualifySlots} classifica
+                          </span>
+                          <div className="h-px flex-1 bg-gradient-to-l from-transparent via-[#d4af37]/40 to-[#d4af37]/65" />
+                        </div>
+                      </td>
+                    </tr>
+                  ) : null}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Rodapé apenas se todos classificarem ou se for modo Franquias (rebaixamento não contíguo) */}
+      {qualifySlots > 0 && !showQualifyCutoff ? (
+        <div className="border-t border-white/[0.06] bg-[#0a0d13] px-4 py-2 text-center font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#e5bf52]">
+          ✦ Top {qualifySlots} classifica
         </div>
       ) : null}
-      {relegateRowIds.size > 0 ? (
-        <div className="border-t border-ink/60 bg-blood/20 px-4 py-1.5 text-[10px] font-bold uppercase tracking-widest text-blood">
-          {franchiseActive
-            ? `▼ Zona de rebaixamento direto — ${relegateRowIds.size} piores Convidados caem (Fixos 🛡️ imunes)`
-            : `▼ Zona de rebaixamento direto — ${relegateRowIds.size} últimos caem para a Série B`}
+      {relegateRowIds.size > 0 && franchiseActive ? (
+        <div className="border-t border-rose-500/20 bg-[#180d11] px-4 py-2 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-rose-400">
+          ▼ Zona de rebaixamento direto — {relegateRowIds.size} piores Convidados caem (Fixos 🛡️ imunes)
         </div>
       ) : null}
     </div>

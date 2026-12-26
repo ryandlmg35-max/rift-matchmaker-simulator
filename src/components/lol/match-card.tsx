@@ -26,6 +26,7 @@ function MatchCardComponent({
   phaseId,
   match,
   compact = false,
+  variant = "default",
   onSetResult,
   allTeams,
 }: {
@@ -35,6 +36,8 @@ function MatchCardComponent({
   phaseId: string;
   match: Match;
   compact?: boolean;
+  /** Estilo visual do card ("broadcast" = design escuro elegante da fase de grupos). */
+  variant?: "default" | "broadcast";
   /** Se informado, registra o resultado por aqui (ex.: play-in de promoção). */
   onSetResult?: (winnerId: string | null, score?: { a: number; b: number }) => void;
   /**
@@ -101,14 +104,24 @@ function MatchCardComponent({
   const winnerIsA = match.winnerId && match.winnerId === match.teamAId;
   const winnerIsB = match.winnerId && match.winnerId === match.teamBId;
 
-  const rowClass = (isWinner: boolean, isLoser: boolean, team?: { color?: string } | null) =>
-    `group relative flex items-center gap-2 border-l-4 px-3 py-2 text-sm font-semibold uppercase tracking-wide transition-all ${
-      isWinner
-        ? "bg-gold/95 text-ink border-l-ink"
-        : isLoser
-          ? "bg-black/60 text-muted-foreground/70 border-l-transparent line-through decoration-blood/70 decoration-2"
-          : "bg-card/80 text-bone border-l-transparent hover:bg-blood/20 hover:border-l-blood"
-    }`;
+  const isBroadcast = variant === "broadcast";
+
+  const rowClass = (isWinner: boolean, isLoser: boolean, _team?: { color?: string } | null) =>
+    isBroadcast
+      ? `group relative flex items-center gap-2 border-l-[3px] px-2.5 py-2 text-xs font-bold uppercase tracking-wider transition-all ${
+          isWinner
+            ? "border-l-[#e5bf52] bg-gradient-to-r from-[#261f11]/95 via-[#1b1710]/80 to-[#121620] text-[#f3d26a]"
+            : isLoser
+              ? "border-l-transparent bg-[#10131c] text-slate-500"
+              : "border-l-transparent bg-[#131722] text-slate-100 hover:bg-[#191f2e]"
+        }`
+      : `group relative flex items-center gap-2 border-l-4 px-3 py-2 text-sm font-semibold uppercase tracking-wide transition-all ${
+          isWinner
+            ? "bg-gold/95 text-ink border-l-ink"
+            : isLoser
+              ? "bg-black/60 text-muted-foreground/70 border-l-transparent line-through decoration-blood/70 decoration-2"
+              : "bg-card/80 text-bone border-l-transparent hover:bg-blood/20 hover:border-l-blood"
+        }`;
 
   const renderPicker = (slot: "A" | "B", current: Team | null) =>
     pickingSlot === slot ? (
@@ -122,7 +135,11 @@ function MatchCardComponent({
           setPickingSlot(null);
         }}
         title="Trocar time deste slot"
-        className="w-16 shrink-0 cursor-pointer border border-gold bg-ink text-center text-[10px] text-gold outline-none"
+        className={`w-16 shrink-0 cursor-pointer border text-center text-[10px] outline-none ${
+          isBroadcast
+            ? "rounded border-[#d4af37]/60 bg-[#0b0e14] text-[#e5bf52]"
+            : "border-gold bg-ink text-gold"
+        }`}
       >
         <option value="">⇄</option>
         {teams.map((t) => (
@@ -139,7 +156,11 @@ function MatchCardComponent({
           setPickingSlot(slot);
         }}
         title="Trocar time deste slot"
-        className="w-6 shrink-0 cursor-pointer border border-gold/40 bg-black/60 text-center text-[10px] text-gold/90 hover:border-gold"
+        className={`w-6 shrink-0 cursor-pointer border text-center text-[10px] transition-colors ${
+          isBroadcast
+            ? "rounded border-white/10 bg-white/[0.03] text-slate-500 hover:border-[#d4af37]/50 hover:text-[#e5bf52]"
+            : "border-gold/40 bg-black/60 text-gold/90 hover:border-gold"
+        }`}
       >
         ⇄
       </button>
@@ -204,16 +225,24 @@ function MatchCardComponent({
   };
 
   return (
-    <div className="noise-layer overflow-hidden border-2 border-ink bg-ink shadow-[3px_3px_0_0_var(--gold)]">
+    <div
+      className={
+        isBroadcast
+          ? "overflow-hidden rounded-lg border border-white/[0.08] bg-[#121620] shadow-[0_6px_18px_-8px_rgba(0,0,0,0.75)] transition-colors hover:border-[#d4af37]/35"
+          : "noise-layer overflow-hidden border-2 border-ink bg-ink shadow-[3px_3px_0_0_var(--gold)]"
+      }
+    >
       <div className={`w-full ${rowClass(Boolean(winnerIsA), Boolean(winnerIsB), teamA)}`}>
         <div
           className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer hover:opacity-90 transition-opacity"
           onClick={() => teamA && setProfileTeam(teamA)}
           title={teamA ? `Ver perfil completo de ${teamA.name}` : undefined}
         >
-          <TeamLogo team={teamA} size={compact ? 22 : 28} />
+          <TeamLogo team={teamA} size={isBroadcast || compact ? 20 : 28} />
           <span
-            className="flex-1 truncate text-left font-display text-base tracking-wider"
+            className={`flex-1 truncate text-left font-display tracking-wider ${
+              isBroadcast ? "text-[13px]" : "text-base"
+            }`}
             title={match.pendingA ? "Vaga reservada: classificado do play-in" : undefined}
           >
             {teamA?.tag ?? (match.pendingA ? "A CLASSIFICAR" : "TBD")}
@@ -222,16 +251,18 @@ function MatchCardComponent({
         {moodIcon(teamA)}
         {renderPicker("A", teamA)}
       </div>
-      <div className="h-px bg-gold/40" />
+      <div className={isBroadcast ? "h-px bg-white/[0.05]" : "h-px bg-gold/40"} />
       <div className={`w-full ${rowClass(Boolean(winnerIsB), Boolean(winnerIsA), teamB)}`}>
         <div
           className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer hover:opacity-90 transition-opacity"
           onClick={() => teamB && setProfileTeam(teamB)}
           title={teamB ? `Ver perfil completo de ${teamB.name}` : undefined}
         >
-          <TeamLogo team={teamB} size={compact ? 22 : 28} />
+          <TeamLogo team={teamB} size={isBroadcast || compact ? 20 : 28} />
           <span
-            className="flex-1 truncate text-left font-display text-base tracking-wider"
+            className={`flex-1 truncate text-left font-display tracking-wider ${
+              isBroadcast ? "text-[13px]" : "text-base"
+            }`}
             title={match.pendingB ? "Vaga reservada: classificado do play-in" : undefined}
           >
             {teamB?.tag ?? (match.pendingB ? "A CLASSIFICAR" : "TBD")}
@@ -242,116 +273,178 @@ function MatchCardComponent({
       </div>
       {match.teamAId && match.teamBId ? (
         <form
-          className="flex flex-wrap items-center justify-center gap-1.5 border-t border-gold/30 bg-black/50 px-2 py-1.5"
+          className={
+            isBroadcast
+              ? "flex flex-wrap items-center justify-between gap-1.5 border-t border-white/[0.06] bg-[#0b0e15] px-2.5 py-2"
+              : "flex flex-wrap items-center justify-center gap-1.5 border-t border-gold/30 bg-black/50 px-2 py-1.5"
+          }
           onSubmit={(event) => {
             event.preventDefault();
             submitScore();
           }}
         >
-          <input
-            type="number"
-            min="0"
-            inputMode="numeric"
-            value={scoreA}
-            onChange={(event) => setScoreA(event.target.value)}
-            aria-label={`Placar de ${teamA?.name ?? "time A"}`}
-            className="h-8 w-10 border border-gold/50 bg-input text-center font-display text-lg text-bone outline-none focus:border-gold focus:ring-1 focus:ring-gold"
-          />
-          <span className="font-display text-base text-gold">×</span>
-          <input
-            type="number"
-            min="0"
-            inputMode="numeric"
-            value={scoreB}
-            onChange={(event) => setScoreB(event.target.value)}
-            aria-label={`Placar de ${teamB?.name ?? "time B"}`}
-            className="h-8 w-10 border border-gold/50 bg-input text-center font-display text-lg text-bone outline-none focus:border-gold focus:ring-1 focus:ring-gold"
-          />
-          <Button
-            type="submit"
-            size="icon"
-            disabled={scoreA === "" || scoreB === "" || scoreA === scoreB}
-            className="h-8 w-8 rounded-none bg-gold text-ink hover:bg-gold/80"
-            title="Salvar resultado"
-            aria-label="Salvar resultado"
-          >
-            <Check />
-          </Button>
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            onClick={randomScore}
-            className="h-8 w-8 rounded-none text-muted-foreground hover:bg-gold/30 hover:text-gold"
-            title="Resultado aleatório"
-            aria-label="Resultado aleatório"
-          >
-            <Dices />
-          </Button>
-          {!match.winnerId ? (
-            <button
-              type="button"
-              onClick={() => setLiveOpen(true)}
-              className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap px-2 font-display text-[10px] font-bold uppercase tracking-wider shadow-sm transition-colors ${
-                isGrandFinalMatch
-                  ? "bg-blood text-white hover:bg-blood/85"
-                  : "border border-blood/60 bg-blood/20 text-blood hover:bg-blood hover:text-white"
-              }`}
-              title={
-                isGrandFinalMatch
-                  ? "Simular a Grande Final ao vivo mapa a mapa"
-                  : "Assistir e simular esta série ao vivo mapa a mapa"
+          <div className="flex items-center gap-1.5">
+            <input
+              type="number"
+              min="0"
+              inputMode="numeric"
+              value={scoreA}
+              onChange={(event) => setScoreA(event.target.value)}
+              aria-label={`Placar de ${teamA?.name ?? "time A"}`}
+              className={
+                isBroadcast
+                  ? `h-7 w-9 rounded-md border text-center font-mono text-sm font-black outline-none transition-colors ${
+                      winnerIsA
+                        ? "border-[#e5bf52] bg-[#d4af37] text-[#0b0e14]"
+                        : "border-white/10 bg-[#151924] text-slate-200 focus:border-[#d4af37]/60"
+                    }`
+                  : "h-8 w-10 border border-gold/50 bg-input text-center font-display text-lg text-bone outline-none focus:border-gold focus:ring-1 focus:ring-gold"
               }
+            />
+            <span className={isBroadcast ? "font-mono text-xs text-slate-500" : "font-display text-base text-gold"}>
+              {isBroadcast ? "-" : "×"}
+            </span>
+            <input
+              type="number"
+              min="0"
+              inputMode="numeric"
+              value={scoreB}
+              onChange={(event) => setScoreB(event.target.value)}
+              aria-label={`Placar de ${teamB?.name ?? "time B"}`}
+              className={
+                isBroadcast
+                  ? `h-7 w-9 rounded-md border text-center font-mono text-sm font-black outline-none transition-colors ${
+                      winnerIsB
+                        ? "border-[#e5bf52] bg-[#d4af37] text-[#0b0e14]"
+                        : "border-white/10 bg-[#151924] text-slate-200 focus:border-[#d4af37]/60"
+                    }`
+                  : "h-8 w-10 border border-gold/50 bg-input text-center font-display text-lg text-bone outline-none focus:border-gold focus:ring-1 focus:ring-gold"
+              }
+            />
+          </div>
+          <div className="flex items-center gap-1">
+            <Button
+              type="submit"
+              size="icon"
+              disabled={scoreA === "" || scoreB === "" || scoreA === scoreB}
+              className={
+                isBroadcast
+                  ? "h-7 w-7 rounded-md bg-[#d4af37] text-[#0b0e14] hover:bg-[#e5bf52]"
+                  : "h-8 w-8 rounded-none bg-gold text-ink hover:bg-gold/80"
+              }
+              title="Salvar resultado"
+              aria-label="Salvar resultado"
             >
-              <Radio className="h-3 w-3 shrink-0 animate-pulse" /> Ao Vivo
-            </button>
-          ) : null}
-          {match.winnerId ? (
+              <Check className={isBroadcast ? "h-3.5 w-3.5" : undefined} />
+            </Button>
             <Button
               type="button"
               size="icon"
               variant="ghost"
-              onClick={clearScore}
-              className="h-8 w-8 rounded-none text-muted-foreground hover:bg-blood/30 hover:text-bone"
-              title="Limpar resultado"
-              aria-label="Limpar resultado"
+              onClick={randomScore}
+              className={
+                isBroadcast
+                  ? "h-7 w-7 rounded-md border border-white/10 bg-white/[0.03] text-slate-400 hover:border-[#d4af37]/50 hover:bg-[#d4af37]/15 hover:text-[#e5bf52]"
+                  : "h-8 w-8 rounded-none text-muted-foreground hover:bg-gold/30 hover:text-gold"
+              }
+              title="Resultado aleatório"
+              aria-label="Resultado aleatório"
             >
-              <RotateCcw />
+              <Dices className={isBroadcast ? "h-3.5 w-3.5" : undefined} />
             </Button>
-          ) : null}
+            {!match.winnerId ? (
+              <button
+                type="button"
+                onClick={() => setLiveOpen(true)}
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-display text-[10px] font-bold uppercase tracking-wider shadow-sm transition-colors ${
+                  isBroadcast
+                    ? "h-7 rounded-md border border-rose-500/50 bg-rose-500/15 px-2 text-rose-300 hover:bg-rose-600 hover:text-white"
+                    : isGrandFinalMatch
+                      ? "h-8 bg-blood px-2 text-white hover:bg-blood/85"
+                      : "h-8 border border-blood/60 bg-blood/20 px-2 text-blood hover:bg-blood hover:text-white"
+                }`}
+                title={
+                  isGrandFinalMatch
+                    ? "Simular a Grande Final ao vivo mapa a mapa"
+                    : "Assistir e simular esta série ao vivo mapa a mapa"
+                }
+              >
+                <Radio className="h-3 w-3 shrink-0 animate-pulse" /> Ao Vivo
+              </button>
+            ) : null}
+            {match.winnerId ? (
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                onClick={clearScore}
+                className={
+                  isBroadcast
+                    ? "h-7 w-7 rounded-md border border-white/10 bg-white/[0.03] text-slate-400 hover:border-rose-500/50 hover:bg-rose-500/15 hover:text-rose-300"
+                    : "h-8 w-8 rounded-none text-muted-foreground hover:bg-blood/30 hover:text-bone"
+                }
+                title="Limpar resultado"
+                aria-label="Limpar resultado"
+              >
+                <RotateCcw className={isBroadcast ? "h-3.5 w-3.5" : undefined} />
+              </Button>
+            ) : null}
+          </div>
         </form>
       ) : null}
       {/* MVP da Série */}
       {match.mvp ? (
         <div
-          className="flex items-center justify-between border-t border-gold/40 bg-gold/15 px-2.5 py-1 text-[10px]"
+          className={
+            isBroadcast
+              ? "flex items-center justify-between border-t border-white/[0.05] bg-[#0e1118] px-2.5 py-1.5 text-[10px]"
+              : "flex items-center justify-between border-t border-gold/40 bg-gold/15 px-2.5 py-1 text-[10px]"
+          }
           title={match.mvp.highlight || `Destaque: ${match.mvp.playerName}`}
         >
           <div className="flex items-center gap-1.5 truncate">
-            <Star className="h-3 w-3 fill-gold text-gold shrink-0" />
-            <span className="font-bold text-gold font-mono uppercase">MVP</span>
-            <span className="font-semibold text-foreground truncate">
+            <Star
+              className={`h-2.5 w-2.5 shrink-0 ${
+                isBroadcast ? "fill-[#e5bf52] text-[#e5bf52]" : "fill-gold text-gold"
+              }`}
+            />
+            <span className={`font-mono font-bold uppercase ${isBroadcast ? "text-[#e5bf52]" : "text-gold"}`}>
+              MVP:
+            </span>
+            <span className="truncate font-semibold text-slate-200">
               {match.mvp.playerName}
             </span>
-            <span className="text-muted-foreground uppercase text-[9px] font-mono">
+            <span className="font-mono text-[9px] uppercase text-slate-500">
               ({match.mvp.role})
             </span>
           </div>
-          <div className="flex items-center gap-2 shrink-0 font-mono text-[9px]">
-            <span className="text-foreground">{match.mvp.kda}</span>
-            <span className="font-bold text-gold">{match.mvp.rating}</span>
+          <div className="flex shrink-0 items-center gap-1.5 font-mono text-[9px]">
+            <span className="text-slate-400">{match.mvp.kda}</span>
+            <span className={`font-bold ${isBroadcast ? "text-[#e5bf52]" : "text-gold"}`}>
+              {match.mvp.rating}
+            </span>
           </div>
         </div>
       ) : null}
 
-      <div className="flex items-center justify-between bg-gold/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.2em] text-gold/80">
+      <div
+        className={
+          isBroadcast
+            ? "flex items-center justify-between border-t border-white/[0.04] bg-[#090c12] px-2.5 py-1 text-[9px] font-mono font-semibold uppercase tracking-[0.14em] text-slate-500"
+            : "flex items-center justify-between bg-gold/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.2em] text-gold/80"
+        }
+      >
         <div className="flex items-center gap-2">
           <span>Bo{match.bestOf}</span>
           {teamA && teamB ? (
             <button
               type="button"
               onClick={() => setH2hOpen(true)}
-              className="inline-flex items-center gap-0.5 rounded px-1 text-[8px] tracking-normal text-gold hover:bg-gold/20 transition-colors"
+              className={`inline-flex items-center gap-0.5 rounded px-1 text-[8px] tracking-normal transition-colors ${
+                isBroadcast
+                  ? "text-slate-400 hover:bg-white/10 hover:text-[#e5bf52]"
+                  : "text-gold hover:bg-gold/20"
+              }`}
               title="Ver histórico de confrontos diretos (H2H)"
             >
               <Swords className="h-2.5 w-2.5" /> H2H
@@ -361,7 +454,7 @@ function MatchCardComponent({
             <button
               type="button"
               onClick={() => setBoxscoreOpen(true)}
-              className="inline-flex items-center gap-0.5 rounded border border-sky-400/40 bg-sky-500/15 px-1.5 py-0.5 text-[8px] font-extrabold tracking-normal text-sky-300 hover:bg-sky-500 hover:text-ink transition-colors"
+              className="inline-flex items-center gap-0.5 rounded border border-sky-400/35 bg-sky-500/10 px-1.5 py-0.5 text-[8px] font-extrabold tracking-normal text-sky-300 transition-colors hover:bg-sky-500 hover:text-ink"
               title="Abrir Boxscore 5v5, Draft, Ouro, Objetivos e Linha do Tempo real da partida"
             >
               <BarChart3 className="h-2.5 w-2.5" /> Boxscore
@@ -371,7 +464,7 @@ function MatchCardComponent({
             <button
               type="button"
               onClick={() => setPressOpen(true)}
-              className="inline-flex items-center gap-0.5 rounded border border-gold/40 bg-gold/15 px-1.5 py-0.5 text-[8px] font-extrabold tracking-normal text-gold hover:bg-gold hover:text-ink transition-colors"
+              className="inline-flex items-center gap-0.5 rounded border border-gold/40 bg-gold/15 px-1.5 py-0.5 text-[8px] font-extrabold tracking-normal text-gold transition-colors hover:bg-gold hover:text-ink"
               title={
                 isGrandFinalMatch
                   ? "Abrir Coletiva de Imprensa Pós-Título / Vice"

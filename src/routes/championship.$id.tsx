@@ -22,6 +22,7 @@ import {
   Users,
   ChevronDown,
   ChevronUp,
+  Zap,
 } from "lucide-react";
 import { Dices } from "lucide-react";
 import { isInternationalChamp, useStore } from "@/lib/lol/store";
@@ -1209,20 +1210,27 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                 </span>
               </div>
             )}
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-display text-lg font-semibold uppercase tracking-wider text-foreground">
-                  {currentPhase.name}
-                </h2>
-                {hasSecondDivision ? (
-                  <span
-                    className={`mt-0.5 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-widest ${
-                      activeDivision === 1 ? "text-gold" : "text-blood"
-                    }`}
-                  >
-                    {activeDivision === 1 ? "▲ 1ª Divisão — Série A" : "▼ 2ª Divisão — Série B"}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                {currentPhase.kind === "groups" ? (
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#d4af37]/35 bg-[#d4af37]/10 text-[#e5bf52]">
+                    <Sparkles className="h-4 w-4" />
                   </span>
                 ) : null}
+                <div>
+                  <h2 className="font-display text-lg font-extrabold uppercase tracking-[0.12em] text-white sm:text-xl">
+                    {currentPhase.name}
+                  </h2>
+                  {hasSecondDivision ? (
+                    <span
+                      className={`mt-0.5 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-widest ${
+                        activeDivision === 1 ? "text-gold" : "text-blood"
+                      }`}
+                    >
+                      {activeDivision === 1 ? "▲ 1ª Divisão — Série A" : "▼ 2ª Divisão — Série B"}
+                    </span>
+                  ) : null}
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 {readyGrandFinal ? (
@@ -1362,9 +1370,9 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                     });
                     if (ok) resetPhase(championship.id, currentPhase.id);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/30 px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-destructive/60 hover:text-destructive"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#121620] px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-rose-500/50 hover:text-rose-300"
                 >
-                  <RotateCcw className="h-3 w-3" /> Resetar fase
+                  <RotateCcw className="h-3.5 w-3.5" /> Resetar fase
                 </button>
               </div>
             </div>
@@ -1496,14 +1504,19 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                     return (
                       <div
                         key={g.id}
-                        className="noise-layer border-2 border-ink bg-card/40 p-4 shadow-[4px_4px_0_0_var(--blood)]"
+                        className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#0e1118] shadow-[0_14px_38px_-14px_rgba(0,0,0,0.85)]"
                       >
-                        <h3 className="mb-3 border-b-2 border-ink bg-blood px-3 py-1.5 font-display text-lg uppercase tracking-widest text-bone">
-                          {g.name}
-                        </h3>
-                        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                        <div className="flex items-center justify-between border-b border-white/10 bg-gradient-to-r from-[#8f1d24] via-[#7c1920] to-[#561116] px-4 py-2.5 text-white">
+                          <h3 className="font-display text-base font-extrabold uppercase tracking-[0.14em] sm:text-lg">
+                            {g.name}
+                          </h3>
+                          <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-white/75">
+                            Formato GSL · Eliminação Dupla
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-3">
                           <div className="space-y-2">
-                            <div className="font-display text-[11px] uppercase tracking-widest text-gold">
+                            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#e5bf52]">
                               Rodada 1
                             </div>
                             {r1.map((m) => (
@@ -1515,46 +1528,53 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                                 phaseId={currentPhase.id}
                                 match={m}
                                 compact
+                                variant="broadcast"
                               />
                             ))}
                           </div>
                           <div className="space-y-2">
-                            <div className="font-display text-[11px] uppercase tracking-widest text-gold">
+                            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#e5bf52]">
                               Rodada 2
                             </div>
                             {wm ? (
                               <MatchCard
+                                key={wm.id}
                                 championshipId={championship.id}
                                 teams={poolTeams}
                                 allTeams={matchLookupTeams}
                                 phaseId={currentPhase.id}
                                 match={wm}
                                 compact
+                                variant="broadcast"
                               />
                             ) : null}
                           </div>
                           <div className="space-y-2">
-                            <div className="font-display text-[11px] uppercase tracking-widest text-blood">
+                            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-rose-400">
                               Chave dos Perdedores
                             </div>
                             {lm ? (
                               <MatchCard
+                                key={lm.id}
                                 championshipId={championship.id}
                                 teams={poolTeams}
                                 allTeams={matchLookupTeams}
                                 phaseId={currentPhase.id}
                                 match={lm}
                                 compact
+                                variant="broadcast"
                               />
                             ) : null}
                             {dm ? (
                               <MatchCard
+                                key={dm.id}
                                 championshipId={championship.id}
                                 teams={poolTeams}
                                 allTeams={matchLookupTeams}
                                 phaseId={currentPhase.id}
                                 match={dm}
                                 compact
+                                variant="broadcast"
                               />
                             ) : null}
                           </div>
@@ -1567,6 +1587,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                       filterKey: string,
                       allMatches: typeof currentPhase.matches,
                       label: string,
+                      wideGrid = false,
                     ) => {
                       const rounds = Array.from(
                         new Set(allMatches.map((m) => m.round ?? 0)),
@@ -1587,11 +1608,19 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                           : allMatches.filter((m) => (m.round ?? 0) === selectedRound);
 
                       return (
-                        <div className="w-full lg:w-80">
-                          <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
-                            <span className="font-display text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-                              {label} ({visibleMatches.length}/{allMatches.length})
-                            </span>
+                        <div
+                          className={
+                            wideGrid
+                              ? "w-full"
+                              : "flex w-full flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#0e1118] p-3 shadow-[0_14px_38px_-14px_rgba(0,0,0,0.85)] lg:w-[325px] xl:w-[345px]"
+                          }
+                        >
+                          <div className="mb-2.5 space-y-2 border-b border-white/[0.06] pb-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-slate-300">
+                                {label} ({visibleMatches.length}/{allMatches.length})
+                              </span>
+                            </div>
                             {rounds.length > 1 ? (
                               <div className="flex flex-wrap gap-1">
                                 {rounds.map((r, idx) => {
@@ -1606,12 +1635,12 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                                       onClick={() =>
                                         setGroupRoundByKey((prev) => ({ ...prev, [filterKey]: r }))
                                       }
-                                      className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold transition ${
+                                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold transition-colors ${
                                         active
-                                          ? "border-gold bg-gold text-ink"
+                                          ? "bg-[#d4af37] text-[#0b0e14] shadow-[0_0_10px_rgba(212,175,55,0.28)]"
                                           : hasOpen
-                                            ? "border-gold/40 bg-black/40 text-gold hover:border-gold"
-                                            : "border-border/50 bg-black/25 text-muted-foreground hover:text-bone"
+                                            ? "border border-[#d4af37]/30 bg-[#171a24] text-[#e5bf52] hover:border-[#d4af37]/70"
+                                            : "border border-white/[0.05] bg-[#131722] text-slate-400 hover:border-white/15 hover:text-slate-200"
                                       }`}
                                     >
                                       R{idx + 1}
@@ -1623,10 +1652,10 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                                   onClick={() =>
                                     setGroupRoundByKey((prev) => ({ ...prev, [filterKey]: "all" }))
                                   }
-                                  className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold transition ${
+                                  className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold transition-colors ${
                                     selectedRound === "all"
-                                      ? "border-gold bg-gold text-ink"
-                                      : "border-border/50 bg-black/25 text-muted-foreground hover:text-bone"
+                                      ? "bg-[#d4af37] text-[#0b0e14]"
+                                      : "border border-white/[0.06] bg-[#131722] text-slate-400 hover:border-white/15 hover:text-slate-200"
                                   }`}
                                 >
                                   Todas
@@ -1634,7 +1663,13 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                               </div>
                             ) : null}
                           </div>
-                          <div className="grid max-h-[600px] grid-cols-1 gap-2 overflow-y-auto pr-1">
+                          <div
+                            className={
+                              wideGrid
+                                ? "grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
+                                : "grid max-h-[560px] grid-cols-1 gap-2.5 overflow-y-auto pr-1"
+                            }
+                          >
                             {visibleMatches.map((m) => (
                               <MatchCard
                                 key={m.id}
@@ -1643,6 +1678,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                                 allTeams={matchLookupTeams}
                                 phaseId={currentPhase.id}
                                 match={m}
+                                variant="broadcast"
                               />
                             ))}
                           </div>
@@ -1661,7 +1697,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                           return (
                             <div
                               key={g.id}
-                              className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_auto]"
+                              className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[1fr_auto]"
                             >
                               <StandingsTable
                                 teams={matchLookupTeams}
@@ -1682,18 +1718,26 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                         })}
 
                         {crossMatches.length > 0 ? (
-                          <div className="rounded-xl border border-gold/35 bg-card/30 p-4">
-                            <div className="mb-3 flex items-center gap-2">
-                              <span className="h-2 w-2 rounded-full bg-gold" />
-                              <h3 className="font-display text-sm font-bold uppercase tracking-widest text-gold">
-                                Confrontos Inter-Conferência (Norte × Sul)
-                              </h3>
+                          <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#0e1118] shadow-[0_14px_38px_-14px_rgba(0,0,0,0.85)]">
+                            <div className="flex items-center justify-between border-b border-white/10 bg-gradient-to-r from-[#241d11] via-[#1b1610] to-[#121620] px-4 py-2.5">
+                              <div className="flex items-center gap-2">
+                                <span className="h-2 w-2 rounded-full bg-[#e5bf52]" />
+                                <h3 className="font-display text-sm font-extrabold uppercase tracking-[0.14em] text-[#e5bf52]">
+                                  Confrontos Inter-Conferência (Norte × Sul)
+                                </h3>
+                              </div>
+                              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
+                                Formato NFL · Cruzamento
+                              </span>
                             </div>
-                            {renderFilteredMatches(
-                              `${currentPhase.id}:cross-conference`,
-                              crossMatches,
-                              "Inter-Conferência",
-                            )}
+                            <div className="p-3.5">
+                              {renderFilteredMatches(
+                                `${currentPhase.id}:cross-conference`,
+                                crossMatches,
+                                "Inter-Conferência",
+                                true,
+                              )}
+                            </div>
                           </div>
                         ) : null}
                       </div>
@@ -2301,17 +2345,17 @@ function RoundSimulator({
   const allOpen = phase.matches.filter((m) => m.teamAId && m.teamBId && !m.winnerId);
   if (list.length === 0) return null;
   const btn =
-    "inline-flex items-center gap-1 border px-2.5 py-1 text-[11px] font-bold uppercase tracking-widest transition-colors disabled:opacity-30";
+    "inline-flex items-center gap-1 rounded-md border px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.12em] transition-all disabled:cursor-not-allowed disabled:opacity-30";
   return (
-    <div className="flex flex-wrap items-center gap-2 border-2 border-gold/40 bg-black/40 p-3">
-      <span className="mr-1 inline-flex items-center gap-1 font-display text-sm uppercase tracking-widest text-gold">
-        <Dices className="h-4 w-4" /> Simular
+    <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0e1118]/95 px-3.5 py-2.5 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.85)]">
+      <span className="mr-1.5 inline-flex items-center gap-1 font-mono text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#e5bf52]">
+        <Zap className="h-3.5 w-3.5 fill-[#e5bf52]" /> Simular
       </span>
       <button
         type="button"
         disabled={next === undefined}
         onClick={() => next !== undefined && onSimulate(playable(next).map((m) => m.id))}
-        className={`${btn} border-gold bg-gold text-ink hover:bg-gold/80`}
+        className={`${btn} border-[#e5bf52] bg-[#d4af37] text-[#0b0e14] shadow-[0_0_14px_rgba(212,175,55,0.22)] hover:bg-[#e5bf52]`}
       >
         Próxima rodada{next !== undefined ? ` (R${next + 1})` : ""}
       </button>
@@ -2321,7 +2365,7 @@ function RoundSimulator({
           type="button"
           disabled={playable(r).length === 0}
           onClick={() => onSimulate(playable(r).map((m) => m.id))}
-          className={`${btn} border-gold/50 text-gold hover:bg-gold hover:text-ink`}
+          className={`${btn} border-white/[0.08] bg-[#151924] text-slate-300 hover:border-[#d4af37]/50 hover:text-[#e5bf52]`}
         >
           Rodada {r + 1}
         </button>
@@ -2330,9 +2374,9 @@ function RoundSimulator({
         type="button"
         disabled={allOpen.length === 0}
         onClick={() => onSimulate(allOpen.map((m) => m.id))}
-        className={`${btn} border-blood/60 text-blood hover:bg-blood hover:text-bone`}
+        className={`${btn} border-white/15 bg-[#181d2a] text-slate-200 hover:border-rose-500/60 hover:bg-rose-600/20 hover:text-rose-200`}
       >
-        Tudo Disponível
+        Todo o Torneio
       </button>
     </div>
   );
