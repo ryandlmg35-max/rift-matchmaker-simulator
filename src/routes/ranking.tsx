@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { ArrowLeft, Crown, Medal, Trophy, RotateCcw, AlertTriangle, X, Check, Trash2, LineChart as ChartIcon, ChevronDown, ChevronUp, Swords } from "lucide-react";
+import { ArrowLeft, Crown, Globe, Medal, Trophy, RotateCcw, AlertTriangle, X, Check, Trash2, LineChart as ChartIcon, ChevronDown, ChevronUp, Swords } from "lucide-react";
 import { useStore } from "@/lib/lol/store";
 import { TeamLogo } from "@/components/lol/team-logo";
 import type { Championship, Team } from "@/lib/lol/types";
@@ -906,118 +906,195 @@ function RankingPage() {
 
         {/* Power Ranking de Times */}
         <section>
-          <div className="mb-6 flex items-center gap-3 border-b-2 border-blood/30 pb-2">
-            <Medal className="h-6 w-6 text-blood" />
-            <h2 className="font-display text-3xl uppercase tracking-widest text-blood">
-              Power Ranking de Times
-            </h2>
+          <div className="mb-5">
+            <div className="flex items-center gap-3 pb-2.5">
+              <Trophy className="h-6 w-6 text-[#e03e48]" />
+              <h2 className="font-display text-2xl font-extrabold uppercase tracking-[0.14em] sm:text-3xl">
+                <span className="text-[#e03e48]">Power Ranking</span>{" "}
+                <span className="text-white">de Times</span>
+              </h2>
+            </div>
+            <div className="h-px w-full bg-gradient-to-r from-[#e03e48]/75 via-[#e03e48]/25 to-transparent" />
           </div>
 
-          <div className="mb-4 grid grid-cols-1 gap-4 text-xs text-muted-foreground md:grid-cols-2">
-            <div className="border border-border/50 bg-black/20 p-3">
-              <strong className="mb-1 block text-gold">🏛️ Liga Local (Peso 1x):</strong>
-              • Vitória em Grupos/Suíço: <span className="text-emerald-500">+4 pts</span> · Playoffs:{" "}
-              <span className="text-emerald-500">+6 pts</span> <br />• Derrota:{" "}
-              <span className="text-red-500">-4 pts</span> (Playoffs <span className="text-red-500">-3 pts</span>) · Vice:{" "}
-              <span className="text-emerald-500">+8 pts</span> · Campeão:{" "}
-              <span className="text-emerald-500">+15 pts</span> <br />
-              <span className="mt-1 block text-[11px] text-gold/90">
-                *Sem acúmulo infinito: ao fim de cada split local, clubes da região sofrem decaimento de <strong>-28%</strong> nos pontos antigos.
-              </span>
+          <div className="mb-5 grid grid-cols-1 gap-4 text-xs md:grid-cols-2">
+            <div className="rounded-xl border border-sky-400/20 bg-gradient-to-br from-[#121826] to-[#0e121b] p-4 shadow-md">
+              <div className="mb-2 flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-sky-300">
+                <Trophy className="h-3.5 w-3.5 text-sky-400" />
+                <span>Liga Local (Peso 1x)</span>
+              </div>
+              <ul className="space-y-1 text-[11px] leading-relaxed text-slate-400">
+                <li>
+                  • Vitória em Grupos/Suíço:{" "}
+                  <span className="font-semibold text-emerald-400">+4 pts</span> · Playoffs:{" "}
+                  <span className="font-semibold text-emerald-400">+6 pts</span>
+                </li>
+                <li>
+                  • Derrota: <span className="font-semibold text-rose-400">-4 pts</span> (Playoffs:{" "}
+                  <span className="font-semibold text-rose-400">-3 pts</span>) · Vice:{" "}
+                  <span className="font-semibold text-emerald-400">+8 pts</span> · Campeão:{" "}
+                  <span className="font-semibold text-emerald-400">+15 pts</span>
+                </li>
+                <li className="text-slate-500">
+                  • Decaimento: <strong className="text-slate-300">-28%</strong> nos pontos antigos ao fim de cada split local.
+                </li>
+              </ul>
             </div>
-            <div className="border border-border/50 bg-black/20 p-3">
-              <strong className="mb-1 block text-gold">🌎 Torneios Internacionais (Peso 3x — MSI / Worlds):</strong>
-              • Vitória Grupos/Play-In: <span className="text-emerald-500">+12 pts</span> · Playoffs:{" "}
-              <span className="text-emerald-500">+18 pts</span> (+6 vs Top-2) <br />• Derrota:{" "}
-              <span className="text-red-500">-12 pts</span> (Playoffs <span className="text-red-500">-9 pts</span>) · Vice:{" "}
-              <span className="text-emerald-500">+24 pts</span> · Campeão:{" "}
-              <span className="text-emerald-500">+45 pts</span>
-              <span className="mt-1 block text-[11px] text-gold/90">
-                *Ao fim de cada campeonato internacional, todos os clubes do mundo sofrem decaimento de <strong>-28%</strong> — quem joga mal cai no ranking.
-              </span>
+
+            <div className="rounded-xl border border-[#d4af37]/25 bg-gradient-to-br from-[#1d1912] to-[#0f1219] p-4 shadow-md">
+              <div className="mb-2 flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#e5bf52]">
+                <Globe className="h-3.5 w-3.5 text-[#e5bf52]" />
+                <span>
+                  {game === "cs2"
+                    ? "Torneios Internacionais (Peso 3x — Majors / LANs)"
+                    : "Torneios Internacionais (Peso 3x — MSI / Worlds)"}
+                </span>
+              </div>
+              <ul className="space-y-1 text-[11px] leading-relaxed text-slate-400">
+                <li>
+                  • Vitória Grupos/Play-In:{" "}
+                  <span className="font-semibold text-[#e5bf52]">+12 pts</span> · Playoffs:{" "}
+                  <span className="font-semibold text-[#e5bf52]">+18 pts</span>{" "}
+                  <span className="text-slate-300">(+6 vs Top-2)</span>
+                </li>
+                <li>
+                  • Derrota: <span className="font-semibold text-rose-400">-12 pts</span> (Playoffs:{" "}
+                  <span className="font-semibold text-rose-400">-9 pts</span>) · Vice:{" "}
+                  <span className="font-semibold text-[#e5bf52]">+24 pts</span> · Campeão:{" "}
+                  <span className="font-semibold text-[#e5bf52]">+45 pts</span>
+                </li>
+                <li className="text-slate-500">
+                  • Decaimento: <strong className="text-slate-300">-28%</strong> ao fim de cada internacional.
+                </li>
+              </ul>
             </div>
           </div>
 
-          <div className="overflow-x-auto border-2 border-ink bg-card shadow-[6px_6px_0_0_var(--blood)]">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="border-b-2 border-ink bg-blood text-[11px] font-bold uppercase tracking-widest text-bone">
-                  <th className="w-16 px-4 py-3 text-center">Pos</th>
-                  <th className="px-4 py-3">Time</th>
-                  <th className="px-4 py-3 text-center">Pts</th>
-                  <th className="px-4 py-3 text-center">Títulos</th>
-                  <th className="px-4 py-3 text-center">Partidas</th>
-                  <th className="px-4 py-3 text-center">V - D</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-ink">
-                {sortedRanking.map((stats, i) => (
-                  <tr
-                    key={stats.name}
-                    onClick={() => setSelectedProfileTeam(teamFromCareer(stats))}
-                    className="cursor-pointer transition-colors hover:bg-gold/15"
-                    title={`Clique para ver o perfil completo de ${stats.name}`}
-                  >
-                    <td className="px-4 py-3 text-center font-display text-xl text-gold">
-                      #{i + 1}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <TeamLogo team={teamFromCareer(stats)} size={28} />
-                        <span className="inline-flex flex-wrap items-center gap-2 font-display text-lg uppercase tracking-wider text-bone group-hover:text-gold transition-colors">
-                          <span>
-                            {stats.tag ? `${stats.tag} · ` : ""}
-                            {stats.name}
+          <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#111520] shadow-[0_18px_44px_-18px_rgba(0,0,0,0.88)]">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-white/[0.07] bg-[#161b26] font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                    <th className="w-20 py-3 pl-5 pr-3 text-left">Pos</th>
+                    <th className="px-4 py-3 text-left">Time</th>
+                    <th className="w-24 px-4 py-3 text-center">Pts</th>
+                    <th className="w-28 px-4 py-3 text-center">Títulos</th>
+                    <th className="w-28 px-4 py-3 text-center">Partidas</th>
+                    <th className="w-36 py-3 pl-4 pr-5 text-center">V - D</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.05]">
+                  {sortedRanking.map((stats, i) => {
+                    const posLabel = String(i + 1).padStart(2, "0");
+                    const isFirst = i === 0;
+                    const isSecond = i === 1;
+                    const isThird = i === 2;
+                    const rowSurface = isFirst
+                      ? "bg-gradient-to-r from-[#2c2313]/95 via-[#1c1a16]/85 to-[#121622] hover:from-[#362b17]"
+                      : isSecond
+                        ? "bg-gradient-to-r from-[#202634]/95 via-[#171b26]/85 to-[#121622] hover:from-[#283042]"
+                        : isThird
+                          ? "bg-gradient-to-r from-[#271b14]/95 via-[#1b1617]/85 to-[#121622] hover:from-[#322219]"
+                          : "bg-[#111520] hover:bg-white/[0.035]";
+                    const leftBar = isFirst
+                      ? "bg-gradient-to-b from-[#f4d46c] via-[#d4af37] to-[#b58c24]"
+                      : isSecond
+                        ? "bg-gradient-to-b from-slate-200 via-slate-300 to-slate-500"
+                        : isThird
+                          ? "bg-gradient-to-b from-[#e09862] via-[#c77943] to-[#945024]"
+                          : null;
+                    const posColor = isFirst
+                      ? "text-[#e5bf52]"
+                      : isSecond
+                        ? "text-slate-200"
+                        : isThird
+                          ? "text-[#df945d]"
+                          : "text-slate-400";
+
+                    return (
+                      <tr
+                        key={stats.name}
+                        onClick={() => setSelectedProfileTeam(teamFromCareer(stats))}
+                        className={`group cursor-pointer transition-colors ${rowSurface}`}
+                        title={`Clique para ver o perfil completo de ${stats.name}`}
+                      >
+                        <td className="relative py-3 pl-5 pr-3">
+                          {leftBar ? (
+                            <span className={`absolute inset-y-0 left-0 w-[3px] ${leftBar}`} />
+                          ) : null}
+                          <span className={`font-mono text-sm font-extrabold tabular-nums ${posColor}`}>
+                            {posLabel}
                           </span>
-                          {(() => {
-                            const gr = goldenRoads.byTeam.get(stats.name.trim().toLowerCase());
-                            if (!gr || gr.length === 0) return null;
-                            return (
-                              <span
-                                title={`Imortal da Golden Road (${gr.map((r) => r.year).join(", ")})`}
-                                className="rounded border border-gold/70 bg-gold/20 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wider text-gold shadow-[0_0_8px_rgba(234,179,8,0.3)]"
-                              >
-                                ✨ GOLDEN ROAD{gr.length > 1 ? ` ×${gr.length}` : ""}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-3">
+                            <TeamLogo team={teamFromCareer(stats)} size={24} />
+                            <span className="inline-flex flex-wrap items-center gap-2 font-display text-sm font-bold uppercase tracking-[0.06em] text-slate-100 transition-colors group-hover:text-[#e5bf52] sm:text-[15px]">
+                              <span>
+                                {stats.tag ? `${stats.tag} · ` : ""}
+                                {stats.name}
                               </span>
-                            );
-                          })()}
-                        </span>
-                      </div>
-                    </td>
-                    <td
-                      className={`px-4 py-3 text-center font-display text-xl ${
-                        stats.points < 0
-                          ? "text-red-400"
-                          : stats.points > 0
-                            ? "text-bone"
-                            : "text-muted-foreground"
-                      }`}
-                    >
-                      {stats.points}
-                    </td>
-                    <td className="px-4 py-3 text-center text-sm font-bold text-gold">
-                      {stats.titles > 0 ? `${stats.titles} 🏆` : "—"}
-                    </td>
-                    <td className="px-4 py-3 text-center text-sm text-muted-foreground">
-                      {stats.played}
-                    </td>
-                    <td className="px-4 py-3 text-center text-sm">
-                      <span className="font-bold text-emerald-500">{stats.wins}V</span> -{" "}
-                      <span className="font-bold text-red-500">{stats.losses}D</span>
-                    </td>
-                  </tr>
-                ))}
-                {sortedRanking.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
-                      {hydrated
-                        ? "Nenhum resultado registrado ainda — jogue partidas!"
-                        : "Carregando…"}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                              {(() => {
+                                const gr = goldenRoads.byTeam.get(stats.name.trim().toLowerCase());
+                                if (!gr || gr.length === 0) return null;
+                                return (
+                                  <span
+                                    title={`Imortal da Golden Road (${gr.map((r) => r.year).join(", ")})`}
+                                    className="rounded border border-[#d4af37]/60 bg-[#251e10] px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wider text-[#f2d06b] shadow-[0_0_8px_rgba(212,175,55,0.25)]"
+                                  >
+                                    ✦ GOLDEN ROAD{gr.length > 1 ? ` ×${gr.length}` : ""}
+                                  </span>
+                                );
+                              })()}
+                            </span>
+                          </div>
+                        </td>
+                        <td
+                          className={`px-4 py-3 text-center font-mono text-sm font-extrabold tabular-nums ${
+                            stats.points < 0
+                              ? "text-rose-400"
+                              : stats.points > 0
+                                ? "text-white"
+                                : "text-slate-500"
+                          }`}
+                        >
+                          {stats.points}
+                        </td>
+                        <td className="px-4 py-3 text-center font-mono text-xs font-bold tabular-nums text-[#e5bf52]">
+                          {stats.titles > 0 ? (
+                            <span className="inline-flex items-center justify-center gap-1">
+                              <span>{stats.titles}</span>
+                              <span>🏆</span>
+                            </span>
+                          ) : (
+                            <span className="text-slate-600">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-center font-mono text-xs tabular-nums text-slate-400">
+                          {stats.played}
+                        </td>
+                        <td className="py-3 pl-4 pr-5 text-center">
+                          <span className="inline-flex items-center justify-center gap-1 rounded-md border border-white/[0.06] bg-[#161b26] px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums">
+                            <span className="text-emerald-400">{stats.wins}V</span>
+                            <span className="text-slate-500">-</span>
+                            <span className="text-rose-400">{stats.losses}D</span>
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {sortedRanking.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-400">
+                        {hydrated
+                          ? "Nenhum resultado registrado ainda — jogue partidas!"
+                          : "Carregando…"}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </section>
           </>
