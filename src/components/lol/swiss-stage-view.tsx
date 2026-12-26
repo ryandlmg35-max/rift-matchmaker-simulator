@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, X } from "lucide-react";
+import { CheckCircle2, ChevronRight, Dices, X } from "lucide-react";
 import type { Championship, Match, Phase, SwissConfig, Team } from "@/lib/lol/types";
+import { useStore } from "@/lib/lol/store";
+import { simulateForMatch } from "@/lib/lol/momentum";
+import { randomResult } from "@/lib/lol/generate";
 import { TeamLogo } from "./team-logo";
 
 type Rec = { w: number; l: number };
@@ -46,83 +49,197 @@ function MatchRow({
   teamById,
   open,
   onToggle,
+  onQuickSim,
 }: {
   m: Match;
   teamById: Map<string, Team>;
   open: boolean;
   onToggle: () => void;
+  onQuickSim: () => void;
 }) {
-  const side = (id: string | null | undefined) => {
-    const t = id ? teamById.get(id) : undefined;
-    const won = !!m.winnerId && m.winnerId === id;
-    const lost = !!m.winnerId && !!id && m.winnerId !== id;
-    return (
-      <span
-        className={`grid h-11 w-11 place-items-center rounded-full border-2 bg-background/60 transition ${
-          won
-            ? "border-emerald-500 bg-emerald-500/25 shadow-[0_0_12px_-2px] shadow-emerald-500/70"
-            : "border-border"
-        } ${lost ? "opacity-40 grayscale" : ""}`}
-        title={t?.name}
-      >
-        {t ? <TeamLogo team={t} size={28} /> : <span className="text-xs text-muted-foreground">?</span>}
-      </span>
-    );
-  };
+  const teamA = m.teamAId ? teamById.get(m.teamAId) : undefined;
+  const teamB = m.teamBId ? teamById.get(m.teamBId) : undefined;
+  const wonA = !!m.winnerId && m.winnerId === m.teamAId;
+  const wonB = !!m.winnerId && m.winnerId === m.teamBId;
+  const isFinished = !!m.winnerId;
+  const hasScore = isFinished && m.scoreA !== undefined && m.scoreB !== undefined;
+
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={onToggle}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onToggle();
+        }
+      }}
       aria-expanded={open}
-      className={`flex w-full items-center justify-between gap-2 border bg-card/80 px-3 py-1.5 transition hover:border-gold/60 ${
-        open ? "border-gold" : "border-border"
+      className={`group flex w-full cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1.5 transition-all ${
+        open
+          ? "border-[#d4af37]/75 bg-[#1f2433] shadow-[0_0_12px_rgba(212,175,55,0.18)]"
+          : isFinished
+            ? "border-white/[0.06] bg-[#141925] hover:border-[#d4af37]/45 hover:bg-[#192030]"
+            : "border-white/[0.07] bg-[#161c2a] hover:border-[#d4af37]/50 hover:bg-[#1c2436]"
       }`}
+      title={`${teamA?.name ?? "TBD"} vs ${teamB?.name ?? "TBD"} — clique para abrir detalhes/placar`}
     >
-      {side(m.teamAId)}
-      <span className="font-display text-sm font-bold uppercase text-muted-foreground">vs</span>
-      {side(m.teamBId)}
-    </button>
+      {/* Lado A */}
+      <div className={`flex min-w-0 flex-1 items-center gap-1.5 ${wonB ? "opacity-45" : ""}`}>
+        <div className="shrink-0">
+          {teamA ? (
+            <TeamLogo team={teamA} size={18} />
+          ) : (
+            <span className="inline-flex h-[18px] w-[18px] items-center justify-center rounded bg-black/40 font-mono text-[9px] text-slate-500">
+              ?
+            </span>
+          )}
+        </div>
+        <span
+          className={`truncate font-display text-[11px] font-bold uppercase tracking-wide ${
+            wonA ? "text-white" : isFinished ? "text-slate-400" : "text-slate-200"
+          }`}
+        >
+          {teamA?.tag || teamA?.name || "TBD"}
+        </span>
+      </div>
+
+      {/* Placar ou VS central */}
+      {hasScore ? (
+        <span className="shrink-0 rounded border border-white/10 bg-[#0b0e16] px-1.5 py-0.5 font-mono text-[10px] font-black tabular-nums">
+          <span className={wonA ? "text-[#e5bf52]" : "text-slate-500"}>{m.scoreA}</span>
+          <span className="mx-0.5 text-slate-600">-</span>
+          <span className={wonB ? "text-[#e5bf52]" : "text-slate-500"}>{m.scoreB}</span>
+        </span>
+      ) : (
+        <span className="shrink-0 font-mono text-[9px] font-bold uppercase tracking-widest text-slate-500">
+          VS
+        </span>
+      )}
+
+      {/* Lado B */}
+      <div className={`flex min-w-0 flex-1 items-center justify-end gap-1.5 ${wonA ? "opacity-45" : ""}`}>
+        <span
+          className={`truncate text-right font-display text-[11px] font-bold uppercase tracking-wide ${
+            wonB ? "text-white" : isFinished ? "text-slate-400" : "text-slate-200"
+          }`}
+        >
+          {teamB?.tag || teamB?.name || "TBD"}
+        </span>
+        <div className="shrink-0">
+          {teamB ? (
+            <TeamLogo team={teamB} size={18} />
+          ) : (
+            <span className="inline-flex h-[18px] w-[18px] items-center justify-center rounded bg-black/40 font-mono text-[9px] text-slate-500">
+              ?
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Ação rápida / status à direita */}
+      {isFinished ? (
+        <CheckCircle2
+          className="h-3.5 w-3.5 shrink-0 text-emerald-400"
+          aria-label="Partida finalizada"
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onQuickSim();
+          }}
+          title="Simular esta partida agora"
+          aria-label="Simular partida"
+          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/10 bg-[#0d111a] text-slate-400 transition-colors hover:border-[#d4af37]/70 hover:bg-[#d4af37]/20 hover:text-[#e5bf52]"
+        >
+          <Dices className="h-3 w-3" />
+        </button>
+      )}
+    </div>
   );
 }
 
 function ResultBox({
-  label,
+  winsCount,
+  lossesCount,
   ids,
   slots,
   tone,
   teamById,
 }: {
-  label: string;
+  winsCount: number;
+  lossesCount: number;
   ids: string[];
   slots: number;
   tone: "win" | "lose";
   teamById: Map<string, Team>;
 }) {
   const filled = [...ids, ...Array(Math.max(0, slots - ids.length)).fill(null)] as (string | null)[];
+  const isWin = tone === "win";
   return (
     <div
-      className={`border-2 p-2 ${
-        tone === "win" ? "border-emerald-400 bg-emerald-600/80" : "border-red-400 bg-red-700/80"
+      className={`overflow-hidden rounded-xl border shadow-lg ${
+        isWin
+          ? "border-emerald-500/40 bg-gradient-to-b from-[#0d2a22] to-[#0b1816] shadow-[0_12px_28px_-16px_rgba(16,185,129,0.35)]"
+          : "border-rose-500/40 bg-gradient-to-b from-[#2b1116] to-[#190c10] shadow-[0_12px_28px_-16px_rgba(239,68,68,0.35)]"
       }`}
     >
-      <div className="mb-1 text-center font-display text-lg font-bold text-foreground">{label}</div>
-      <div className="flex flex-wrap justify-center gap-2">
-        {filled.map((id, i) => {
-          const t = id ? teamById.get(id) : undefined;
-          return (
-            <span
-              key={id ?? `e${i}`}
-              className="grid h-10 w-10 place-items-center rounded-full border border-foreground/30 bg-background/40"
-              title={t?.name}
-            >
-              {t ? (
-                <TeamLogo team={t} size={26} />
-              ) : (
-                <span className="font-bold text-foreground/70">?</span>
-              )}
-            </span>
-          );
-        })}
+      <div
+        className={`flex items-center justify-between px-3 py-2 font-mono text-[11px] font-black uppercase tracking-[0.14em] ${
+          isWin
+            ? "bg-gradient-to-r from-[#10b981] to-[#059669] text-[#042416]"
+            : "bg-gradient-to-r from-[#ef4444] to-[#dc2626] text-white"
+        }`}
+      >
+        <span>
+          {winsCount} - {lossesCount} · {isWin ? "CLASSIFICADOS" : "ELIMINADOS"}
+        </span>
+        <span className="text-[10px] opacity-80">
+          {ids.length}/{Math.max(slots, ids.length)}
+        </span>
+      </div>
+      <div className="space-y-2.5 p-3">
+        <div
+          className={`text-center font-mono text-[9px] font-bold uppercase tracking-[0.14em] ${
+            isWin ? "text-emerald-300/75" : "text-rose-300/75"
+          }`}
+        >
+          {isWin
+            ? `Classificados para os playoffs (${winsCount}V - ${lossesCount}D)`
+            : `Eliminados do torneio (${winsCount}V - ${lossesCount}D)`}
+        </div>
+        <div className="flex flex-wrap justify-center gap-1.5">
+          {filled.map((id, i) => {
+            const t = id ? teamById.get(id) : undefined;
+            return (
+              <span
+                key={id ?? `e${i}`}
+                title={t?.name ?? "Vaga em aberto"}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-wider ${
+                  t
+                    ? isWin
+                      ? "border-emerald-400/35 bg-[#0a211b] text-emerald-100"
+                      : "border-rose-400/35 bg-[#261016] text-rose-100"
+                    : isWin
+                      ? "border-emerald-500/20 bg-black/25 text-emerald-400/40"
+                      : "border-rose-500/20 bg-black/25 text-rose-400/40"
+                }`}
+              >
+                {t ? (
+                  <>
+                    <TeamLogo team={t} size={16} />
+                    <span>{t.tag || t.name}</span>
+                  </>
+                ) : (
+                  <span className="px-1.5">?</span>
+                )}
+              </span>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -140,6 +257,7 @@ export function SwissStageView({
   teams: Team[];
   renderMatch: (matchId: string) => React.ReactNode;
 }) {
+  const { setMatchResult, career } = useStore();
   const cfg = phase.config as SwissConfig;
   const W = cfg.winsToAdvance;
   const L = cfg.lossesToEliminate;
@@ -156,6 +274,14 @@ export function SwissStageView({
         : teams.length;
   const maxRounds = W + L - 1;
   const colCount = Math.max(rounds.length + 1, maxRounds + 1);
+
+  const quickSimMatch = (m: Match) => {
+    if (!m.teamAId || !m.teamBId || m.winnerId) return;
+    const ratings = career[championship.game ?? "lol"];
+    const { a, b } = simulateForMatch(championship, m, ratings) ?? randomResult(m.bestOf);
+    const winnerId = a > b ? m.teamAId : m.teamBId;
+    setMatchResult(championship.id, phase.id, m.id, winnerId, { a, b });
+  };
 
   // Quantos times terminam com cada recorde (estimativa binomial do suíço).
   const expected = (w: number, l: number) => {
@@ -174,7 +300,15 @@ export function SwissStageView({
         .filter(([id, r]) => r.w === W && r.l === l && finishedAt.has(id))
         .map(([id]) => id);
       boxes.push(
-        <ResultBox key={`w${l}`} label={`${W}-${l}`} ids={ids} slots={expected(W, l)} tone="win" teamById={teamById} />,
+        <ResultBox
+          key={`w${l}`}
+          winsCount={W}
+          lossesCount={l}
+          ids={ids}
+          slots={expected(W, l)}
+          tone="win"
+          teamById={teamById}
+        />,
       );
     }
     for (let w = 0; w < W; w++) {
@@ -183,7 +317,15 @@ export function SwissStageView({
         .filter(([id, r]) => r.l === L && r.w === w && finishedAt.has(id))
         .map(([id]) => id);
       boxes.push(
-        <ResultBox key={`l${w}`} label={`${w}-${L}`} ids={ids} slots={expected(w, L)} tone="lose" teamById={teamById} />,
+        <ResultBox
+          key={`l${w}`}
+          winsCount={w}
+          lossesCount={L}
+          ids={ids}
+          slots={expected(w, L)}
+          tone="lose"
+          teamById={teamById}
+        />,
       );
     }
     return boxes;
@@ -219,30 +361,52 @@ export function SwissStageView({
     const loses = finishBoxes(col).filter((b) => (b as { key: string }).key.startsWith("l"));
     if (!ordered.length && !wins.length && !loses.length) return null;
     return (
-      <div key={col} className="flex min-w-0 flex-1 flex-col gap-4">
+      <div key={col} className="flex min-w-0 flex-1 flex-col gap-3.5">
         {wins}
         {ordered.map(([key, list]) => {
           const [gw, gl] = key.split("-").map(Number);
-          const decisive = gw === W - 1 || gl === L - 1;
+          const isOpening = key === "0-0";
+          const isPromotion = gw === W - 1 && gl < L - 1;
+          const isElimination = gl === L - 1 && gw < W - 1;
+          const isDecider = gw === W - 1 && gl === L - 1;
+          const doneCount = list.filter((m) => !!m.winnerId).length;
+          const formattedKey = key.includes("×") ? key : key.replace("-", " - ");
+
           return (
-            <div key={key}>
+            <div
+              key={key}
+              className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#111520] shadow-[0_12px_28px_-16px_rgba(0,0,0,0.85)]"
+            >
               <div
-                className={`mb-1 font-display text-xl font-bold ${
-                  decisive ? "text-gold" : "text-foreground"
+                className={`flex items-center justify-between border-b border-white/[0.06] px-3 py-2 font-mono text-[11px] font-extrabold uppercase tracking-[0.12em] ${
+                  isDecider
+                    ? "bg-gradient-to-r from-[#282012] to-[#1a1816] text-[#e5bf52]"
+                    : isPromotion
+                      ? "bg-gradient-to-r from-[#112620] to-[#171d29] text-emerald-300"
+                      : isElimination
+                        ? "bg-gradient-to-r from-[#261419] to-[#171c29] text-rose-300"
+                        : "bg-[#19202e] text-slate-200"
                 }`}
               >
-                {key}
+                <span className="truncate">
+                  {formattedKey}
+                  {isOpening ? " · RODADA DE ABERTURA" : ""}
+                  {isDecider ? " · DECISIVA" : ""}
+                </span>
+                <span className="ml-2 shrink-0 text-[9px] font-semibold text-slate-400">
+                  {doneCount}/{list.length}
+                </span>
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5 p-2">
                 {list.map((m) => (
-                  <div key={m.id}>
-                    <MatchRow
-                      m={m}
-                      teamById={teamById}
-                      open={openId === m.id}
-                      onToggle={() => setOpenId(openId === m.id ? null : m.id)}
-                    />
-                  </div>
+                  <MatchRow
+                    key={m.id}
+                    m={m}
+                    teamById={teamById}
+                    open={openId === m.id}
+                    onToggle={() => setOpenId(openId === m.id ? null : m.id)}
+                    onQuickSim={() => quickSimMatch(m)}
+                  />
                 ))}
               </div>
             </div>
@@ -253,7 +417,7 @@ export function SwissStageView({
           return (
             <div
               key={b.id}
-              className="rounded border border-emerald-500/30 bg-emerald-950/20 px-2.5 py-1.5 text-[11px] font-mono text-emerald-300"
+              className="rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-3 py-2 font-mono text-[11px] text-emerald-300"
             >
               ✓ BYE (Vaga): <strong>{t?.tag ?? t?.name ?? "Time"}</strong>
             </div>
@@ -287,15 +451,15 @@ export function SwissStageView({
           <div
             role="dialog"
             aria-modal="true"
-            className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-4 backdrop-blur-[2px] animate-in fade-in duration-150"
+            className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px] animate-in fade-in duration-150"
             onClick={() => setOpenId(null)}
           >
             <div
-              className="w-full max-w-xl rounded-xl border border-gold/40 bg-[#0b0c10] p-4 shadow-2xl space-y-3"
+              className="w-full max-w-xl space-y-3 rounded-xl border border-[#d4af37]/45 bg-[#0e1118] p-4 shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
-                <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-gold">
+              <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
+                <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#e5bf52]">
                   Fase Suíça · Rodada {(openMatch.round ?? 0) + 1}
                 </span>
                 <div className="flex items-center gap-2">
@@ -303,7 +467,7 @@ export function SwissStageView({
                     <button
                       type="button"
                       onClick={() => setOpenId(nextUnplayedMatch.id)}
-                      className="inline-flex items-center gap-1 rounded border border-gold/40 bg-gold/10 px-2.5 py-1 text-[11px] font-mono font-bold text-gold transition hover:bg-gold/20"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#d4af37]/45 bg-[#221c10] px-2.5 py-1 font-mono text-[11px] font-bold text-[#e5bf52] transition hover:bg-[#d4af37] hover:text-[#0b0e14]"
                     >
                       Próxima partida
                       <ChevronRight className="h-3.5 w-3.5" />
@@ -313,7 +477,7 @@ export function SwissStageView({
                     type="button"
                     onClick={() => setOpenId(null)}
                     aria-label="Fechar partida"
-                    className="rounded-lg p-1 text-muted-foreground transition hover:bg-muted/40 hover:text-foreground"
+                    className="rounded-lg p-1 text-slate-400 transition hover:bg-white/10 hover:text-white"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -328,12 +492,24 @@ export function SwissStageView({
 
   return (
     <div className="w-full space-y-4">
-      <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+        <div className="flex items-center gap-4">
+          <span className="inline-flex items-center gap-1.5 text-emerald-400">
+            <span className="h-2 w-2 rounded-full bg-emerald-400" />
+            {W}V classifica
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-rose-400">
+            <span className="h-2 w-2 rounded-full bg-rose-400" />
+            {L}D elimina
+          </span>
+        </div>
+        <span className="text-slate-500">
+          Clique no dado para simular rápido · clique no confronto para Ao Vivo / Placar
+        </span>
+      </div>
+      <div className="grid w-full grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {columns}
       </div>
-      <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-        {W}V classifica · {L}D elimina
-      </p>
       {openModal}
     </div>
   );

@@ -1852,6 +1852,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                       allTeams={matchLookupTeams}
                       phaseId={currentPhase.id}
                       match={m}
+                      variant="broadcast"
                     />
                   );
                 }}
