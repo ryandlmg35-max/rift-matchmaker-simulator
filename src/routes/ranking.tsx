@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { LolGoatsView } from "@/components/lol/lol-goats-view";
 import { computeHeadToHead } from "@/lib/lol/h2h";
 import { computeGoldenRoads } from "@/lib/lol/golden-road";
+import { OFFICIAL_REGION_LOGOS } from "@/lib/lol/official-logos";
 
 type Search = { game?: "lol" | "cs2"; tab?: "hall" | "goats" };
 
@@ -391,140 +392,194 @@ function RankingPage() {
 
         {/* Força das Regiões */}
         <section>
-          <div className="mb-6 flex items-center gap-3 border-b-2 border-gold/30 pb-2">
-            <Crown className="h-6 w-6 text-gold" />
-            <h2 className="font-display text-3xl uppercase tracking-widest text-gold">
-              Força das Regiões
-            </h2>
+          <div className="mb-5">
+            <div className="flex items-center gap-3 pb-2.5">
+              <Crown className="h-6 w-6 text-[#e5bf52]" />
+              <h2 className="font-display text-2xl font-extrabold uppercase tracking-[0.14em] text-[#e5bf52] sm:text-3xl">
+                Força das Regiões
+              </h2>
+            </div>
+            <div className="h-px w-full bg-gradient-to-r from-[#d4af37]/75 via-[#d4af37]/30 to-transparent" />
           </div>
-          <div className="overflow-x-auto border-2 border-ink bg-card shadow-[6px_6px_0_0_var(--gold)]">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="border-b-2 border-ink bg-gold text-[11px] font-bold uppercase tracking-widest text-ink">
-                  <th className="w-16 px-4 py-3 text-center">Pos</th>
-                  <th className="px-4 py-3">Região</th>
-                  <th className="px-4 py-3 text-center">Pts Totais</th>
-                  <th className="px-4 py-3 text-center">Títulos</th>
-                  <th className="px-4 py-3 text-center">Momento Int.</th>
-                  {game === "cs2" ? (
-                    <th className="px-4 py-3 text-center">Vagas Major (VRS)</th>
-                  ) : (
-                    <>
-                      <th className="px-4 py-3 text-center">Vagas Worlds</th>
-                      <th className="px-4 py-3 text-center">Vagas MSI</th>
-                    </>
-                  )}
-                  <th className="px-4 py-3 text-center">Times</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-ink">
-                {officialRegionRanking.map((stats) => {
-                  return (
-                    <tr key={stats.region} className="transition-colors hover:bg-white/5">
-                      <td className="px-4 py-3 text-center font-display text-xl text-gold">
-                        #{stats.rank}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="font-display text-lg uppercase tracking-wider text-bone">
-                          {stats.region}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-center font-display text-xl text-bone">
-                        {stats.points}
-                      </td>
-                      <td className="px-4 py-3 text-center text-sm font-bold text-gold">
-                        {stats.titles > 0 ? `${stats.titles} 🏆` : "—"}
-                      </td>
-                      <td className="px-4 py-3 text-center font-mono text-sm text-gold/80">
-                        {stats.momentumScore !== 0
-                          ? stats.momentumScore > 0
-                            ? `+${stats.momentumScore}`
-                            : stats.momentumScore
-                          : "—"}
-                        {stats.isTop2 ? (
-                          <span className="ml-1 text-[9px] text-emerald-400">
-                            🔥Top 2
-                          </span>
-                        ) : null}
-                      </td>
-                      {game === "cs2" ? (
-                        <td className="px-4 py-3 text-center">
+
+          <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#111520] shadow-[0_18px_44px_-18px_rgba(0,0,0,0.88)]">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[680px] border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-white/[0.07] bg-[#161b26] font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#b9a678]/85">
+                    <th className="w-20 py-3.5 pl-5 pr-3 text-left">Pos</th>
+                    <th className="px-4 py-3.5 text-left">Região</th>
+                    <th className="px-4 py-3.5 text-center">Pts Totais</th>
+                    <th className="px-4 py-3.5 text-center">Títulos</th>
+                    <th className="px-4 py-3.5 text-center">Momento Int.</th>
+                    {game === "cs2" ? (
+                      <th className="px-4 py-3.5 text-center">Vagas Major (VRS)</th>
+                    ) : (
+                      <>
+                        <th className="px-4 py-3.5 text-center">Vagas Worlds</th>
+                        <th className="px-4 py-3.5 text-center">Vagas MSI</th>
+                      </>
+                    )}
+                    <th className="py-3.5 pl-4 pr-5 text-center">Times</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.05]">
+                  {officialRegionRanking.map((stats) => {
+                    const isTop2 = stats.rank <= 2;
+                    const regionLogo =
+                      game === "lol" ? OFFICIAL_REGION_LOGOS[stats.region.toUpperCase()] : undefined;
+                    return (
+                      <tr
+                        key={stats.region}
+                        className={`transition-colors ${
+                          isTop2
+                            ? "bg-gradient-to-r from-[#2c2414]/95 via-[#1c1a18]/90 to-[#121622] hover:from-[#352b18] hover:via-[#23201b]"
+                            : "bg-[#111520] hover:bg-white/[0.03]"
+                        }`}
+                      >
+                        <td className="relative py-3.5 pl-5 pr-3">
+                          {isTop2 ? (
+                            <span className="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-[#f4d46c] via-[#d4af37] to-[#b58c24]" />
+                          ) : null}
                           <span
-                            className={`inline-block border px-2.5 py-1 font-display text-lg ${
-                              stats.rank <= 2
-                                ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-400"
-                                : stats.rank <= 4
-                                  ? "border-gold/60 bg-gold/15 text-gold"
-                                  : "border-border bg-black/40 text-muted-foreground"
+                            className={`font-display text-lg font-extrabold tabular-nums ${
+                              isTop2 ? "text-[#e5bf52]" : "text-slate-300"
                             }`}
                           >
-                            {stats.rank === 1 ? 10 : stats.rank === 2 ? 8 : stats.rank === 3 ? 6 : 4}
+                            #{stats.rank}
                           </span>
                         </td>
-                      ) : (
-                        <>
-                          <td className="px-4 py-3 text-center">
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center gap-2.5">
+                            {regionLogo ? (
+                              <img
+                                src={regionLogo}
+                                alt={stats.region}
+                                className="h-6 w-6 shrink-0 object-contain drop-shadow-[0_0_6px_rgba(255,255,255,0.18)]"
+                              />
+                            ) : null}
+                            <span className="font-display text-lg font-extrabold uppercase tracking-[0.08em] text-white">
+                              {stats.region}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-center font-mono text-base font-bold tabular-nums text-white">
+                          {stats.points}
+                        </td>
+                        <td className="px-4 py-3.5 text-center font-mono text-sm font-semibold tabular-nums text-slate-200">
+                          {stats.titles > 0 ? (
+                            <span className="inline-flex items-center justify-center gap-1.5">
+                              <span>{stats.titles}</span>
+                              <span className="text-sm">🏆</span>
+                            </span>
+                          ) : (
+                            <span className="text-slate-500">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-center font-mono text-sm font-semibold tabular-nums">
+                          <div className="inline-flex items-center justify-center gap-2">
                             <span
-                              title={stats.slotReason ?? "Vagas dinâmicas pela força da região"}
-                              className={`inline-flex items-center gap-1 border px-2.5 py-1 font-display text-lg ${
-                                stats.worldsSlots >= 5
-                                  ? "border-gold/70 bg-gold/20 text-gold"
-                                  : stats.worldsSlots >= 4
-                                    ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-400"
+                              className={
+                                stats.momentumScore > 0
+                                  ? "text-slate-100"
+                                  : stats.momentumScore < 0
+                                    ? "text-rose-400"
+                                    : "text-slate-500"
+                              }
+                            >
+                              {stats.momentumScore !== 0
+                                ? stats.momentumScore > 0
+                                  ? `+${stats.momentumScore}`
+                                  : stats.momentumScore
+                                : "—"}
+                            </span>
+                            {stats.isTop2 ? (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-300">
+                                🔥 Top 2
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                        {game === "cs2" ? (
+                          <td className="px-4 py-3.5 text-center">
+                            <span
+                              className={`inline-flex min-w-[40px] items-center justify-center rounded-lg border px-3 py-1 font-mono text-base font-extrabold tabular-nums ${
+                                stats.rank <= 2
+                                  ? "border-[#d4af37]/75 bg-[#241e10] text-[#f2d06b]"
+                                  : stats.rank <= 4
+                                    ? "border-[#a68335]/60 bg-[#1d1911] text-[#e5bf52]"
+                                    : "border-slate-500/45 bg-[#1a2230] text-slate-300"
+                              }`}
+                            >
+                              {stats.rank === 1 ? 10 : stats.rank === 2 ? 8 : stats.rank === 3 ? 6 : 4}
+                            </span>
+                          </td>
+                        ) : (
+                          <>
+                            <td className="px-4 py-3.5 text-center">
+                              <span
+                                title={stats.slotReason ?? "Vagas dinâmicas pela força da região"}
+                                className={`inline-flex min-w-[40px] items-center justify-center gap-1 rounded-lg border px-3 py-1 font-mono text-base font-extrabold tabular-nums ${
+                                  stats.worldsSlots >= 4 || stats.slotDelta > 0
+                                    ? "border-[#d4af37]/75 bg-[#241e10] text-[#f2d06b] shadow-[0_0_12px_rgba(212,175,55,0.14)]"
                                     : stats.worldsSlots >= 3
-                                      ? "border-gold/60 bg-gold/15 text-gold"
-                                      : "border-border bg-black/40 text-muted-foreground"
-                              }`}
-                            >
-                              {stats.worldsSlots}
-                              {stats.slotDelta !== 0 ? (
-                                <span
-                                  className={`font-mono text-[10px] font-bold ${
-                                    stats.slotDelta > 0 ? "text-emerald-300" : "text-red-400"
-                                  }`}
-                                >
-                                  {stats.slotDelta > 0 ? `+${stats.slotDelta}` : stats.slotDelta}
-                                </span>
-                              ) : null}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <span
-                              title={stats.slotReason ?? "Vagas dinâmicas pela força da região"}
-                              className={`inline-block border px-2.5 py-1 font-display text-lg ${
-                                stats.msiSlots >= 3
-                                  ? "border-gold/70 bg-gold/20 text-gold"
-                                  : stats.msiSlots >= 2
-                                    ? "border-blood/50 bg-blood/15 text-blood"
-                                    : "border-border bg-black/40 text-muted-foreground"
-                              }`}
-                            >
-                              {stats.msiSlots}
-                            </span>
-                          </td>
-                        </>
-                      )}
-                      <td className="px-4 py-3 text-center text-sm text-muted-foreground">
-                        {stats.teamsCount}
+                                      ? "border-[#a68335]/60 bg-[#1d1911] text-[#e5bf52]"
+                                      : "border-slate-500/45 bg-[#1a2230] text-slate-300"
+                                }`}
+                              >
+                                <span>{stats.worldsSlots}</span>
+                                {stats.slotDelta !== 0 ? (
+                                  <span
+                                    className={`font-mono text-xs font-bold ${
+                                      stats.slotDelta > 0 ? "text-emerald-400" : "text-rose-400"
+                                    }`}
+                                  >
+                                    {stats.slotDelta > 0 ? `+${stats.slotDelta}` : stats.slotDelta}
+                                  </span>
+                                ) : null}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3.5 text-center">
+                              <span
+                                title={stats.slotReason ?? "Vagas dinâmicas pela força da região"}
+                                className={`inline-flex min-w-[40px] items-center justify-center rounded-lg border px-3 py-1 font-mono text-base font-extrabold tabular-nums ${
+                                  stats.msiSlots >= 3
+                                    ? "border-[#d4af37]/75 bg-[#241e10] text-[#f2d06b] shadow-[0_0_12px_rgba(212,175,55,0.14)]"
+                                    : stats.msiSlots >= 2
+                                      ? "border-rose-500/55 bg-[#26141a] text-rose-400"
+                                      : "border-slate-500/45 bg-[#1a2230] text-slate-300"
+                                }`}
+                              >
+                                {stats.msiSlots}
+                              </span>
+                            </td>
+                          </>
+                        )}
+                        <td className="py-3.5 pl-4 pr-5 text-center font-mono text-sm tabular-nums text-slate-400">
+                          {stats.teamsCount}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {officialRegionRanking.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={game === "cs2" ? 7 : 8}
+                        className="px-4 py-8 text-center text-sm text-slate-400"
+                      >
+                        {hydrated
+                          ? game === "cs2"
+                            ? "Cadastre a região (ex: EU, CIS, SA, NA, ASIA) nos times para ver este ranking."
+                            : "Cadastre a região (ex: CBLOL, LCK) nos times para ver este ranking."
+                          : "Carregando…"}
                       </td>
                     </tr>
-                  );
-                })}
-                {officialRegionRanking.length === 0 && (
-                  <tr>
-                    <td colSpan={game === "cs2" ? 7 : 8} className="px-4 py-8 text-center text-muted-foreground">
-                      {hydrated
-                        ? game === "cs2"
-                          ? "Cadastre a região (ex: EU, CIS, SA, NA, ASIA) nos times para ver este ranking."
-                          : "Cadastre a região (ex: CBLOL, LCK) nos times para ver este ranking."
-                        : "Carregando…"}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
-          <p className="mt-2 text-[10px] uppercase tracking-widest text-muted-foreground">
+          <p className="mt-3 font-mono text-[10px] leading-relaxed uppercase tracking-[0.1em] text-slate-400">
             {game === "cs2"
               ? "🌎 RANKING REGIONAL VRS (CS2): A força das 5 regiões competitivas (EU, CIS, SA, NA, ASIA) reflete os pontos VRS/HLTV acumulados e o desempenho recente nos Majors (32 times, 3 Fases Suíças) e grandes LANs internacionais."
               : "🌎 VAGAS POR MERECIMENTO INTERNACIONAL: A posição (#1 ao #6) combina o histórico consolidado com o desempenho das últimas 6 edições internacionais. Um único torneio ruim isolado NÃO derruba a região — ela só perde posição quando confirma má fase em 2+ edições ou quando rivais mantêm superioridade consistente. Top 2 (4 Worlds / 2 MSI) · #3 e #4 (3 Worlds / 2 MSI) · #5 e #6 (2 Worlds / 1 MSI)."}
