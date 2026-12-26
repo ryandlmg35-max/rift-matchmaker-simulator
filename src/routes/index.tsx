@@ -1,7 +1,28 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Plus, RotateCcw, Trophy, Trash2, CalendarDays, Briefcase, Database, Download, Upload, X, Crown, ArrowLeftRight, Play, Radio, Scale } from "lucide-react";
+import {
+  Plus,
+  RotateCcw,
+  Trophy,
+  Trash2,
+  CalendarDays,
+  Briefcase,
+  Database,
+  Download,
+  Upload,
+  X,
+  Crown,
+  ArrowLeftRight,
+  Play,
+  Radio,
+  Scale,
+  ChevronDown,
+  ChevronUp,
+  Globe,
+  FolderArchive,
+  Landmark,
+} from "lucide-react";
 import { RiotGlobalModal } from "@/components/lol/riot-global-modal";
 import { useStore } from "@/lib/lol/store";
 import { loadManagerCareer } from "@/lib/lol/manager-career";
@@ -30,9 +51,60 @@ export const Route = createFileRoute("/")({
 });
 
 const GAMES: Array<{ id: GameId; label: string; accent: string; badge: string }> = [
-  { id: "lol", label: "League of Legends", accent: "var(--blood)", badge: "L" },
+  { id: "lol", label: "League of Legends", accent: "#dc2626", badge: "L" },
   { id: "cs2", label: "Counter-Strike 2", accent: "#f59e0b", badge: "CS" },
 ];
+
+function getChampionshipBannerStyle(
+  c: { name?: string; region?: string; accentColor?: string },
+  isIntl: boolean,
+  fallbackAccent: string,
+): string {
+  const n = (c.name ?? "").trim().toLowerCase();
+  const r = (c.region ?? "").trim().toLowerCase();
+  const combined = `${n} ${r}`;
+
+  if (!isIntl) {
+    if (/\blpl\b|china/.test(combined)) {
+      return "linear-gradient(125deg, #c81e2b 0%, #6f131b 55%, #141722 100%)";
+    }
+    if (/\blec\b|europa|emea/.test(combined)) {
+      return "linear-gradient(125deg, #0fa39a 0%, #0e4f4f 55%, #121722 100%)";
+    }
+    if (/\blck\b|coreia|korea/.test(combined)) {
+      return "linear-gradient(125deg, #2563eb 0%, #172e6e 55%, #121624 100%)";
+    }
+    if (/\bcblol\b|brasil|brazil|\bbr\b/.test(combined)) {
+      return "linear-gradient(125deg, #16934a 0%, #10492b 55%, #12191c 100%)";
+    }
+    if (/\blcp\b|\bpcs\b|apac|pac[ií]fico/.test(combined)) {
+      return "linear-gradient(125deg, #8b31d8 0%, #481a78 55%, #161324 100%)";
+    }
+    if (/\blcs\b|\blta\b|am[eé]rica do norte|\bna\b/.test(combined)) {
+      return "linear-gradient(125deg, #b08427 0%, #564115 55%, #171618 100%)";
+    }
+  } else {
+    if (/worlds|mundial/.test(n) && !/intercontinental|copa do mundo|seleç/.test(n)) {
+      return "linear-gradient(125deg, #3c3018 0%, #1d1a16 58%, #111520 100%)";
+    }
+    if (/\bmsi\b|mid.?season/.test(n)) {
+      return "linear-gradient(125deg, #4b3416 0%, #1f1a14 58%, #111520 100%)";
+    }
+    if (/first stand/.test(n)) {
+      return "linear-gradient(125deg, #0e586d 0%, #102a36 58%, #111520 100%)";
+    }
+    if (/intercontinental/.test(n)) {
+      return "linear-gradient(125deg, #382358 0%, #1c1630 58%, #111520 100%)";
+    }
+    if (/major|iem|blast|esl/.test(n)) {
+      return "linear-gradient(125deg, #1c3a5e 0%, #132034 58%, #111520 100%)";
+    }
+  }
+
+  return c.accentColor
+    ? `linear-gradient(125deg, ${c.accentColor} 0%, #181c28 65%, #111520 100%)`
+    : `linear-gradient(125deg, ${fallbackAccent} 0%, #181c28 65%, #111520 100%)`;
+}
 
 function Index() {
   const {
@@ -57,6 +129,7 @@ function Index() {
   const [splitInput, setSplitInput] = useState("");
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showRulesHelp, setShowRulesHelp] = useState(false);
+  const [expandedArchives, setExpandedArchives] = useState<Record<string, boolean>>({});
   const backupInputRef = useRef<HTMLInputElement>(null);
 
   // Carrega preferência de onboarding apenas no efeito de montagem (SSR idêntico ao cliente)
@@ -242,117 +315,131 @@ function Index() {
     <div className="min-h-screen">
       <ConfirmDialog {...confirmDialog} />
       {riotModalOpen ? <RiotGlobalModal game={game} onClose={() => setRiotModalOpen(false)} /> : null}
-      <header className="sticky top-0 z-40 border-b border-gold/25 bg-ink/85 backdrop-blur-md">
-        <div className="mx-auto flex w-full max-w-[1680px] flex-wrap items-center justify-between gap-4 px-6 py-3.5">
-          <Link to="/" search={{ game }} className="flex items-center gap-3">
-            <div
-              className="notch-tl flex h-11 w-11 items-center justify-center font-display text-xl text-bone shadow-[0_8px_24px_-10px_rgba(0,0,0,0.9)]"
-              style={{ background: activeGame.accent }}
-            >
-              {activeGame.badge}
-            </div>
-            <div className="flex flex-col leading-none">
-              <span className="font-display text-2xl uppercase tracking-[0.15em] text-bone">
-                Esports Sandbox
-              </span>
-              <span className="mt-0.5 text-[10px] font-bold uppercase tracking-[0.3em] text-gold">
-                {activeGame.label} · Championship Simulator
-              </span>
-            </div>
-          </Link>
-          <div className="flex flex-wrap items-center gap-3">
-            <Link
-              to="/manager"
-              className="flex items-center gap-2 border border-gold bg-gold/15 px-4 py-2 font-display text-sm uppercase tracking-[0.22em] text-gold transition-all hover:bg-gold hover:text-ink"
-            >
-              <Briefcase className="h-4 w-4" /> Modo Carreira
+      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#0a0d14]/95 backdrop-blur-md">
+        <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-3 px-5 py-3.5 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Link to="/" search={{ game }} className="flex items-center gap-3">
+              <div
+                className="flex h-9 w-9 items-center justify-center rounded-lg font-display text-lg font-black text-white shadow-[0_6px_18px_-6px_rgba(220,38,38,0.65)]"
+                style={{ background: activeGame.accent }}
+              >
+                {activeGame.badge}
+              </div>
+              <div className="flex flex-col leading-none">
+                <span className="font-display text-lg font-extrabold uppercase tracking-[0.14em] text-white sm:text-xl">
+                  Esports Sandbox
+                </span>
+                <span className="mt-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.22em] text-slate-400">
+                  {activeGame.label} · Championship Simulator
+                </span>
+              </div>
             </Link>
-            <Link
-              to="/calendar"
-              search={{ game }}
-              className="flex items-center gap-2 border border-gold/40 bg-black/50 px-4 py-2 font-display text-sm uppercase tracking-[0.25em] text-gold transition-all hover:bg-gold/10"
-            >
-              <CalendarDays className="h-4 w-4" /> Calendário
-            </Link>
-            <Link
-              to="/ranking"
-              search={{ game }}
-              className="flex items-center gap-2 border border-gold/40 bg-black/50 px-4 py-2 font-display text-sm uppercase tracking-[0.25em] text-gold transition-all hover:bg-gold/10"
-            >
-              <Trophy className="h-4 w-4" /> Hall da Fama
-            </Link>
-            {!isCs2 ? (
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/manager"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4af37]/50 bg-[#221c10] px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#e5bf52] transition-colors hover:bg-[#d4af37] hover:text-[#0b0e14]"
+              >
+                <Briefcase className="h-3.5 w-3.5" /> Modo Carreira
+              </Link>
+              <Link
+                to="/calendar"
+                search={{ game }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#131722] px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-slate-300 transition-colors hover:border-[#d4af37]/45 hover:text-[#e5bf52]"
+              >
+                <CalendarDays className="h-3.5 w-3.5" /> Calendário
+              </Link>
               <Link
                 to="/ranking"
-                search={{ game: "lol", tab: "goats" }}
-                className="flex items-center gap-2 border border-gold/60 bg-gold/10 px-4 py-2 font-display text-sm uppercase tracking-[0.22em] text-gold transition-all hover:bg-gold/20"
-                title="Ranking exclusivo dos maiores times e jogadores da história internacional do LoL"
+                search={{ game }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#131722] px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-slate-300 transition-colors hover:border-[#d4af37]/45 hover:text-[#e5bf52]"
               >
-                <Crown className="h-4 w-4" /> GOATs
+                <Trophy className="h-3.5 w-3.5" /> Hall da Fama
               </Link>
-            ) : null}
-            <Button
-              variant="outline"
-              disabled={!hydrated}
-              type="button"
-              onClick={() => {
-                const moves = runGlobalTransferWindow(game);
-                if (moves > 0) {
-                  toast.success(`Janela Global concluída: ${moves} transferência(s) entre ligas (simuladas ou não)!`);
-                } else {
-                  toast.info("Janela Global rodada: nenhuma transferência vantajosa encontrada no momento.");
-                }
-              }}
-              className="rounded-none border-gold/40 bg-ink/50 font-display uppercase tracking-[0.2em] text-gold hover:bg-gold/10"
-              title="Roda uma janela de transferências global independente em todas as ligas locais (simuladas ou não), com reposição automática inteligente"
-            >
-              <ArrowLeftRight className="h-4 w-4" /> Janela Global
-            </Button>
-            <button
-              type="button"
-              onClick={() => setRiotModalOpen(true)}
-              className="flex items-center gap-2 border border-blood/60 bg-blood/15 px-3.5 py-2 font-display text-sm uppercase tracking-[0.18em] text-red-200 transition-all hover:bg-blood/30"
-              title="Conselho Global da Riot Games (IA que dita e muda regras do simulador)"
-            >
-              <Scale className="h-4 w-4" /> {isCs2 ? "Comitê Global" : "Riot Global"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSuperBackupOpen(true)}
-              className="flex items-center gap-2 border border-gold/40 bg-black/50 px-4 py-2 font-display text-sm uppercase tracking-[0.22em] text-gold transition-all hover:bg-gold/10"
-              title="Exportar ou importar todos os campeonatos, Hall da Fama e Modo Carreira em um único arquivo JSON"
-            >
-              <Database className="h-4 w-4" /> Super Backup
-            </button>
-            <div className="flex overflow-hidden border border-gold/40 bg-black/50 p-0.5">
-              {GAMES.map((g) => {
-                const active = g.id === game;
-                return (
-                  <Link
-                    key={g.id}
-                    to="/"
-                    search={{ game: g.id }}
-                    className={`px-4 py-2 font-display text-sm uppercase tracking-[0.25em] transition-all ${
-                      active
-                        ? "bg-gold text-ink shadow-[0_6px_20px_-8px_var(--gold)]"
-                        : "text-gold/60 hover:bg-gold/10 hover:text-gold"
-                    }`}
-                    style={active ? { background: g.accent, color: "var(--ink)" } : undefined}
-                  >
-                    {g.id === "lol" ? "LoL" : "CS2"}
-                  </Link>
-                );
-              })}
+              {!isCs2 ? (
+                <Link
+                  to="/ranking"
+                  search={{ game: "lol", tab: "goats" }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#131722] px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-slate-300 transition-colors hover:border-[#d4af37]/45 hover:text-[#e5bf52]"
+                  title="Ranking exclusivo dos maiores times e jogadores da história internacional do LoL"
+                >
+                  <Crown className="h-3.5 w-3.5 text-[#e5bf52]" /> GOATs
+                </Link>
+              ) : null}
+              <Button
+                variant="outline"
+                disabled={!hydrated}
+                type="button"
+                onClick={() => {
+                  const moves = runGlobalTransferWindow(game);
+                  if (moves > 0) {
+                    toast.success(`Janela Global concluída: ${moves} transferência(s) entre ligas (simuladas ou não)!`);
+                  } else {
+                    toast.info("Janela Global rodada: nenhuma transferência vantajosa encontrada no momento.");
+                  }
+                }}
+                className="h-auto rounded-lg border-white/[0.08] bg-[#131722] px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-slate-300 hover:border-[#d4af37]/45 hover:bg-[#181d2b] hover:text-[#e5bf52]"
+                title="Roda uma janela de transferências global independente em todas as ligas locais (simuladas ou não), com reposição automática inteligente"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5" /> Janela Global
+              </Button>
+              <button
+                type="button"
+                onClick={() => setRiotModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-950/35 px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-rose-200 transition-colors hover:border-rose-400/60 hover:bg-rose-900/50"
+                title="Conselho Global da Riot Games (IA que dita e muda regras do simulador)"
+              >
+                <Scale className="h-3.5 w-3.5 text-rose-400" /> {isCs2 ? "Comitê Global" : "Riot Global"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSuperBackupOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#131722] px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-slate-300 transition-colors hover:border-[#d4af37]/45 hover:text-[#e5bf52]"
+                title="Exportar ou importar todos os campeonatos, Hall da Fama e Modo Carreira em um único arquivo JSON"
+              >
+                <Database className="h-3.5 w-3.5" /> Super Backup
+              </button>
+
+              <div className="inline-flex overflow-hidden rounded-lg border border-white/10 bg-[#0d1018] p-0.5">
+                {GAMES.map((g) => {
+                  const active = g.id === game;
+                  return (
+                    <Link
+                      key={g.id}
+                      to="/"
+                      search={{ game: g.id }}
+                      className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-extrabold uppercase tracking-wider transition-all ${
+                        active
+                          ? "text-white shadow-sm"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                      style={
+                        active
+                          ? { background: g.accent, color: g.id === "cs2" ? "#0b0e14" : "#ffffff" }
+                          : undefined
+                      }
+                    >
+                      {g.id === "lol" ? "LoL" : "CS2"}
+                    </Link>
+                  );
+                })}
+              </div>
+
+              <Link
+                to="/create"
+                search={{ game }}
+                className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-mono text-[11px] font-extrabold uppercase tracking-[0.12em] text-white shadow-[0_0_18px_rgba(220,38,38,0.28)] transition-all hover:brightness-110"
+                style={{
+                  background: isCs2
+                    ? "linear-gradient(135deg, #f59e0b, #d97706)"
+                    : "linear-gradient(135deg, #dc2626, #b91c1c)",
+                  color: isCs2 ? "#0b0e14" : "#ffffff",
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" strokeWidth={3} />
+                Novo Campeonato
+              </Link>
             </div>
-            <Link
-              to="/create"
-              search={{ game }}
-              className="slant-r sheen relative flex items-center gap-2 overflow-hidden px-5 py-2.5 font-display text-base uppercase tracking-widest text-ink transition-transform hover:-translate-y-0.5"
-              style={{ background: activeGame.accent }}
-            >
-              <Plus className="h-4 w-4" strokeWidth={3} />
-              Novo Campeonato
-            </Link>
           </div>
         </div>
       </header>
@@ -438,21 +525,22 @@ function Index() {
         })()}
 
         {/* Abas separadas: Ligas & Torneios de Clubes vs Copa do Mundo de Seleções */}
-        <div className="mb-6 flex flex-wrap items-center gap-3">
+        <div className="mb-5 flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => {
               setActiveTab("clubs");
               if (resetMode) exitResetMode();
             }}
-            className={`flex items-center gap-2 border-2 px-4 py-2 font-display text-xs uppercase tracking-[0.2em] transition-all ${
+            className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.14em] transition-all ${
               activeTab === "clubs"
-                ? "border-gold bg-gold/15 text-gold shadow-[3px_3px_0_0_var(--gold)]"
-                : "border-gold/25 bg-black/40 text-muted-foreground hover:border-gold/50 hover:text-bone"
+                ? "border-[#d4af37]/65 bg-[#221c10] text-[#e5bf52] shadow-[0_0_16px_rgba(212,175,55,0.14)]"
+                : "border-white/[0.08] bg-[#121620] text-slate-400 hover:border-white/20 hover:text-slate-200"
             }`}
           >
-            <span>🏛️ Ligas & Torneios</span>
-            <span className="rounded bg-black/50 px-1.5 py-0.5 font-mono text-[10px]">
+            <Landmark className="h-3.5 w-3.5" />
+            <span>Ligas & Torneios</span>
+            <span className="rounded bg-black/40 px-1.5 py-0.5 text-[10px]">
               {hydrated ? clubVisible.length : "—"}
             </span>
           </button>
@@ -462,33 +550,34 @@ function Index() {
               setActiveTab("worldcup");
               if (resetMode) exitResetMode();
             }}
-            className={`flex items-center gap-2 border-2 px-4 py-2 font-display text-xs uppercase tracking-[0.2em] transition-all ${
+            className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.14em] transition-all ${
               activeTab === "worldcup"
-                ? "border-sky-400 bg-sky-500/15 text-sky-300 shadow-[3px_3px_0_0_#38bdf8]"
-                : "border-sky-400/25 bg-black/40 text-muted-foreground hover:border-sky-400/50 hover:text-bone"
+                ? "border-sky-400/65 bg-sky-950/50 text-sky-300 shadow-[0_0_16px_rgba(56,189,248,0.14)]"
+                : "border-white/[0.08] bg-[#121620] text-slate-400 hover:border-sky-400/40 hover:text-slate-200"
             }`}
           >
-            <span>🌍 Copa do Mundo de Seleções</span>
-            <span className="rounded bg-black/50 px-1.5 py-0.5 font-mono text-[10px]">
+            <Globe className="h-3.5 w-3.5 text-sky-400" />
+            <span>Copa do Mundo de Seleções</span>
+            <span className="rounded bg-black/40 px-1.5 py-0.5 text-[10px]">
               {hydrated ? worldCupVisible.length : "—"}
             </span>
           </button>
         </div>
 
-        <div className="mb-8 flex items-end justify-between border-b border-gold/30 pb-3">
-          <div className="flex items-center gap-4">
+        <div className="mb-7 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3.5">
+          <div className="flex items-center gap-3">
             <span
-              className="h-8 w-1.5"
+              className="h-6 w-1 rounded-full"
               style={{ background: activeTab === "worldcup" ? "#38bdf8" : activeGame.accent }}
             />
-            <h2 className="font-display text-3xl uppercase tracking-[0.18em] text-bone">
+            <h2 className="font-display text-2xl font-extrabold uppercase tracking-[0.14em] text-white sm:text-[26px]">
               {activeTab === "worldcup"
                 ? `Copa do Mundo de Seleções ${isCs2 ? "CS2" : "LoL"}`
                 : `Campeonatos ${isCs2 ? "CS2" : "LoL"}`}
             </h2>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="border border-gold/30 bg-gold/10 px-2.5 py-1 font-display text-xs uppercase tracking-[0.25em] text-gold">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="rounded-lg border border-white/[0.08] bg-[#121620] px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-slate-300">
               {hydrated
                 ? `${championshipGroups.length} campeonatos · ${visible.length} edições`
                 : "—"}
@@ -497,13 +586,13 @@ function Index() {
               <button
                 type="button"
                 onClick={() => (resetMode ? exitResetMode() : setResetMode(true))}
-                className={`flex items-center gap-2 rounded-full border px-4 py-1.5 font-display text-xs uppercase tracking-[0.2em] transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] transition-colors ${
                   resetMode
-                    ? "border-blood bg-blood text-white"
-                    : "border-gold/40 bg-black/50 text-gold hover:bg-gold/10"
+                    ? "border-rose-500 bg-rose-600 text-white"
+                    : "border-white/[0.1] bg-[#121620] text-slate-300 hover:border-[#d4af37]/50 hover:text-[#e5bf52]"
                 }`}
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <RotateCcw className="h-3 w-3" />
                 {resetMode ? "Cancelar reset" : "Resetar ligas"}
               </button>
             ) : null}
@@ -541,186 +630,234 @@ function Index() {
           </div>
         ) : (
           (() => {
-            const renderCard = ({ current: c, editions }: (typeof championshipGroups)[number]) => (
-              <div key={c.id} className="group relative">
-                <Link
-                  to="/championship/$id"
-                  params={{ id: c.id }}
-                  onClick={(e) => {
-                    // No modo reset o clique MARCA em vez de navegar.
-                    if (resetMode) {
-                      e.preventDefault();
-                      toggleSelect(c.id);
-                    }
-                  }}
-                  className={`noise-layer sheen relative block overflow-hidden border bg-card shadow-[0_18px_40px_-24px_rgba(0,0,0,0.95)] transition-all duration-300 ${
+            const renderCard = ({ current: c, editions }: (typeof championshipGroups)[number]) => {
+              const intlCard = isInternationalChamp(c);
+              const bannerBg = getChampionshipBannerStyle(c, intlCard, activeGame.accent);
+              const archivedCount = Math.max(0, editions.length - 1);
+              const archiveOpen = !!expandedArchives[c.id];
+
+              return (
+                <div
+                  key={c.id}
+                  className={`group relative flex flex-col overflow-hidden rounded-xl border bg-[#121620] shadow-[0_14px_34px_-16px_rgba(0,0,0,0.9)] transition-all duration-200 ${
                     resetMode
                       ? selected.includes(c.id)
-                        ? "border-blood ring-2 ring-blood/70"
-                        : "border-gold/20 hover:border-gold/60"
-                      : "border-gold/20 hover:-translate-y-1 hover:border-gold/60 hover:shadow-[0_24px_50px_-20px_color-mix(in_oklab,var(--gold)_45%,transparent)]"
+                        ? "border-rose-500 ring-2 ring-rose-500/60"
+                        : "border-white/[0.08] hover:border-[#d4af37]/50"
+                      : "border-white/[0.08] hover:-translate-y-0.5 hover:border-white/25 hover:shadow-[0_20px_44px_-18px_rgba(0,0,0,0.95)]"
                   }`}
                 >
-                  {resetMode ? (
-                    <div
-                      className={`absolute left-3 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-full border-2 font-display text-xs ${
-                        selected.includes(c.id)
-                          ? "border-blood bg-blood text-white"
-                          : "border-gold/60 bg-ink/80 text-transparent"
-                      }`}
-                      aria-hidden="true"
-                    >
-                      ✓
-                    </div>
-                  ) : null}
-                  <div
-                    className="stripes relative h-28 border-b border-gold/25"
-                    style={{
-                      background: c.accentColor
-                        ? `linear-gradient(135deg, ${c.accentColor}, oklch(0.11 0.008 40))`
-                        : `linear-gradient(135deg, ${activeGame.accent}, var(--ink))`,
+                  <Link
+                    to="/championship/$id"
+                    params={{ id: c.id }}
+                    onClick={(e) => {
+                      // No modo reset o clique MARCA em vez de navegar.
+                      if (resetMode) {
+                        e.preventDefault();
+                        toggleSelect(c.id);
+                      }
                     }}
+                    className="relative block flex-1"
                   >
-                    <div className="splatter absolute inset-0 opacity-40" />
-                    <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 to-transparent" />
-                    <div className="absolute bottom-2 left-4 right-20">
-                      <div className="font-display text-2xl sm:text-3xl font-bold uppercase leading-[0.98] tracking-tight text-bone drop-shadow-[2px_2px_0_rgba(0,0,0,0.8)] line-clamp-2">
-                        {c.name}
+                    {resetMode ? (
+                      <div
+                        className={`absolute left-3 top-3 z-20 flex h-6 w-6 items-center justify-center rounded-full border-2 font-display text-xs ${
+                          selected.includes(c.id)
+                            ? "border-rose-500 bg-rose-600 text-white"
+                            : "border-[#d4af37]/70 bg-[#0b0e14]/85 text-transparent"
+                        }`}
+                        aria-hidden="true"
+                      >
+                        ✓
+                      </div>
+                    ) : null}
+
+                    {/* Banner superior colorido com marca-d'água e logo */}
+                    <div
+                      className="relative h-24 overflow-hidden border-b border-white/[0.07]"
+                      style={{ background: bannerBg }}
+                    >
+                      {c.logo ? (
+                        <img
+                          src={c.logo}
+                          alt=""
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -right-2 -top-3 h-28 w-28 object-contain opacity-20 blur-[0.3px] transition-transform duration-300 group-hover:scale-105"
+                        />
+                      ) : null}
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#121620] via-black/25 to-transparent" />
+
+                      {!resetMode &&
+                      liveLocalSim.active &&
+                      liveLocalSim.activeLeagueNames.includes(c.name) ? (
+                        <div className="absolute left-3 top-2.5 z-10 inline-flex items-center gap-1.5 rounded-full border border-rose-400/60 bg-black/75 px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-rose-300 backdrop-blur">
+                          <span className="h-1.5 w-1.5 animate-ping rounded-full bg-rose-500" />
+                          AO VIVO
+                        </div>
+                      ) : null}
+
+                      {c.logo ? (
+                        <div className="absolute right-3.5 top-3 z-10 flex h-12 w-12 items-center justify-center rounded-xl border border-white/10 bg-black/35 p-1.5 backdrop-blur-sm">
+                          <img
+                            src={c.logo}
+                            alt=""
+                            className="h-full w-full object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.65)]"
+                          />
+                        </div>
+                      ) : null}
+
+                      <div className="absolute bottom-2.5 left-4 right-20 z-10">
+                        <div className="line-clamp-2 font-display text-lg font-extrabold uppercase leading-tight tracking-[0.06em] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] sm:text-xl">
+                          {c.name}
+                        </div>
                       </div>
                     </div>
-                    {!resetMode &&
-                    liveLocalSim.active &&
-                    liveLocalSim.activeLeagueNames.includes(c.name) ? (
-                      <div className="absolute left-3 top-3 z-10 flex items-center gap-1.5 border border-red-400/70 bg-black/80 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-red-300 backdrop-blur">
-                        <span className="h-1.5 w-1.5 animate-ping rounded-full bg-red-500" />
-                        AO VIVO
+
+                    {/* Corpo do card */}
+                    <div className="space-y-3 p-3.5">
+                      <div className="flex items-center justify-between font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                        <span>{c.region || (intlCard ? "Internacional" : "—")}</span>
+                        <div className="flex items-center gap-2">
+                          {c.scheduledMonth ? (
+                            <span className="text-[#e5bf52]">
+                              {["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"][c.scheduledMonth - 1]}
+                            </span>
+                          ) : null}
+                          <span className="text-slate-300">{c.season || ""}</span>
+                        </div>
                       </div>
-                    ) : null}
-                    {c.logo ? (
-                      <img
-                        src={c.logo}
-                        alt=""
-                        className="absolute right-3 top-3 h-16 w-16 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.7)]"
-                      />
-                    ) : null}
-                  </div>
-                  <div className="p-4">
-                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
-                      <span>{c.region || "—"}</span>
-                      <div className="flex items-center gap-2">
-                        {c.scheduledMonth ? (
-                          <span className="text-gold">
-                            📅 {["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"][c.scheduledMonth - 1]}
+
+                      <div className="flex items-center gap-1.5">
+                        {c.teams.slice(0, 7).map((t) => (
+                          <div
+                            key={t.id}
+                            className="flex h-6 w-6 items-center justify-center rounded-md border border-white/[0.06] bg-[#0c0f17] p-0.5"
+                            title={t.name}
+                          >
+                            <TeamLogo team={t} size={18} />
+                          </div>
+                        ))}
+                        {c.teams.length > 7 ? (
+                          <span className="ml-0.5 font-mono text-[10px] font-bold text-slate-400">
+                            +{c.teams.length - 7}
                           </span>
                         ) : null}
-                        <span>{c.season || ""}</span>
+                        {c.teams.length === 0 ? (
+                          <span className="font-mono text-[11px] text-slate-500">Sem times</span>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {c.phases.map((p) => (
+                          <span
+                            key={p.id}
+                            className="rounded border border-white/[0.07] bg-[#171c28] px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-slate-300"
+                          >
+                            {p.name}
+                          </span>
+                        ))}
+                        {editions.length > 1 ? (
+                          <span className="rounded border border-rose-500/35 bg-rose-500/15 px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-rose-300">
+                            {editions.length} edições
+                          </span>
+                        ) : null}
                       </div>
                     </div>
-                    <div className="mt-3 flex -space-x-1">
-                      {c.teams.slice(0, 8).map((t) => (
-                        <div key={t.id} className="ring-2 ring-card">
-                          <TeamLogo team={t} size={26} />
-                        </div>
-                      ))}
-                      {c.teams.length > 8 ? (
-                        <div className="flex h-[26px] w-[26px] items-center justify-center bg-black text-[10px] font-bold text-gold ring-2 ring-card">
-                          +{c.teams.length - 8}
-                        </div>
-                      ) : null}
-                      {c.teams.length === 0 ? (
-                        <span className="text-xs text-muted-foreground">Sem times</span>
-                      ) : null}
-                    </div>
-                    <div className="mt-3 flex flex-wrap gap-1">
-                      {c.phases.map((p) => (
-                        <span
-                          key={p.id}
-                          className="border border-gold/40 bg-black/40 px-2 py-0.5 font-display text-[10px] uppercase tracking-widest text-gold"
-                        >
-                          {p.name}
+                  </Link>
+
+                  {/* Edições arquivadas retráteis (mantém a home limpa mesmo com 30+ edições) */}
+                  {archivedCount > 0 ? (
+                    <div className="border-t border-white/[0.06] bg-[#0c0f17] px-3.5 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedArchives((prev) => ({ ...prev, [c.id]: !prev[c.id] }))
+                        }
+                        className="flex w-full items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#121622] px-3 py-1.5 text-left transition-colors hover:border-[#d4af37]/40"
+                      >
+                        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-slate-300">
+                          <FolderArchive className="h-3.5 w-3.5 text-[#e5bf52]" />
+                          Edições Arquivadas ({archivedCount})
                         </span>
-                      ))}
-                      {editions.length > 1 ? (
-                        <span className="border border-blood/50 bg-blood/10 px-2 py-0.5 font-display text-[10px] uppercase tracking-widest text-blood">
-                          {editions.length} edições
-                        </span>
+                        {archiveOpen ? (
+                          <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                        )}
+                      </button>
+                      {archiveOpen ? (
+                        <div className="mt-2.5 flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pr-0.5">
+                          {editions.slice(1).map((edition) => (
+                            <Link
+                              key={edition.id}
+                              to="/championship/$id"
+                              params={{ id: edition.id }}
+                              className="rounded-md border border-white/[0.08] bg-[#161b26] px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-slate-300 transition-colors hover:border-[#d4af37]/60 hover:text-[#e5bf52]"
+                            >
+                              {edition.season || "Edição anterior"}
+                            </Link>
+                          ))}
+                        </div>
                       ) : null}
                     </div>
-                  </div>
-                </Link>
-                {editions.length > 1 ? (
-                  <div className="border-x border-b border-gold/20 bg-black/30 px-4 py-3">
-                    <div className="mb-2 font-display text-[10px] uppercase tracking-widest text-muted-foreground">
-                      Edições arquivadas — confrontos preservados
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {editions.slice(1).map((edition) => (
-                        <Link
-                          key={edition.id}
-                          to="/championship/$id"
-                          params={{ id: edition.id }}
-                          className="border border-border bg-card px-2.5 py-1 font-display text-[10px] uppercase tracking-widest text-muted-foreground transition-colors hover:border-gold hover:text-gold"
-                        >
-                          Arquivo · {edition.season || "Edição anterior"}
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={async (e) => {
-                    e.preventDefault();
-                    const ok = await confirm({
-                      title:
-                        editions.length > 1
-                          ? `Excluir "${c.name}" e suas ${editions.length} edições?`
-                          : `Excluir "${c.name}"?`,
-                      message:
-                        "O campeonato, os resultados e o histórico de campeões dessa edição serão removidos. O ranking de carreira permanece.",
-                      confirmLabel: "Excluir",
-                    });
-                    if (ok) editions.forEach((edition) => removeChampionship(edition.id));
-                  }}
-                  className={`absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center border border-ink bg-ink/80 text-muted-foreground backdrop-blur transition-opacity hover:text-blood ${
-                    resetMode ? "hidden" : "opacity-0 group-hover:opacity-100"
-                  }`}
-                  aria-label="Excluir campeonato"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            );
+                  ) : null}
+
+                  <button
+                    type="button"
+                    onClick={async (e) => {
+                      e.preventDefault();
+                      const ok = await confirm({
+                        title:
+                          editions.length > 1
+                            ? `Excluir "${c.name}" e suas ${editions.length} edições?`
+                            : `Excluir "${c.name}"?`,
+                        message:
+                          "O campeonato, os resultados e o histórico de campeões dessa edição serão removidos. O ranking de carreira permanece.",
+                        confirmLabel: "Excluir",
+                      });
+                      if (ok) editions.forEach((edition) => removeChampionship(edition.id));
+                    }}
+                    className={`absolute left-2.5 top-2.5 z-20 flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-black/70 text-slate-300 backdrop-blur transition-opacity hover:border-rose-500/60 hover:text-rose-400 ${
+                      resetMode ? "hidden" : "opacity-0 group-hover:opacity-100"
+                    }`}
+                    aria-label="Excluir campeonato"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            };
 
             if (activeTab === "worldcup") {
               return (
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {championshipGroups.map(renderCard)}
                 </div>
               );
             }
 
             return (
-              <div className="space-y-10">
+              <div className="space-y-9">
                 {localGroups.length > 0 && (
                   <section className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5">
-                        <span className="h-5 w-1 bg-emerald-400" />
-                        <h3 className="font-display text-xl uppercase tracking-[0.16em] text-bone">
-                          🏛️ Ligas Locais / Regionais
+                        <span className="h-4 w-1 rounded-full bg-sky-400" />
+                        <Landmark className="h-4 w-4 text-slate-300" />
+                        <h3 className="font-display text-sm font-extrabold uppercase tracking-[0.16em] text-slate-200 sm:text-base">
+                          Ligas Locais / Regionais
                         </h3>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         {liveLocalSim.active && liveLocalSim.game === game ? (
                           <button
                             type="button"
                             onClick={stopLiveLocalSim}
-                            className="flex items-center gap-2 border border-red-400/70 bg-red-500/20 px-3.5 py-1.5 font-display text-xs uppercase tracking-[0.18em] text-red-200 transition-colors hover:bg-red-500/35"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/60 bg-rose-600/20 px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-rose-200 transition-colors hover:bg-rose-600/35"
                             title="Parar a simulação ao vivo das fases de grupos"
                           >
-                            <Radio className="h-3.5 w-3.5 animate-pulse text-red-400" />
-                            Simulando Ligas · Rodada #{liveLocalSim.roundTick + 1} (Parar)
+                            <Radio className="h-3.5 w-3.5 animate-pulse text-rose-400" />
+                            Simulando · Rodada #{liveLocalSim.roundTick + 1} (Parar)
                           </button>
                         ) : (
                           <button
@@ -731,19 +868,19 @@ function Index() {
                               setSplitInput(sampleSeason);
                               setSplitPromptOpen(true);
                             }}
-                            className="flex items-center gap-2 border border-emerald-400/60 bg-emerald-500/15 px-3.5 py-1.5 font-display text-xs uppercase tracking-[0.18em] text-emerald-200 shadow-[0_0_20px_-8px_rgba(16,185,129,0.7)] transition-all hover:border-emerald-300 hover:bg-emerald-500/25 hover:text-white"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-300 transition-all hover:border-emerald-400 hover:bg-emerald-500/25 hover:text-white"
                             title="Simula Grupos no CBLOL e simula até a Final (salvando o campeão) nas demais ligas locais"
                           >
-                            <Play className="h-3.5 w-3.5 fill-current" />
+                            <Play className="h-3 w-3 fill-current" />
                             Simular Ligas Ao Vivo
                           </button>
                         )}
-                        <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase text-emerald-300">
+                        <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-300">
                           {localGroups.length} {localGroups.length === 1 ? "liga" : "ligas"}
                         </span>
                       </div>
                     </div>
-                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                       {localGroups.map(renderCard)}
                     </div>
                   </section>
@@ -751,11 +888,12 @@ function Index() {
 
                 {internationalGroups.length > 0 && (
                   <section className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/40 pb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
-                        <span className="h-5 w-1 bg-gold" />
-                        <h3 className="font-display text-xl uppercase tracking-[0.16em] text-gold">
-                          🌍 Torneios Internacionais
+                        <span className="h-4 w-1 rounded-full bg-[#e5bf52]" />
+                        <Globe className="h-4 w-4 text-sky-400" />
+                        <h3 className="font-display text-sm font-extrabold uppercase tracking-[0.16em] text-slate-200 sm:text-base">
+                          Torneios Internacionais
                         </h3>
                       </div>
                       <div className="flex items-center gap-2">
@@ -763,18 +901,18 @@ function Index() {
                           <Link
                             to="/create"
                             search={{ game }}
-                            className="rounded border border-amber-400/70 bg-amber-500/20 px-2.5 py-0.5 font-display text-[11px] font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-500/35 transition-colors"
+                            className="rounded-lg border border-[#d4af37]/55 bg-[#221c10] px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[#e5bf52] transition-colors hover:bg-[#d4af37] hover:text-[#0b0e14]"
                           >
                             + Criar Copa Intercontinental
                           </Link>
                         ) : null}
-                        <span className="rounded border border-gold/40 bg-gold/10 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase text-gold">
+                        <span className="rounded-lg border border-white/[0.08] bg-[#121620] px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-slate-300">
                           {internationalGroups.length}{" "}
                           {internationalGroups.length === 1 ? "torneio" : "torneios"}
                         </span>
                       </div>
                     </div>
-                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                       {internationalGroups.map(renderCard)}
                     </div>
                   </section>
