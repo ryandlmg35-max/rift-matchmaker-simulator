@@ -5,6 +5,7 @@ import {
   Building2,
   Check,
   Crown,
+  Dices,
   Flag,
   RefreshCw,
   ShieldCheck,
@@ -50,6 +51,7 @@ export function CblolConferencesModal({
     convertCblolToConferences,
     togglePartnerTeam,
     replaceNonPartnerWithGlobalApplicant,
+    redrawGroups,
   } = useStore();
 
   const [tab, setTab] = useState<"partners" | "applications">("partners");
@@ -443,9 +445,40 @@ export function CblolConferencesModal({
                   Clique em qualquer organização para alternar o status de{" "}
                   <strong className="text-gold">Equipe Parceira (200M/ano · vaga protegida)</strong>.
                 </span>
-                <span className="font-mono text-[11px] font-bold text-gold">
-                  👑 {partnerSet.size}/{championship.teams.length} Parceiras
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[11px] font-bold text-gold">
+                    👑 {partnerSet.size}/{championship.teams.length} Parceiras
+                  </span>
+                  {(() => {
+                    const groupPhase = championship.phases.find(
+                      (p) => p.kind === "groups" && (p.groups?.length ?? 0) >= 2,
+                    );
+                    if (!groupPhase) return null;
+                    const hasPlayed = groupPhase.matches.some((m) => Boolean(m.winnerId));
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            hasPlayed &&
+                            !window.confirm(
+                              "Esta fase já tem partidas jogadas. Sortear os grupos agora vai zerar os resultados atuais da fase de grupos. Deseja continuar?",
+                            )
+                          ) {
+                            return;
+                          }
+                          redrawGroups(championship.id, groupPhase.id);
+                          toast.success(
+                            "🎲 Grupos das Conferências sorteados! Times redistribuídos entre os grupos.",
+                          );
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-gold/50 bg-gold/15 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-gold transition hover:bg-gold/25"
+                      >
+                        <Dices className="h-3.5 w-3.5" /> Sortear Grupos
+                      </button>
+                    );
+                  })()}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

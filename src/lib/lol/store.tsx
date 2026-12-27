@@ -136,6 +136,7 @@ import {
   healOrphanedPhaseMatches,
   promotionOutcome,
   recordPromotionEventsInCareer,
+  redrawPhaseGroups,
   resetPhasesForActiveTeams,
   seriesBottomN,
   seriesBottomTwo,
@@ -1351,6 +1352,8 @@ interface StoreCtx {
    * campo de times, descarta resultados da fase). Só age em fases suíças.
    */
   redrawSwiss: (championshipId: string, phaseId: string) => void;
+  /** Sorteia novamente os grupos/conferências de uma fase de grupos, regenerando os confrontos. */
+  redrawGroups: (championshipId: string, phaseId: string) => void;
   /** Adiciona times à série indicada (1 = A, 2 = B). */
   addTeamsToDivision: (championshipId: string, teams: Team[], division: Division) => void;
   /**
@@ -3924,6 +3927,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               : p,
           ),
         );
+      }),
+    );
+  }, []);
+
+  /**
+   * Sorteia aleatoriamente os times entre os grupos/conferências de uma fase de grupos,
+   * evitando repetir a divisão anterior e regenerando confrontos intra e inter-conferência.
+   */
+  const redrawGroups: StoreCtx["redrawGroups"] = useCallback((championshipId, phaseId) => {
+    setChampionships((prev) =>
+      prev.map((c) => {
+        if (c.id !== championshipId) return c;
+        const division = phaseDivision(c, phaseId);
+        const pool = divisionPhases(c, division);
+        const phase = pool.find((p) => p.id === phaseId);
+        if (!phase || phase.kind !== "groups" || phase.config.kind !== "groups") return c;
+        const activeIds = divisionTeams(c, division).map((t) => t.id);
+        const groupIds = (phase.groups ?? []).flatMap((g) => g.teamIds);
+        const activeSet = new Set(activeIds);
+        const targetIds =
+          activeIds.length >= 2
+            ? activeIds
+            : groupIds.filter((id) => activeSet.size === 0 || activeSet.has(id));
+        if (targetIds.length < 2) return c;
+
+        return {
+          ...mapDivisionPhases(c, division, (phases) =>
+            phases.map((p) =>
+              p.id === phaseId
+                ? redrawPhaseGroups(p, targetIds, {
+                    conferencesEnabled: division === 1 ? c.conferencesEnabled : false,
+                  })
+                : p,
+            ),
+          ),
+          updatedAt: Date.now(),
+        };
       }),
     );
   }, []);
@@ -6910,6 +6950,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       toggleAutoScrims,
       clearScrimLog,
       redrawSwiss,
+      redrawGroups,
       updateTeam,
       controlTeamRoster,
       claimControlledClub,
@@ -7001,6 +7042,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       toggleAutoScrims,
       clearScrimLog,
       redrawSwiss,
+      redrawGroups,
       updateTeam,
       controlTeamRoster,
       claimControlledClub,

@@ -119,6 +119,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     toggleAutoScrims,
     clearScrimLog,
     redrawSwiss,
+    redrawGroups,
     championships,
     career,
     exportChampionship,
@@ -1368,6 +1369,29 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                     className="inline-flex items-center gap-1.5 rounded-md border border-gold/60 bg-gold/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-gold transition-colors hover:bg-gold/20"
                   >
                     <Dices className="h-3 w-3" /> Sortear confrontos
+                  </button>
+                ) : null}
+                {currentPhase.kind === "groups" && (currentPhase.groups?.length ?? 0) >= 2 ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const played = currentPhase.matches.some((m) => m.winnerId);
+                      if (played) {
+                        const ok = await confirm({
+                          title: "Sortear os grupos novamente?",
+                          message:
+                            "Os resultados desta fase serão descartados e os times serão redistribuídos aleatoriamente entre os grupos.",
+                          confirmLabel: "Sortear grupos",
+                          tone: "gold",
+                        });
+                        if (!ok) return;
+                      }
+                      redrawGroups(championship.id, currentPhase.id);
+                      toast.success("🎲 Grupos sorteados! Os confrontos da fase foram atualizados.");
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4af37]/55 bg-[#231d11] px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-[#e5bf52] transition-colors hover:bg-[#d4af37]/20"
+                  >
+                    <Dices className="h-3.5 w-3.5" /> Sortear grupos
                   </button>
                 ) : null}
                 <button

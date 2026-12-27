@@ -574,6 +574,94 @@ function cleanPhaseGroupsForActiveTeams(groups: Group[], activeTeamIds: string[]
 }
 
 /**
+ * Sorteia aleatoriamente os times entre os grupos existentes de uma fase de grupos/conferências,
+ * mantendo os nomes dos grupos, o balanceamento de vagas e regenerando os confrontos
+ * (inclusive rodadas inter-conferência no estilo NFL quando aplicável).
+ */
+export function redrawPhaseGroups(
+  phase: Phase,
+  activeTeamIds: string[],
+  opts?: { conferencesEnabled?: boolean; rng?: () => number },
+): Phase {
+  if (phase.kind !== "groups" || phase.config.kind !== "groups") return phase;
+  const existingGroups = phase.groups ?? [];
+  const groupCount = Math.max(1, phase.config.groupCount || existingGroups.length);
+  if (groupCount < 2) return phase;
+
+  const uniqueIds = Array.from(new Set(activeTeamIds.filter(Boolean)));
+  if (uniqueIds.length < 2) return phase;
+
+  const rng = opts?.rng ?? Math.random;
+  const shuffleOnce = (arr: string[]): string[] => {
+    const out = [...arr];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  };
+
+  const signatureOf = (groups: Group[]): string =>
+    groups
+      .map((g) => [...g.teamIds].sort().join(","))
+      .join("|");
+
+  const prevSig = existingGroups.length === groupCount ? signatureOf(existingGroups) : "";
+
+  const distribute = (ids: string[]): Group[] => {
+    const nextGroups: Group[] = Array.from({ length: groupCount }, (_, gi) => ({
+      id: existingGroups[gi]?.id ?? uid(),
+      name:
+        existingGroups[gi]?.name ||
+        `Grupo ${String.fromCharCode(65 + gi)}`,
+      teamIds: [],
+    }));
+
+    if (phase.config.kind === "groups" && phase.config.format === "gsl") {
+      ids.forEach((tid, idx) => {
+        const target = Math.min(groupCount - 1, Math.floor(idx / 4));
+        nextGroups[target].teamIds.push(tid);
+      });
+    } else {
+      ids.forEach((tid, idx) => {
+        nextGroups[idx % groupCount].teamIds.push(tid);
+      });
+    }
+    return nextGroups;
+  };
+
+  let shuffled = shuffleOnce(uniqueIds);
+  let nextGroups = distribute(shuffled);
+  // Tenta evitar cair exatamente na mesma divisão de grupos anterior
+  if (uniqueIds.length >= 4 && prevSig) {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      if (signatureOf(nextGroups) !== prevSig) break;
+      shuffled = shuffleOnce(uniqueIds);
+      nextGroups = distribute(shuffled);
+    }
+  }
+
+  const allGroupIds = nextGroups.flatMap((g) => g.teamIds);
+  const hasCrossConf =
+    phase.matches.some((m) => m.groupId === "cross-conference") ||
+    (Boolean(opts?.conferencesEnabled) && nextGroups.length === 2);
+
+  const intra = buildPhaseMatches(phase.config, allGroupIds, nextGroups);
+  const maxIntraRound = intra.reduce((m, x) => Math.max(m, x.round ?? 0), -1);
+  const cross =
+    hasCrossConf && phase.config.format !== "gsl"
+      ? buildCrossConferenceMatches(nextGroups, phase.config.bestOf, maxIntraRound + 1)
+      : [];
+
+  return {
+    ...phase,
+    groups: nextGroups,
+    matches: [...intra, ...cross],
+    seededTeamIds: allGroupIds,
+  };
+}
+
+/**
  * Reseta fases de um campeonato preservando os grupos existentes, mas reconstruindo
  * partidas com os times ATIVOS para que times recém-aprovados (ex: expansão/conferências)
  * nunca fiquem 0-0 com partidas presas em IDs de ex-times (formerTeams).
