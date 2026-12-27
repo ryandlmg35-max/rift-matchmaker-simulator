@@ -743,6 +743,8 @@ export interface Championship {
   history?: ChampionHistoryEntry[];
   /** Histórico e notícias das janelas de transferências */
   transferHistory?: TransferNews[];
+  /** Versão da migração única de teto de atributos (1..99). */
+  attrCapVersion?: number;
   /** Jogadores aposentados ao longo das temporadas */
   retiredPlayers?: RetiredPlayerRecord[];
   /**

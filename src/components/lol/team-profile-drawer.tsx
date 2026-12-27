@@ -2409,7 +2409,7 @@ export function TeamProfileDrawer({
                                 OVR
                               </span>
                               <span className="font-display text-xs font-bold text-gold">
-                                {playerOverall(player)}
+                                {Math.round(playerOverall(player))}
                               </span>
                             </div>
                             <div>
@@ -2417,7 +2417,7 @@ export function TeamProfileDrawer({
                                 Mecânica
                               </span>
                               <span className="font-display text-xs font-bold text-foreground">
-                                {player.attrs.mechanics}
+                                {Math.round(player.attrs.mechanics)}
                               </span>
                             </div>
                             <div>
@@ -2425,7 +2425,7 @@ export function TeamProfileDrawer({
                                 Clutch
                               </span>
                               <span className="font-display text-xs font-bold text-foreground">
-                                {player.attrs.clutch}
+                                {Math.round(player.attrs.clutch)}
                               </span>
                             </div>
                             {isEffectiveManage && (
@@ -2524,7 +2524,7 @@ export function TeamProfileDrawer({
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-mono text-muted-foreground">
-                            OVR {playerOverall(player)}
+                            OVR {Math.round(playerOverall(player))}
                           </span>
                           {isEffectiveManage && (
                             <div

@@ -98,7 +98,7 @@ function PlayerRowCard({
       <div className="shrink-0 text-right">
         <div className="font-display text-base leading-none text-gold">{ovr}</div>
         <div className="mt-0.5 font-mono text-[9px] text-muted-foreground">
-          M{attrs.mechanics} Q{attrs.gameIq} C{attrs.clutch}
+          M{Math.round(attrs.mechanics)} Q{Math.round(attrs.gameIq)} C{Math.round(attrs.clutch)}
         </div>
       </div>
     </div>

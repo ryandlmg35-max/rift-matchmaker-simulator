@@ -239,7 +239,7 @@ export function ChampionCelebrationModal({
                     {player.ign}
                   </span>
                   <span className="text-[10px] font-mono text-gold mt-1">
-                    {player.attrs.mechanics} MEC
+                    {Math.round(player.attrs.mechanics)} MEC
                   </span>
                 </div>
               ))}

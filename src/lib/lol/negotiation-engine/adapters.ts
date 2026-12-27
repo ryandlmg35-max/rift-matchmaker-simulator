@@ -7,7 +7,15 @@
  * Também contém funções puras de migração para saves antigos (sem React, sem localStorage).
  */
 
-import { effectiveRating, ensureRoster, getResolvedAttrs, pickStarters, playerOverall } from "../players";
+import {
+  ATTR_CAP_SAVE_VERSION,
+  effectiveRating,
+  ensureRoster,
+  getResolvedAttrs,
+  migrateLegacyOvercapPlayers,
+  pickStarters,
+  playerOverall,
+} from "../players";
 import { getOfficialRegionRanking, inferTeamRegion, normalizeRegion } from "../international";
 import type { CareerLedger, Championship, GameId, Player, PlayerRole, Team } from "../types";
 import type {
@@ -654,8 +662,16 @@ export function migrateManagerCareerSave(raw: ManagerCareerState): ManagerCareer
       ? Math.round(raw.wageBudgetPerRoundK)
       : deriveCareerWageCapPerRoundK(raw);
 
-  const migratedPlayers: CareerPlayer[] = raw.players.map((p) => {
-    const ovr = typeof p.overall === "number" ? p.overall : Math.round(playerOverall(p));
+  const needsCapMigration = (raw.attrCapVersion ?? 0) < ATTR_CAP_SAVE_VERSION;
+  const capResult = needsCapMigration
+    ? migrateLegacyOvercapPlayers(raw.players)
+    : { players: raw.players, converted: false, maxAttrFound: 0 };
+
+  const migratedPlayers: CareerPlayer[] = capResult.players.map((p) => {
+    const ovr =
+      capResult.converted || typeof p.overall !== "number"
+        ? Math.round(playerOverall(p))
+        : Math.min(99, Math.max(1, p.overall));
     const promisedRole = p.promisedRole ?? normalizeLegacyRole(undefined, ovr, !!p.sub);
     return {
       ...p,
@@ -668,6 +684,7 @@ export function migrateManagerCareerSave(raw: ManagerCareerState): ManagerCareer
 
   return {
     ...raw,
+    attrCapVersion: ATTR_CAP_SAVE_VERSION,
     wageBudgetPerRoundK,
     players: migratedPlayers,
     incomingOffers: raw.incomingOffers ?? [],

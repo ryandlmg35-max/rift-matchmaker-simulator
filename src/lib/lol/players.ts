@@ -1,6 +1,83 @@
-import type { Player, PlayerAttrs, PlayerRole, Team } from "./types";
+import type { Championship, Player, PlayerAttrs, PlayerRole, Team } from "./types";
 import { REAL_ROSTERS, type ScoutedPlayer, type ScoutedTeam } from "./real-rosters";
 import { uid } from "./generate";
+
+export const ATTR_MIN = 1;
+export const ATTR_MAX = 99;
+export const ATTR_CAP_SAVE_VERSION = 1;
+
+export const ALL_ATTR_KEYS: ReadonlyArray<keyof PlayerAttrs> = [
+  "mechanics",
+  "gameIq",
+  "clutch",
+  "consistency",
+  "aggression",
+  "adaptability",
+  "intlExperience",
+  "mentality",
+];
+
+export function roundAttr2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+/**
+ * Função única de freio de evolução para atributos (1..99, 2 casas decimais):
+ * - Perdas (delta <= 0) passam inteiras (com piso em 1).
+ * - Ganhos (delta > 0) encolhem perto do teto 99:
+ *     ganho = delta * clamp((99 - atual) / 30, 0, 1)
+ */
+export function applyAttributeGain(
+  current: number,
+  delta: number,
+): { next: number; applied: number } {
+  const safeCur = Number.isFinite(current) ? current : 50;
+  const clampedCur = Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(safeCur)));
+  if (!Number.isFinite(delta) || delta === 0) {
+    return { next: clampedCur, applied: 0 };
+  }
+  const effectiveDelta =
+    delta > 0
+      ? delta * Math.max(0, Math.min(1, (ATTR_MAX - clampedCur) / 30))
+      : delta;
+  const next = Math.max(
+    ATTR_MIN,
+    Math.min(ATTR_MAX, roundAttr2(clampedCur + effectiveDelta)),
+  );
+  const applied = roundAttr2(next - clampedCur);
+  return { next, applied };
+}
+
+/**
+ * Aplica um patch de deltas aos 8 atributos de um jogador usando `applyAttributeGain`,
+ * retornando os novos atributos (com até 2 casas decimais em [1, 99]) e os deltas reais aplicados.
+ */
+export function applyAttrPatch(
+  base: Required<PlayerAttrs>,
+  patch: Partial<PlayerAttrs>,
+): { attrs: Required<PlayerAttrs>; applied: Partial<PlayerAttrs> } {
+  const attrs: Required<PlayerAttrs> = {
+    mechanics: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(base.mechanics))),
+    gameIq: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(base.gameIq))),
+    clutch: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(base.clutch))),
+    consistency: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(base.consistency))),
+    aggression: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(base.aggression))),
+    adaptability: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(base.adaptability))),
+    intlExperience: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(base.intlExperience))),
+    mentality: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(base.mentality))),
+  };
+  const applied: Partial<PlayerAttrs> = {};
+  for (const key of ALL_ATTR_KEYS) {
+    const rawDelta = patch[key];
+    if (typeof rawDelta !== "number" || !Number.isFinite(rawDelta) || rawDelta === 0) continue;
+    const res = applyAttributeGain(attrs[key], rawDelta);
+    attrs[key] = res.next;
+    if (res.applied !== 0) {
+      applied[key] = res.applied;
+    }
+  }
+  return { attrs, applied };
+}
 
 // ---------------------------------------------------------------------------
 // Hash determinístico (mesmo input → mesmo output; sem Math.random em lugar
@@ -586,20 +663,19 @@ export function iqAgeMultiplier(age?: number): number {
   return 1; // veterano segura o jogo mesmo com a mão mais lenta
 }
 
-/** Overall efetivo de um jogador (curvas de idade e todos os 8 atributos ponderados, sem teto). */
+/** Overall efetivo de um jogador (curvas de idade e todos os 8 atributos ponderados, entre 1 e 99). */
 export function playerOverall(p: Player): number {
   const res = getResolvedAttrs(p.attrs, p.ign, p.role, p.country, p.age);
-  const m = res.mechanics * mechanicsAgeMultiplier(p.age);
-  const i = res.gameIq * iqAgeMultiplier(p.age);
-  return Math.max(
-    0,
+  const m = Math.min(ATTR_MAX, res.mechanics) * mechanicsAgeMultiplier(p.age);
+  const i = Math.min(ATTR_MAX, res.gameIq) * iqAgeMultiplier(p.age);
+  const raw =
     0.30 * m +
-      0.25 * i +
-      0.15 * res.clutch +
-      0.10 * res.consistency +
-      0.10 * res.mentality +
-      0.10 * res.adaptability,
-  );
+    0.25 * i +
+    0.15 * Math.min(ATTR_MAX, res.clutch) +
+    0.10 * Math.min(ATTR_MAX, res.consistency) +
+    0.10 * Math.min(ATTR_MAX, res.mentality) +
+    0.10 * Math.min(ATTR_MAX, res.adaptability);
+  return Math.max(ATTR_MIN, Math.min(ATTR_MAX, raw));
 }
 
 /** Médias dos 8 atributos dos titulares de um elenco. */
@@ -1045,39 +1121,58 @@ export function evolveRoster(
     const age = (p.age ?? ageForIgn(p.ign)) + 1;
     const cur = getResolvedAttrs(p.attrs, p.ign, p.role, p.country, p.age);
     const overallBefore = Math.round(playerOverall(p));
-    let { mechanics, gameIq, clutch, consistency, aggression, adaptability, intlExperience, mentality } = cur;
+    const working: Required<PlayerAttrs> = {
+      mechanics: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(cur.mechanics))),
+      gameIq: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(cur.gameIq))),
+      clutch: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(cur.clutch))),
+      consistency: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(cur.consistency))),
+      aggression: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(cur.aggression))),
+      adaptability: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(cur.adaptability))),
+      intlExperience: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(cur.intlExperience))),
+      mentality: Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(cur.mentality))),
+    };
+    const gains: Record<keyof PlayerAttrs, number> = {
+      mechanics: 0,
+      gameIq: 0,
+      clutch: 0,
+      consistency: 0,
+      aggression: 0,
+      adaptability: 0,
+      intlExperience: 0,
+      mentality: 0,
+    };
 
     const leagueGap = ctx.leagueCeilingOvr ? Math.max(0, Math.round(ctx.leagueCeilingOvr - overallBefore)) : 0;
 
     if (age >= 26) {
       const decay = age >= 29 ? 4 : age === 28 ? 3 : 2;
-      mechanics -= decay;
-      if (mechanics < 35) mechanics = 35;
-      consistency += 1;
-      mentality += 1;
+      const decayed = applyAttributeGain(working.mechanics, -decay).next;
+      working.mechanics = Math.max(35, decayed);
+      gains.consistency += 1;
+      gains.mentality += 1;
     } else if (age <= 21) {
-      mechanics += 2 + (seed % 2); // +2..+3 de desenvolvimento jovem
-      gameIq += 2;
-      adaptability += 2;
-      aggression += 1;
+      gains.mechanics += 2 + (seed % 2); // +2..+3 de desenvolvimento jovem
+      gains.gameIq += 2;
+      gains.adaptability += 2;
+      gains.aggression += 1;
     } else if (age <= 24) {
       if ((ctx.winRate != null && ctx.winRate >= 0.45) || leagueGap >= 4) {
-        mechanics += 1;
+        gains.mechanics += 1;
       }
-      gameIq += 1 + ((seed >> 3) % 2);
-      consistency += 1;
-      adaptability += 1;
+      gains.gameIq += 1 + ((seed >> 3) % 2);
+      gains.consistency += 1;
+      gains.adaptability += 1;
     } else if (age === 25) {
-      gameIq += 1 + ((seed >> 3) % 2);
-      adaptability += 1;
+      gains.gameIq += 1 + ((seed >> 3) % 2);
+      gains.adaptability += 1;
     }
 
     // Aceleração de jovens na Série B (fábrica de talentos para fechar o abismo contra rebaixados)
     if (ctx.isSerieB && age <= 22) {
-      mechanics += 2;
-      gameIq += 2;
-      adaptability += 1;
-      clutch += 1;
+      gains.mechanics += 2;
+      gains.gameIq += 2;
+      gains.adaptability += 1;
+      gains.clutch += 1;
     }
 
     // Efeito Sparring / Supertime na Liga: enfrentar toda semana um gigante (ex: Space no CBLOL)
@@ -1085,16 +1180,16 @@ export function evolveRoster(
     if (leagueGap >= 6) {
       const pull = Math.min(4, Math.floor(leagueGap / 4));
       if (age <= 25) {
-        mechanics += Math.min(3, pull);
-        gameIq += Math.min(3, pull);
-        adaptability += Math.min(3, pull);
-        consistency += Math.min(2, Math.ceil(pull / 2));
-        mentality += 1;
-        intlExperience += Math.min(4, pull);
+        gains.mechanics += Math.min(3, pull);
+        gains.gameIq += Math.min(3, pull);
+        gains.adaptability += Math.min(3, pull);
+        gains.consistency += Math.min(2, Math.ceil(pull / 2));
+        gains.mentality += 1;
+        gains.intlExperience += Math.min(4, pull);
       } else {
-        gameIq += Math.min(3, pull);
-        adaptability += Math.min(2, pull);
-        consistency += Math.min(2, pull);
+        gains.gameIq += Math.min(3, pull);
+        gains.adaptability += Math.min(2, pull);
+        gains.consistency += Math.min(2, pull);
       }
     }
 
@@ -1103,51 +1198,44 @@ export function evolveRoster(
     if (ctx.isSurvivalUrgency && !ctx.relegated && leagueGap >= 4) {
       const urgentPull = Math.min(8, Math.max(2, Math.round(leagueGap * 0.14)));
       const ageFactor = age <= 24 ? 1 : age <= 27 ? 0.75 : 0.5;
-      mechanics += Math.round(urgentPull * ageFactor);
-      gameIq += Math.round(urgentPull * 0.9);
-      adaptability += Math.round(urgentPull * 0.85);
-      clutch += Math.max(1, Math.round(urgentPull * 0.7));
-      consistency += Math.max(1, Math.round(urgentPull * 0.7));
-      mentality += Math.max(1, Math.round(urgentPull * 0.7));
-      aggression += 1;
+      gains.mechanics += Math.round(urgentPull * ageFactor);
+      gains.gameIq += Math.round(urgentPull * 0.9);
+      gains.adaptability += Math.round(urgentPull * 0.85);
+      gains.clutch += Math.max(1, Math.round(urgentPull * 0.7));
+      gains.consistency += Math.max(1, Math.round(urgentPull * 0.7));
+      gains.mentality += Math.max(1, Math.round(urgentPull * 0.7));
+      gains.aggression += 1;
     }
 
     // Campanha conta: campeão e classificados aos Playoffs ganham casca; rebaixado afunda.
     if (ctx.champion) {
-      clutch += 2;
-      mentality += 2;
-      consistency += 1;
+      gains.clutch += 2;
+      gains.mentality += 2;
+      gains.consistency += 1;
     } else if (ctx.relegated) {
-      clutch -= 3;
-      mentality -= 3;
+      working.clutch = applyAttributeGain(working.clutch, -3).next;
+      working.mentality = applyAttributeGain(working.mentality, -3).next;
     } else if (ctx.madePlayoffs) {
-      clutch += 2;
-      mentality += 2;
-      gameIq += 1;
+      gains.clutch += 2;
+      gains.mentality += 2;
+      gains.gameIq += 1;
     } else if (ctx.winRate != null) {
       if (ctx.winRate >= 0.6) {
-        clutch += 2;
-        mentality += 2;
-        consistency += 1;
+        gains.clutch += 2;
+        gains.mentality += 2;
+        gains.consistency += 1;
       } else if (ctx.winRate <= 0.3 && !ctx.isSurvivalUrgency) {
-        clutch -= 1;
-        mentality -= 1;
+        working.clutch = applyAttributeGain(working.clutch, -1).next;
+        working.mentality = applyAttributeGain(working.mentality, -1).next;
       }
     }
+
+    const { attrs: nextAttrs } = applyAttrPatch(working, gains);
 
     const evolved: Player = {
       ...p,
       age,
-      attrs: {
-        mechanics: Math.max(1, Math.round(mechanics)),
-        gameIq: Math.max(1, Math.round(gameIq)),
-        clutch: Math.max(1, Math.round(clutch)),
-        consistency: Math.max(1, Math.round(consistency)),
-        aggression: Math.max(1, Math.round(aggression)),
-        adaptability: Math.max(1, Math.round(adaptability)),
-        intlExperience: Math.max(1, Math.round(intlExperience)),
-        mentality: Math.max(1, Math.round(mentality)),
-      },
+      attrs: nextAttrs,
     };
 
     const overallAfter = Math.round(playerOverall(evolved));
@@ -1401,50 +1489,206 @@ export function matchPlayerDeltas(params: {
   return deltas;
 }
 
-/** Aplica deltas de jogadores num elenco (usado por setMatchResult). */
+/**
+ * Aplica deltas de jogadores num elenco usando o freio de evolução (1..99, 2 casas decimais)
+ * e retorna TANTO o elenco atualizado quanto os deltas EXATOS efetivamente aplicados
+ * (para que `revertPlayerDeltas` desfaça o valor exato).
+ */
+export function applyPlayerDeltasWithApplied(
+  roster: Player[] | undefined,
+  deltas: Record<string, Partial<PlayerAttrs>> | undefined,
+): { roster: Player[] | undefined; applied: Record<string, Partial<PlayerAttrs>> } {
+  if (!roster || !deltas || Object.keys(deltas).length === 0) {
+    return { roster, applied: {} };
+  }
+  const appliedMap: Record<string, Partial<PlayerAttrs>> = {};
+  const nextRoster = roster.map((p) => {
+    const d = deltas[p.id];
+    if (!d) return p;
+    const base = getResolvedAttrs(p.attrs, p.ign, p.role, p.country, p.age);
+    const { attrs, applied } = applyAttrPatch(base, d);
+    if (Object.keys(applied).length > 0) {
+      appliedMap[p.id] = applied;
+    }
+    return {
+      ...p,
+      attrs,
+    };
+  });
+  return { roster: nextRoster, applied: appliedMap };
+}
+
+/** Aplica deltas de jogadores num elenco (usado por partidas e scrims). */
 export function applyPlayerDeltas(
   roster: Player[] | undefined,
   deltas: Record<string, Partial<PlayerAttrs>> | undefined,
 ): Player[] | undefined {
-  if (!roster || !deltas || Object.keys(deltas).length === 0) return roster;
+  return applyPlayerDeltasWithApplied(roster, deltas).roster;
+}
+
+/**
+ * Reverte deltas EXATAMENTE como foram aplicados (subtração direta sem passar pelo freio),
+ * restaurando os atributos ao valor anterior exato com até 2 casas decimais.
+ */
+export function revertPlayerDeltas(
+  roster: Player[] | undefined,
+  appliedDeltas: Record<string, Partial<PlayerAttrs>> | undefined,
+): Player[] | undefined {
+  if (!roster || !appliedDeltas || Object.keys(appliedDeltas).length === 0) return roster;
   return roster.map((p) => {
-    const d = deltas[p.id];
+    const d = appliedDeltas[p.id];
     if (!d) return p;
     const base = getResolvedAttrs(p.attrs, p.ign, p.role, p.country, p.age);
+    const nextAttrs: Required<PlayerAttrs> = { ...base };
+    for (const key of ALL_ATTR_KEYS) {
+      const applied = d[key];
+      if (typeof applied !== "number" || !Number.isFinite(applied) || applied === 0) continue;
+      nextAttrs[key] = Math.max(
+        ATTR_MIN,
+        Math.min(ATTR_MAX, roundAttr2(base[key] - applied)),
+      );
+    }
     return {
       ...p,
-      attrs: {
-        mechanics: Math.max(1, Math.round(base.mechanics + (d.mechanics ?? 0))),
-        gameIq: Math.max(1, Math.round(base.gameIq + (d.gameIq ?? 0))),
-        clutch: Math.max(1, Math.round(base.clutch + (d.clutch ?? 0))),
-        consistency: Math.max(1, Math.round(base.consistency + (d.consistency ?? 0))),
-        aggression: Math.max(1, Math.round(base.aggression + (d.aggression ?? 0))),
-        adaptability: Math.max(1, Math.round(base.adaptability + (d.adaptability ?? 0))),
-        intlExperience: Math.max(1, Math.round(base.intlExperience + (d.intlExperience ?? 0))),
-        mentality: Math.max(1, Math.round(base.mentality + (d.mentality ?? 0))),
-      },
+      attrs: nextAttrs,
     };
   });
 }
 
-/** Reverte deltas de jogadores (limpar placar desfaz a evolução da partida). */
-export function revertPlayerDeltas(
-  roster: Player[] | undefined,
-  deltas: Record<string, Partial<PlayerAttrs>> | undefined,
-): Player[] | undefined {
-  if (!roster || !deltas) return roster;
-  const inverse: Record<string, Partial<PlayerAttrs>> = {};
-  for (const [id, d] of Object.entries(deltas)) {
-    inverse[id] = {
-      mechanics: -(d.mechanics ?? 0),
-      gameIq: -(d.gameIq ?? 0),
-      clutch: -(d.clutch ?? 0),
-      consistency: -(d.consistency ?? 0),
-      aggression: -(d.aggression ?? 0),
-      adaptability: -(d.adaptability ?? 0),
-      intlExperience: -(d.intlExperience ?? 0),
-      mentality: -(d.mentality ?? 0),
-    };
+// ---------------------------------------------------------------------------
+// Migração única de saves antigos cujos atributos ultrapassaram 99
+// ---------------------------------------------------------------------------
+
+/**
+ * Converte um valor de atributo de save antigo com inflação (> 99):
+ * - Valores até 70 ficam iguais.
+ * - Valores > 70 são mapeados monotonicamente para (70, 99]:
+ *     novo = 70 + 29 * (v - 70) / (maiorDoSave - 70)
+ */
+export function convertOvercapAttr(v: number, maxInSave: number): number {
+  if (!Number.isFinite(v)) return 50;
+  if (maxInSave <= ATTR_MAX) {
+    return Math.max(ATTR_MIN, Math.min(ATTR_MAX, roundAttr2(v)));
   }
-  return applyPlayerDeltas(roster, inverse);
+  if (v <= 70) {
+    return Math.max(ATTR_MIN, roundAttr2(v));
+  }
+  const scaled = 70 + (29 * (v - 70)) / (maxInSave - 70);
+  return Math.max(70, Math.min(ATTR_MAX, roundAttr2(scaled)));
+}
+
+function maxAttrInPlayer(p: { attrs?: PlayerAttrs }): number {
+  if (!p.attrs) return 0;
+  let maxVal = 0;
+  for (const key of ALL_ATTR_KEYS) {
+    const v = p.attrs[key];
+    if (typeof v === "number" && Number.isFinite(v) && v > maxVal) {
+      maxVal = v;
+    }
+  }
+  return maxVal;
+}
+
+function convertPlayerAttrsOvercap<T extends { attrs: PlayerAttrs }>(
+  player: T,
+  maxInSave: number,
+): T {
+  const nextAttrs: PlayerAttrs = { ...player.attrs };
+  let changed = false;
+  for (const key of ALL_ATTR_KEYS) {
+    const v = player.attrs[key];
+    if (typeof v !== "number" || !Number.isFinite(v)) continue;
+    const conv = convertOvercapAttr(v, maxInSave);
+    if (conv !== v) {
+      nextAttrs[key] = conv;
+      changed = true;
+    }
+  }
+  return changed ? { ...player, attrs: nextAttrs } : player;
+}
+
+/**
+ * Converte atributos > 99 em uma lista de jogadores (usado pelo Modo Carreira).
+ */
+export function migrateLegacyOvercapPlayers<T extends { attrs: PlayerAttrs }>(
+  players: T[],
+): { players: T[]; converted: boolean; maxAttrFound: number } {
+  let maxAttrFound = 0;
+  for (const p of players) {
+    const m = maxAttrInPlayer(p);
+    if (m > maxAttrFound) maxAttrFound = m;
+  }
+  if (maxAttrFound <= ATTR_MAX) {
+    return { players, converted: false, maxAttrFound };
+  }
+  return {
+    players: players.map((p) => convertPlayerAttrsOvercap(p, maxAttrFound)),
+    converted: true,
+    maxAttrFound,
+  };
+}
+
+/**
+ * Converte saves antigos de campeonatos UMA ÚNICA VEZ (marcado por `attrCapVersion`).
+ * - Se todos os campeonatos já estiverem na versão atual, não faz nada.
+ * - Se o maior atributo do save passar de 99, reescala todos os valores > 70 preservando a ordem.
+ * - Nunca apaga nem altera títulos, ranking, histórico ou formatos.
+ */
+export function migrateLegacyOvercapChampionships(
+  championships: Championship[],
+): { championships: Championship[]; migrated: boolean; converted: boolean; maxAttrFound: number } {
+  if (championships.length === 0) {
+    return { championships, migrated: false, converted: false, maxAttrFound: 0 };
+  }
+  const alreadyMigrated = championships.every(
+    (c) => (c.attrCapVersion ?? 0) >= ATTR_CAP_SAVE_VERSION,
+  );
+  if (alreadyMigrated) {
+    return { championships, migrated: false, converted: false, maxAttrFound: 0 };
+  }
+
+  let maxAttrFound = 0;
+  const scanTeams = (teams?: Team[]) => {
+    for (const t of teams ?? []) {
+      for (const p of t.roster ?? []) {
+        const m = maxAttrInPlayer(p);
+        if (m > maxAttrFound) maxAttrFound = m;
+      }
+    }
+  };
+  for (const c of championships) {
+    scanTeams(c.teams);
+    scanTeams(c.serieB?.teams);
+    scanTeams(c.formerTeams);
+  }
+
+  const needsScale = maxAttrFound > ATTR_MAX;
+  const convertTeams = (teams?: Team[]): Team[] | undefined => {
+    if (!teams) return teams;
+    if (!needsScale) return teams;
+    return teams.map((t) => {
+      if (!t.roster || t.roster.length === 0) return t;
+      return {
+        ...t,
+        roster: t.roster.map((p) => convertPlayerAttrsOvercap(p, maxAttrFound)),
+      };
+    });
+  };
+
+  const next = championships.map((c) => ({
+    ...c,
+    attrCapVersion: ATTR_CAP_SAVE_VERSION,
+    teams: convertTeams(c.teams) ?? c.teams,
+    formerTeams: convertTeams(c.formerTeams),
+    serieB: c.serieB
+      ? { ...c.serieB, teams: convertTeams(c.serieB.teams) ?? c.serieB.teams }
+      : c.serieB,
+  }));
+
+  return {
+    championships: next,
+    migrated: true,
+    converted: needsScale,
+    maxAttrFound,
+  };
 }

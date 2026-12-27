@@ -492,7 +492,7 @@ export function PlayerProfileDrawer({
                               : "text-foreground"
                         }`}
                       >
-                        {a.val}
+                        {Math.round(a.val)}
                       </span>
                     </div>
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-background/40">
