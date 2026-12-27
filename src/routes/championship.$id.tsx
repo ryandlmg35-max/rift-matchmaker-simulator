@@ -822,7 +822,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                 </button>
               </>
             ) : null}
-            {!isIntl ? (
+            {!isIntl && (championship.game ?? "lol") === "lol" ? (
               <button
                 type="button"
                 onClick={() => setShowConferencesModal(true)}

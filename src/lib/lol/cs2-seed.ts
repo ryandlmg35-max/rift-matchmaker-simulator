@@ -8,7 +8,7 @@ import type {
   Team,
 } from "./types";
 import { buildPhaseMatches, uid } from "./generate";
-import { getCs2OfficialLogo as getOfficialLogo } from "./cs2-logos";
+import { getCs2OfficialLogo as getOfficialLogo, getCs2TournamentLogo } from "./cs2-logos";
 import { playerId } from "./players";
 
 interface Cs2SeedPlayerSpec {
@@ -1130,6 +1130,7 @@ export function buildCs2SeedChampionships(): Championship[] {
       internationalLevel: tpl.internationalLevel,
       isInternational: tpl.internationalLevel !== "none",
       countsTowardsRanking: true,
+      logo: getCs2TournamentLogo(tpl.name),
       accentColor: tpl.accentColor,
       teams,
       phases: buildCs2Phases(tpl, teamIds),

@@ -56,13 +56,34 @@ const GAMES: Array<{ id: GameId; label: string; accent: string; badge: string }>
 ];
 
 function getChampionshipBannerStyle(
-  c: { name?: string; region?: string; accentColor?: string },
+  c: { game?: "lol" | "cs2"; name?: string; region?: string; accentColor?: string },
   isIntl: boolean,
   fallbackAccent: string,
 ): string {
   const n = (c.name ?? "").trim().toLowerCase();
   const r = (c.region ?? "").trim().toLowerCase();
   const combined = `${n} ${r}`;
+
+  if (c.game === "cs2") {
+    if (/\biem\b|intel extreme/.test(n)) {
+      return "linear-gradient(125deg, #1d4ed8 0%, #172554 58%, #111520 100%)";
+    }
+    if (/\bpgl\b/.test(n)) {
+      return "linear-gradient(125deg, #9333ea 0%, #3b0764 58%, #111520 100%)";
+    }
+    if (/\besl\b|pro league/.test(n)) {
+      return "linear-gradient(125deg, #15803d 0%, #14532d 58%, #111520 100%)";
+    }
+    if (/\bblast\b/.test(n)) {
+      return "linear-gradient(125deg, #dc2626 0%, #7f1d1d 58%, #111520 100%)";
+    }
+    if (/esports world cup|\bewc\b/.test(n)) {
+      return "linear-gradient(125deg, #b45309 0%, #451a03 58%, #111520 100%)";
+    }
+    if (/sul-americana|\bsa\b/.test(combined)) {
+      return "linear-gradient(125deg, #059669 0%, #064e3b 58%, #111520 100%)";
+    }
+  }
 
   if (!isIntl) {
     if (/\blpl\b|china/.test(combined)) {
@@ -336,12 +357,14 @@ function Index() {
             </Link>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Link
-                to="/manager"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4af37]/50 bg-[#221c10] px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#e5bf52] transition-colors hover:bg-[#d4af37] hover:text-[#0b0e14]"
-              >
-                <Briefcase className="h-3.5 w-3.5" /> Modo Carreira
-              </Link>
+              {!isCs2 ? (
+                <Link
+                  to="/manager"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4af37]/50 bg-[#221c10] px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#e5bf52] transition-colors hover:bg-[#d4af37] hover:text-[#0b0e14]"
+                >
+                  <Briefcase className="h-3.5 w-3.5" /> Modo Carreira
+                </Link>
+              ) : null}
               <Link
                 to="/calendar"
                 search={{ game }}
@@ -387,7 +410,11 @@ function Index() {
                 type="button"
                 onClick={() => setRiotModalOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-950/35 px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-rose-200 transition-colors hover:border-rose-400/60 hover:bg-rose-900/50"
-                title="Conselho Global da Riot Games (IA que dita e muda regras do simulador)"
+                title={
+                  isCs2
+                    ? "Comitê Global Valve / CS2 (IA que dita regras do circuito CS2)"
+                    : "Conselho Global da Riot Games (IA que dita e muda regras do simulador)"
+                }
               >
                 <Scale className="h-3.5 w-3.5 text-rose-400" /> {isCs2 ? "Comitê Global" : "Riot Global"}
               </button>
@@ -869,7 +896,11 @@ function Index() {
                               setSplitPromptOpen(true);
                             }}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-300 transition-all hover:border-emerald-400 hover:bg-emerald-500/25 hover:text-white"
-                            title="Simula Grupos no CBLOL e simula até a Final (salvando o campeão) nas demais ligas locais"
+                            title={
+                              isCs2
+                                ? "Simula as ligas regionais de CS2 ao vivo"
+                                : "Simula Grupos no CBLOL e simula até a Final (salvando o campeão) nas demais ligas locais"
+                            }
                           >
                             <Play className="h-3 w-3 fill-current" />
                             Simular Ligas Ao Vivo

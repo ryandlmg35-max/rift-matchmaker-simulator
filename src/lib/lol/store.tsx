@@ -81,6 +81,7 @@ import {
 import { planPhaseAdvance } from "./advance";
 export { propagateBracketWinner };
 import { buildCs2InitialCareer, buildCs2SeedChampionships, getCs2TeamRoster } from "./cs2-seed";
+import { getCs2OfficialLogo, getCs2TournamentLogo } from "./cs2-logos";
 import { detectLeaguePreset, getOfficialLogo } from "./official-logos";
 import {
   ANNUAL_CIRCUIT,
@@ -2043,13 +2044,34 @@ export function ensureCompleteChampionshipRosters(
   };
 }
 
-function patchTeamLogo(t: Team): Team {
+function isBrokenCs2LogoUrl(url?: string): boolean {
+  return !url || url.includes("wsrv.nl/?url=liquipedia.net");
+}
+
+function patchTeamLogo(t: Team, game?: "lol" | "cs2"): Team {
+  const effectiveGame = game ?? t.game ?? "lol";
+  if (effectiveGame === "cs2") {
+    const needsGame = t.game !== "cs2";
+    const needsLogo = isBrokenCs2LogoUrl(t.logo);
+    const official = needsLogo ? getCs2OfficialLogo(t.name, t.tag) : undefined;
+    if (!needsGame && !official) return t;
+    return {
+      ...t,
+      game: "cs2",
+      ...(official ? { logo: official } : {}),
+    };
+  }
   if (t.logo) return t;
   const official = getOfficialLogo(t.name, t.tag);
   return official ? { ...t, logo: official } : t;
 }
 
 function patchChampionshipLogo(c: Championship): Championship {
+  if ((c.game ?? "lol") === "cs2") {
+    if (c.logo && !isBrokenCs2LogoUrl(c.logo)) return c;
+    const cs2Logo = getCs2TournamentLogo(c.name);
+    return cs2Logo ? { ...c, logo: cs2Logo } : c;
+  }
   const detected = detectLeaguePreset(c.name);
   // Atualiza automaticamente saves antigos que ainda apontavam para a logo antiga da CBLOL
   if (
@@ -2063,13 +2085,15 @@ function patchChampionshipLogo(c: Championship): Championship {
 }
 
 function ensureTeamLogos(c: Championship): Championship {
+  const game = (c.game ?? "lol") as "lol" | "cs2";
   const withChampLogo = patchChampionshipLogo(c);
+  const patch = (t: Team) => patchTeamLogo(t, game);
   return {
     ...withChampLogo,
-    teams: withChampLogo.teams.map(patchTeamLogo),
-    formerTeams: withChampLogo.formerTeams?.map(patchTeamLogo),
+    teams: withChampLogo.teams.map(patch),
+    formerTeams: withChampLogo.formerTeams?.map(patch),
     serieB: withChampLogo.serieB
-      ? { ...withChampLogo.serieB, teams: withChampLogo.serieB.teams.map(patchTeamLogo) }
+      ? { ...withChampLogo.serieB, teams: withChampLogo.serieB.teams.map(patch) }
       : withChampLogo.serieB,
   };
 }
@@ -2607,20 +2631,42 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const initCs2 = buildCs2InitialCareer();
         const existingCs2 = ledger.cs2 ?? {};
         const mergedCs2: Record<string, CareerTeam> = { ...existingCs2 };
-        let added = false;
+        let changed = false;
         for (const [key, team] of Object.entries(initCs2.teams)) {
           if (!mergedCs2[key]) {
             mergedCs2[key] = team;
-            added = true;
+            changed = true;
+          }
+        }
+        // Repara logos faltantes ou quebradas (proxy Liquipedia) exclusivamente no bucket CS2
+        for (const [key, cur] of Object.entries(mergedCs2)) {
+          if (isBrokenCs2LogoUrl(cur.logo)) {
+            const fixedLogo = getCs2OfficialLogo(cur.name, cur.tag);
+            if (fixedLogo && fixedLogo !== cur.logo) {
+              mergedCs2[key] = { ...cur, logo: fixedLogo };
+              changed = true;
+            }
           }
         }
         const existingTitles = ledger.titles ?? [];
         const hasCs2Titles = existingTitles.some((t) => t.game === "cs2");
-        if (!added && hasCs2Titles && Object.keys(existingCs2).length > 0) return ledger;
+        let patchedTitles = existingTitles;
+        if (hasCs2Titles) {
+          let titleLogoFixed = false;
+          patchedTitles = existingTitles.map((t) => {
+            if (t.game !== "cs2" || !isBrokenCs2LogoUrl(t.teamLogo)) return t;
+            const fixedLogo = getCs2OfficialLogo(t.teamName, t.teamTag);
+            if (!fixedLogo || fixedLogo === t.teamLogo) return t;
+            titleLogoFixed = true;
+            return { ...t, teamLogo: fixedLogo };
+          });
+          if (titleLogoFixed) changed = true;
+        }
+        if (!changed && hasCs2Titles && Object.keys(existingCs2).length > 0) return ledger;
         return {
           ...ledger,
           cs2: mergedCs2,
-          titles: hasCs2Titles ? existingTitles : [...initCs2.titles, ...existingTitles],
+          titles: hasCs2Titles ? patchedTitles : [...initCs2.titles, ...existingTitles],
         };
       };
       // Remove títulos "da vida real" semeados antigamente: o histórico de

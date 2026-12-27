@@ -1,6 +1,7 @@
 import type { CareerLedger, Championship } from "./types";
 import { isInternationalTournamentName } from "./international";
 import { LOCAL_REGIONS } from "./local-teams";
+import { CS2_ALL_TEAMS_DB } from "./cs2-seed";
 
 function isIntlChampionship(c: Championship): boolean {
   if (c.internationalLevel === "major" || c.internationalLevel === "minor") return true;
@@ -104,7 +105,34 @@ export function buildTeamFlagLookup(params: {
     if (flag) fallbackMap.set(k, flag);
   }
 
-  if (game === "lol") {
+  if (game === "cs2") {
+    for (const spec of CS2_ALL_TEAMS_DB) {
+      const k = spec.name.trim().toLowerCase();
+      if (!k) continue;
+      // Determina o país predominante do elenco oficial de CS2 (ex.: FURIA -> BR, MongolZ -> MN, NAVI -> UA, Spirit -> RU)
+      const counts = new Map<string, number>();
+      for (const p of spec.players) {
+        const cc = (p.country ?? "").trim().toUpperCase();
+        if (cc.length === 2) counts.set(cc, (counts.get(cc) ?? 0) + 1);
+      }
+      let bestCountry: string | null = null;
+      let bestCount = 0;
+      for (const [cc, cnt] of counts) {
+        if (cnt > bestCount) {
+          bestCount = cnt;
+          bestCountry = cc;
+        }
+      }
+      // Se elenco é internacional (sem maioria >= 2 do mesmo país) e a região é EU, usa bandeira da UE
+      const cs2Flag =
+        bestCountry && bestCount >= 2
+          ? bestCountry
+          : resolveRegionToFlagCode(spec.region) ?? bestCountry;
+      if (cs2Flag) {
+        domesticMap.set(k, cs2Flag);
+      }
+    }
+  } else if (game === "lol") {
     for (const reg of LOCAL_REGIONS) {
       const regFlag = resolveRegionToFlagCode(reg.id);
       for (const t of reg.teams) {
