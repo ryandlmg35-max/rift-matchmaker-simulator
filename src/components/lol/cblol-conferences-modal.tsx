@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  AlertTriangle,
   Building2,
   Check,
   Crown,
@@ -21,6 +22,7 @@ import {
   type ApplicantTier,
   type CblolApplicant,
 } from "@/lib/lol/cblol-applicants";
+import { evaluateUnderperformingPartners } from "@/lib/lol/cblol-partner-review";
 import { TeamLogo } from "./team-logo";
 import { toast } from "sonner";
 
@@ -228,6 +230,30 @@ export function CblolConferencesModal({
     conferenceOf,
   ]);
 
+  const underperformingPartners = useMemo(
+    () =>
+      evaluateUnderperformingPartners({
+        championship,
+        career,
+        conferenceOf,
+      }),
+    [championship, career, conferenceOf],
+  );
+
+  const underperformingPartnerById = useMemo(
+    () => new Map(underperformingPartners.map((row) => [row.team.id, row])),
+    [underperformingPartners],
+  );
+
+  const handleRevokePartner = (teamId: string, teamName: string) => {
+    togglePartnerTeam(championship.id, teamName);
+    setSelectedOutId(teamId);
+    toast.warning(`${teamName} perdeu o status de Equipe Parceira!`, {
+      description:
+        "A organização perdeu a cota de 200M/ano e a vaga agora está aberta — você já pode substituí-la por um investidor abaixo.",
+    });
+  };
+
   const openTeams = useMemo(
     () => worstNonPartners.filter((row) => !row.alreadyReplaced).map((row) => row.team),
     [worstNonPartners],
@@ -427,21 +453,37 @@ export function CblolConferencesModal({
                   const isP = partnerSet.has(t.name.trim().toLowerCase());
                   const conf = conferenceOf.get(t.id) ?? "Conferência";
                   const annualM = Math.round((t.monthlyRevenueM ?? (isP ? 17 : 8)) * 12);
+                  const partnerRisk = isP ? underperformingPartnerById.get(t.id) : undefined;
                   return (
                     <button
                       key={t.id}
                       type="button"
                       onClick={() => togglePartnerTeam(championship.id, t.name)}
                       className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
-                        isP
-                          ? "border-gold/50 bg-gold/10 hover:bg-gold/15"
-                          : "border-white/10 bg-white/[0.02] hover:border-white/25"
+                        partnerRisk
+                          ? "border-amber-500/55 bg-amber-950/20 hover:bg-amber-950/30"
+                          : isP
+                            ? "border-gold/50 bg-gold/10 hover:bg-gold/15"
+                            : "border-white/10 bg-white/[0.02] hover:border-white/25"
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <TeamLogo team={t} size={26} />
                         <div className="min-w-0">
-                          <div className="truncate text-sm font-bold text-white">{t.name}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-sm font-bold text-white">{t.name}</span>
+                            {partnerRisk && (
+                              <span
+                                className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                                  partnerRisk.severity === "critical"
+                                    ? "border-red-400/50 bg-red-500/20 text-red-300"
+                                    : "border-amber-400/50 bg-amber-500/20 text-amber-300"
+                                }`}
+                              >
+                                ⚠️ Má fase ({partnerRisk.winRatePct}%)
+                              </span>
+                            )}
+                          </div>
                           <div className="font-mono text-[10px] text-muted-foreground">
                             {conf} · {isP ? "200M/ano · Protegida" : `${annualM}M/ano · Vaga Aberta`}
                           </div>
@@ -607,6 +649,80 @@ export function CblolConferencesModal({
                               {isSelected ? "✓ Alvo do Corte" : "Selecionar"}
                             </button>
                           )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Parceiras em Má Fase · Merecendo Perder a Vaga de Parceira (só aparece se houver parceira jogando mal) */}
+              {underperformingPartners.length > 0 && (
+                <div className="rounded-xl border border-amber-500/45 bg-gradient-to-r from-amber-950/25 via-red-950/15 to-transparent p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+                      <AlertTriangle className="h-4 w-4 text-amber-400" />
+                      Parceiras em Má Fase · Risco de Perder a Vaga ({underperformingPartners.length})
+                    </div>
+                    <span className="font-mono text-[10px] text-amber-200/75">
+                      Recebem 200M/ano mas estão rendendo abaixo do padrão · Retire a parceria para abrir a vaga
+                    </span>
+                  </div>
+
+                  <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                    {underperformingPartners.map((row) => {
+                      const isCritical = row.severity === "critical";
+                      return (
+                        <div
+                          key={row.team.id}
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs transition ${
+                            isCritical
+                              ? "border-red-500/45 bg-red-950/25 hover:border-red-400/70"
+                              : "border-amber-500/35 bg-black/40 hover:border-amber-400/60"
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              className={`w-16 shrink-0 rounded px-1.5 py-0.5 text-center font-mono text-[9px] font-black uppercase ${
+                                isCritical
+                                  ? "border border-red-400/50 bg-red-500/25 text-red-200"
+                                  : "border border-amber-400/45 bg-amber-500/20 text-amber-200"
+                              }`}
+                            >
+                              {isCritical ? "CRÍTICO" : "ALERTA"}
+                            </span>
+                            <TeamLogo team={row.team} size={24} />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate font-bold text-white">{row.team.name}</span>
+                                <span className="rounded border border-gold/45 bg-gold/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-gold">
+                                  👑 Parceira · 200M/ano
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-amber-100/85 leading-snug">
+                                {row.reason}
+                              </div>
+                              <div className="font-mono text-[10px] text-muted-foreground">
+                                {row.conference} · Últimos {row.splitsCount} splits:{" "}
+                                <strong className={isCritical ? "text-red-300" : "text-amber-300"}>
+                                  {row.windowW}V-{row.windowL}D ({row.winRatePct}%)
+                                </strong>
+                                {row.curPlayed > 0 ? (
+                                  <>
+                                    {" · "}Atual: {row.curW}V-{row.curL}D ({row.curWinRatePct}%)
+                                  </>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRevokePartner(row.team.id, row.team.name)}
+                            className="shrink-0 rounded-lg border border-red-400/55 bg-red-500/20 px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-red-200 transition hover:border-red-400 hover:bg-red-500/35 hover:text-white"
+                          >
+                            Retirar Parceria
+                          </button>
                         </div>
                       );
                     })}
