@@ -2,7 +2,7 @@
 // Fontes: lol.fandom.com (Leaguepedia) e Wikimedia Commons via proxy wsrv.nl
 
 export const OFFICIAL_REGION_LOGOS: Record<string, string> = {
-  CBLOL: "https://wsrv.nl/?url=static.wikia.nocookie.net/lolesports_gamepedia_en/images/3/32/CBLOL_2021_Logo.png&w=128",
+  CBLOL: "/logos/cblol-logo.png",
   LCK: "https://wsrv.nl/?url=static.wikia.nocookie.net/lolesports_gamepedia_en/images/d/d0/LCK_logo_no_background.png&w=128",
   LPL: "https://upload.wikimedia.org/wikipedia/en/b/b4/League_of_legends_pro_league_logo.svg",
   LEC: "https://wsrv.nl/?url=static.wikia.nocookie.net/lolesports_gamepedia_en/images/1/1e/LEC_logo_small.png&w=128",

@@ -12,6 +12,8 @@ import { LolGoatsView } from "@/components/lol/lol-goats-view";
 import { computeHeadToHead } from "@/lib/lol/h2h";
 import { computeGoldenRoads } from "@/lib/lol/golden-road";
 import { OFFICIAL_REGION_LOGOS } from "@/lib/lol/official-logos";
+import { CountryFlag } from "@/components/lol/country-flag";
+import { buildTeamFlagLookup, resolveTeamFlag } from "@/lib/lol/team-flag";
 
 type Search = { game?: "lol" | "cs2"; tab?: "hall" | "goats" };
 
@@ -196,6 +198,10 @@ function RankingPage() {
   const goldenRoads = useMemo(
     () => computeGoldenRoads(championships, game),
     [championships, game],
+  );
+  const teamFlagLookup = useMemo(
+    () => buildTeamFlagLookup({ championships, career, game }),
+    [championships, career, game],
   );
 
   const h2hStats = useMemo(() => {
@@ -606,6 +612,10 @@ function RankingPage() {
                 const isExpanded = !!expandedPodium[champName];
                 const visibleWinners = isExpanded ? winners : winners.slice(0, LIMIT);
                 const hasMore = winners.length > LIMIT;
+                const isIntlPodium =
+                  /worlds|mundial|msi|mid.?season|first stand|intercontinental|supercopa|rift rivals|global masters|desafiantes|major|iem|esl|blast/i.test(
+                    champName,
+                  );
 
                 return (
                   <div
@@ -621,32 +631,38 @@ function RankingPage() {
                       </span>
                     </div>
                     <div className="flex-1 space-y-4 p-4">
-                      {visibleWinners.map((w, i) => (
-                        <div
-                          key={i}
-                          className="flex items-center justify-between border-b border-border/50 pb-3 last:border-0 last:pb-0"
-                        >
-                          <div className="flex items-center gap-3">
-                            <TeamLogo
-                              team={teamFromCareer({
-                                name: w.teamName,
-                                tag: w.teamTag,
-                                logo: w.teamLogo,
-                              })}
-                              size={32}
-                            />
-                            <div>
-                              <div className="font-display text-lg uppercase tracking-widest text-bone">
-                                {w.teamName}
-                              </div>
-                              <div className="text-[10px] uppercase tracking-widest text-muted-foreground">
-                                {w.label || "Campeão"}
+                      {visibleWinners.map((w, i) => {
+                        const flagCode = isIntlPodium
+                          ? resolveTeamFlag(w.teamName, teamFlagLookup)
+                          : null;
+                        return (
+                          <div
+                            key={i}
+                            className="flex items-center justify-between border-b border-border/50 pb-3 last:border-0 last:pb-0"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <TeamLogo
+                                team={teamFromCareer({
+                                  name: w.teamName,
+                                  tag: w.teamTag,
+                                  logo: w.teamLogo,
+                                })}
+                                size={32}
+                              />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 font-display text-lg uppercase tracking-widest text-bone">
+                                  <span className="truncate">{w.teamName}</span>
+                                  {flagCode ? <CountryFlag code={flagCode} size="sm" /> : null}
+                                </div>
+                                <div className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                                  {w.label || "Campeão"}
+                                </div>
                               </div>
                             </div>
+                            <Trophy className="h-5 w-5 shrink-0 text-gold" />
                           </div>
-                          <Trophy className="h-5 w-5 text-gold" />
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                     {hasMore && (
                       <div className="border-t border-border/50 p-2 bg-ink/40">
@@ -1034,6 +1050,14 @@ function RankingPage() {
                                 {stats.tag ? `${stats.tag} · ` : ""}
                                 {stats.name}
                               </span>
+                              {(() => {
+                                const flagCode = resolveTeamFlag(
+                                  stats.name,
+                                  teamFlagLookup,
+                                  stats.region,
+                                );
+                                return flagCode ? <CountryFlag code={flagCode} size="sm" /> : null;
+                              })()}
                               {(() => {
                                 const gr = goldenRoads.byTeam.get(stats.name.trim().toLowerCase());
                                 if (!gr || gr.length === 0) return null;

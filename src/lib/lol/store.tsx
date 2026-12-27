@@ -2047,8 +2047,15 @@ function patchTeamLogo(t: Team): Team {
 }
 
 function patchChampionshipLogo(c: Championship): Championship {
-  if (c.logo) return c;
   const detected = detectLeaguePreset(c.name);
+  // Atualiza automaticamente saves antigos que ainda apontavam para a logo antiga da CBLOL
+  if (
+    detected?.id === "CBLOL" &&
+    (!c.logo || c.logo.includes("CBLOL_2021_Logo"))
+  ) {
+    return { ...c, logo: detected.logo };
+  }
+  if (c.logo) return c;
   return detected ? { ...c, logo: detected.logo } : c;
 }
 

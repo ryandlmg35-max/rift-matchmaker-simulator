@@ -59,6 +59,7 @@ import {
 } from "@/lib/lol/circuit";
 import { TeamProfileDrawer } from "@/components/lol/team-profile-drawer";
 import { CountryFlag } from "@/components/lol/country-flag";
+import { buildTeamFlagLookup, resolveTeamFlag } from "@/lib/lol/team-flag";
 import { PlayerAvatar } from "@/components/lol/player-avatar";
 import type { Championship, GroupsConfig, Phase, Team } from "@/lib/lol/types";
 import {
@@ -326,6 +327,16 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
           a.teamName.localeCompare(b.teamName),
       );
   }, [leagueHistory]);
+
+  const teamFlagLookup = useMemo(
+    () =>
+      buildTeamFlagLookup({
+        championships,
+        career,
+        game: (championship.game ?? "lol") as "lol" | "cs2",
+      }),
+    [championships, career, championship.game],
+  );
 
   // Top 3 bandeiras (regiões/países) com mais títulos na história deste campeonato.
   const topChampionFlags = useMemo(() => {
@@ -2048,11 +2059,15 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                         </div>
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1">
-                          <Trophy className="h-3 w-3 text-gold" />
+                        <div className="flex items-center gap-1.5">
+                          <Trophy className="h-3 w-3 shrink-0 text-gold" />
                           <span className="truncate font-display text-base uppercase tracking-wide text-bone">
                             {entry.teamName}
                           </span>
+                          {isIntl ? (() => {
+                            const flagCode = resolveTeamFlag(entry.teamName, teamFlagLookup);
+                            return flagCode ? <CountryFlag code={flagCode} size="sm" /> : null;
+                          })() : null}
                         </div>
                         <div className="text-xs uppercase tracking-widest text-muted-foreground">
                           {entry.splitLabel}
@@ -2160,6 +2175,10 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                           <span className="truncate font-display text-sm uppercase tracking-wide text-bone">
                             {row.teamName}
                           </span>
+                          {isIntl ? (() => {
+                            const flagCode = resolveTeamFlag(row.teamName, teamFlagLookup);
+                            return flagCode ? <CountryFlag code={flagCode} size="xs" /> : null;
+                          })() : null}
                           {row.streak >= 2 ? (
                             <span
                               title={`${row.streak} títulos seguidos`}
