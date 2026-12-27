@@ -1,6 +1,6 @@
 import type { CareerLedger, Championship, GameId, Player, PlayerRole, Team, TransferNews } from "./types";
 import { uid } from "./generate";
-import { applyAttributeGain, ensureRoster, generateAcademyRookie, getResolvedAttrs, pickStarters, playerOverall } from "./players";
+import { ensureRoster, generateAcademyRookie, getResolvedAttrs, pickStarters, playerOverall } from "./players";
 import { getOfficialRegionRanking, normalizeRegion } from "./international";
 import {
   checkPlayerHardBlockers,
@@ -2066,12 +2066,9 @@ export function runAutonomousMarket(params: {
     for (let i = 0; i < 18; i++) {
       const role = roles[i % roles.length];
       const scoutReg = scoutRegions[i % scoutRegions.length];
-      const targetOvr = Math.min(
-        95,
-        Math.max(
-          74,
-          Math.round(leagueAvgOvr - 8 + Math.random() * 12), // [avg-8 .. avg+4]
-        ),
+      const targetOvr = Math.max(
+        74,
+        Math.round(leagueAvgOvr - 8 + Math.random() * 12), // [avg-8 .. avg+4]
       );
       const prospect = generateAcademyRookie({
         role,
@@ -2080,7 +2077,7 @@ export function runAutonomousMarket(params: {
         baseOverall: targetOvr,
         usedIgns,
       });
-      // Ajusta atributos usando a função única de freio (teto 99, 2 casas decimais)
+      // Ajusta atributos para atingir exatamente o patamar competitivo da era atual (inclusive >100)
       const curOvr = playerOverall(prospect);
       const delta = targetOvr - curOvr;
       const calibrated: Player =
@@ -2090,13 +2087,13 @@ export function runAutonomousMarket(params: {
               age: 19 + (i % 6),
               attrs: {
                 ...prospect.attrs,
-                mechanics: applyAttributeGain(prospect.attrs.mechanics, delta).next,
-                gameIq: applyAttributeGain(prospect.attrs.gameIq, delta).next,
-                clutch: applyAttributeGain(prospect.attrs.clutch, delta).next,
-                consistency: applyAttributeGain(prospect.attrs.consistency ?? 74, delta).next,
-                adaptability: applyAttributeGain(prospect.attrs.adaptability ?? 74, delta).next,
-                mentality: applyAttributeGain(prospect.attrs.mentality ?? 74, delta).next,
-                intlExperience: applyAttributeGain(prospect.attrs.intlExperience ?? 55, delta * 0.7).next,
+                mechanics: Math.round(prospect.attrs.mechanics + delta),
+                gameIq: Math.round(prospect.attrs.gameIq + delta),
+                clutch: Math.round(prospect.attrs.clutch + delta),
+                consistency: Math.round((prospect.attrs.consistency ?? 74) + delta),
+                adaptability: Math.round((prospect.attrs.adaptability ?? 74) + delta),
+                mentality: Math.round((prospect.attrs.mentality ?? 74) + delta),
+                intlExperience: Math.round((prospect.attrs.intlExperience ?? 55) + delta * 0.7),
               },
             }
           : prospect;
@@ -2544,7 +2541,7 @@ export function runMidSplitMarketTick(params: {
     const roles: PlayerRole[] = ["top", "jungle", "mid", "adc", "support"];
     for (let i = 0; i < 6; i++) {
       const role = roles[i % roles.length];
-      const targetOvr = Math.min(95, Math.max(76, Math.round(avgLeague - 5 + Math.random() * 8)));
+      const targetOvr = Math.max(76, Math.round(avgLeague - 5 + Math.random() * 8));
       const p = generateAcademyRookie({
         role,
         region: i % 3 === 0 ? "LCK" : region,
@@ -2560,12 +2557,12 @@ export function runMidSplitMarketTick(params: {
               age: 20 + (i % 5),
               attrs: {
                 ...p.attrs,
-                mechanics: applyAttributeGain(p.attrs.mechanics, delta).next,
-                gameIq: applyAttributeGain(p.attrs.gameIq, delta).next,
-                clutch: applyAttributeGain(p.attrs.clutch, delta).next,
-                consistency: applyAttributeGain(p.attrs.consistency ?? 74, delta).next,
-                adaptability: applyAttributeGain(p.attrs.adaptability ?? 74, delta).next,
-                mentality: applyAttributeGain(p.attrs.mentality ?? 74, delta).next,
+                mechanics: Math.round(p.attrs.mechanics + delta),
+                gameIq: Math.round(p.attrs.gameIq + delta),
+                clutch: Math.round(p.attrs.clutch + delta),
+                consistency: Math.round((p.attrs.consistency ?? 74) + delta),
+                adaptability: Math.round((p.attrs.adaptability ?? 74) + delta),
+                mentality: Math.round((p.attrs.mentality ?? 74) + delta),
               },
             }
           : p;

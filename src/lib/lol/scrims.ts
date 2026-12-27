@@ -2,7 +2,6 @@ import { getOfficialRegionRanking, inferTeamRegion, normalizeRegion } from "./in
 import { getMomentumState } from "./momentum";
 import {
   applyPlayerDeltas,
-  applyPlayerDeltasWithApplied,
   effectiveRating,
   ensureRoster,
   getResolvedAttrs,
@@ -400,20 +399,19 @@ function buildScrimDeltasForTeam(params: {
     add(p, patch);
   }
 
-  // Calcula resumo legível por jogador usando o ganho real (com freio perto de 99)
-  const { roster: appliedRoster, applied } = applyPlayerDeltasWithApplied(roster, deltas);
-  const updatedRoster = appliedRoster ?? roster;
+  // Calcula resumo legível por jogador
+  const updatedRoster = applyPlayerDeltas(roster, deltas) ?? roster;
   const updatedById = new Map(updatedRoster.map((p) => [p.id, p]));
 
   for (const p of starters) {
-    const d = applied[p.id];
+    const d = deltas[p.id];
     if (!d) continue;
     const after = updatedById.get(p.id);
     const ovrBefore = playerOverall(p);
     const ovrAfter = after ? playerOverall(after) : ovrBefore;
     const attrHighlights = (Object.entries(d) as [keyof PlayerAttrs, number | undefined][])
       .filter(([, v]) => Boolean(v && v > 0))
-      .map(([k, v]) => `+${Number((v ?? 0).toFixed(2))} ${ATTR_LABEL[k]}`);
+      .map(([k, v]) => `+${v} ${ATTR_LABEL[k]}`);
     if (attrHighlights.length > 0) {
       gains.push({
         playerId: p.id,

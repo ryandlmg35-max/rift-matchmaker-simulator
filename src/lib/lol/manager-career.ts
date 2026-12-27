@@ -1,6 +1,5 @@
 import { REAL_ROSTERS } from "./real-rosters";
 import {
-  applyAttributeGain,
   playerFromScout,
   playerOverall,
   makeCustomPlayer,
@@ -451,8 +450,6 @@ export interface ManagerCareerState {
   resolvedSquadEvents?: SquadLifeEvent[];
   /** Melhoria #7: metas multi-split, conquistas, Hall da Fama e resumos de fim de temporada. */
   legacyState?: LegacyState;
-  /** Versão da migração única de teto de atributos (1..99). */
-  attrCapVersion?: number;
 }
 
 export function generateSponsorOffers(league: LeagueId, seed = 1): SponsorContract[] {
@@ -1365,8 +1362,8 @@ export function resolveCareerSquadEvent(
       if (effects.youngOvrBoost && effects.youngOvrBoost > 0) {
         nextP.attrs = {
           ...p.attrs,
-          mechanics: applyAttributeGain(p.attrs.mechanics, effects.youngOvrBoost).next,
-          gameIq: applyAttributeGain(p.attrs.gameIq, effects.youngOvrBoost).next,
+          mechanics: Math.round(p.attrs.mechanics + effects.youngOvrBoost),
+          gameIq: Math.round(p.attrs.gameIq + effects.youngOvrBoost),
         };
         nextP.overall = Math.round(playerOverall(nextP));
       }
@@ -4184,8 +4181,8 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
           ...nextPlayer,
           attrs: {
             ...nextPlayer.attrs,
-            mechanics: applyAttributeGain(nextPlayer.attrs.mechanics, 1).next,
-            gameIq: applyAttributeGain(nextPlayer.attrs.gameIq, 1).next,
+            mechanics: Math.max(1, Math.round(nextPlayer.attrs.mechanics + 1)),
+            gameIq: Math.max(1, Math.round(nextPlayer.attrs.gameIq + 1)),
           },
         };
         nextPlayer.overall = Math.round(playerOverall(nextPlayer));

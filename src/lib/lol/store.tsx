@@ -106,16 +106,13 @@ import {
   simulateForMatch,
 } from "./momentum";
 import {
-  applyAttributeGain,
   applyPlayerDeltas,
-  applyPlayerDeltasWithApplied,
   effectiveRating,
   ensureRoster,
   generateAcademyRookie,
   isGenericRoster,
   isLegacyUglyNumberedNick,
   matchPlayerDeltas,
-  migrateLegacyOvercapChampionships,
   pickAuthenticProNick,
   pickStarters,
   playerOverall,
@@ -1730,10 +1727,10 @@ function applyWorldCupFinalClubBonus(
         ...p,
         attrs: {
           ...p.attrs,
-          mechanics: applyAttributeGain(p.attrs.mechanics, 1).next,
-          clutch: applyAttributeGain(p.attrs.clutch, 2).next,
-          mentality: applyAttributeGain(p.attrs.mentality ?? 65, 1).next,
-          intlExperience: applyAttributeGain(p.attrs.intlExperience ?? 50, 2).next,
+          mechanics: Math.max(1, Math.round(p.attrs.mechanics + 1)),
+          clutch: Math.max(1, Math.round(p.attrs.clutch + 2)),
+          mentality: Math.max(1, Math.round((p.attrs.mentality ?? 65) + 1)),
+          intlExperience: Math.max(1, Math.round((p.attrs.intlExperience ?? 50) + 2)),
         },
       };
     }
@@ -1742,8 +1739,8 @@ function applyWorldCupFinalClubBonus(
         ...p,
         attrs: {
           ...p.attrs,
-          clutch: applyAttributeGain(p.attrs.clutch, 1).next,
-          intlExperience: applyAttributeGain(p.attrs.intlExperience ?? 50, 1).next,
+          clutch: Math.max(1, Math.round(p.attrs.clutch + 1)),
+          intlExperience: Math.max(1, Math.round((p.attrs.intlExperience ?? 50) + 1)),
         },
       };
     }
@@ -2304,12 +2301,11 @@ function load(): Championship[] {
     try {
       const savedCareer = loadCareer();
       const controlledName = savedCareer.controlledClub?.teamName;
-      const cleaned = sanitizeLegacyClonedRosters(migrated)
+      return sanitizeLegacyClonedRosters(migrated)
         .map(deduplicateChampionshipRosters)
         .map((c) => ensureCompleteChampionshipRosters(c, controlledName));
-      return migrateLegacyOvercapChampionships(cleaned).championships;
     } catch {
-      return migrateLegacyOvercapChampionships(migrated).championships;
+      return migrated;
     }
   } catch {
     return [];
@@ -3093,9 +3089,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             return effectiveRating(ledgerRating, ensureRoster(team), team.synergy, team.culture);
           };
 
-          // ---------- MOMENTUM & EVOLUÇÃO ----------
+          // ---------- MOMENTUM ----------
           if (hadResult && prevEffect) {
-            // Placar trocado ou limpo: desfaz momentum e exatamente o ganho/perda de atributo aplicado.
+            // Placar trocado ou limpo: desfaz apenas o efeito temporário de momentum (NUNCA a evolução dos jogadores).
             const reverted = revertMatchEffects({
               momentum: updated.momentum ?? {},
               log: updated.momentumLog ?? [],
@@ -3103,11 +3099,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               match: { ...oldMatch!, winnerId: null },
             });
             updated = { ...updated, momentum: reverted.momentum, momentumLog: reverted.log };
-            if (prevEffect.playerDeltas && Object.keys(prevEffect.playerDeltas).length > 0) {
-              updated = mapLiveRosters(updated, (roster) =>
-                revertPlayerDeltas(roster, prevEffect.playerDeltas),
-              );
-            }
           }
           const newMatch = divisionPhases(updated, division)
             .flatMap((p) => p.matches)
@@ -3152,7 +3143,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             const isFinal =
               newMatch.bracketSide === "grand" ||
               (newMatch.roundName && /grande final|final/i.test(newMatch.roundName));
-            const rawPlayerDeltas = matchPlayerDeltas({
+            const playerDeltas = matchPlayerDeltas({
               winnerRoster: winnerTeam ? ensureRoster(winnerTeam) : undefined,
               loserRoster: loserTeam ? ensureRoster(loserTeam) : undefined,
               isPlayoff,
@@ -3160,15 +3151,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               isFinal: !!isFinal,
               isSerieB: division === 2,
             });
-            const appliedPlayerDeltas: Record<string, Partial<Player["attrs"]>> = {};
-            if (Object.keys(rawPlayerDeltas).length > 0) {
-              updated = mapLiveRosters(updated, (roster) => {
-                const res = applyPlayerDeltasWithApplied(roster, rawPlayerDeltas);
-                for (const [pid, d] of Object.entries(res.applied)) {
-                  appliedPlayerDeltas[pid] = d;
-                }
-                return res.roster;
-              });
+            if (Object.keys(playerDeltas).length > 0) {
+              updated = mapLiveRosters(updated, (roster) =>
+                applyPlayerDeltas(roster, playerDeltas),
+              );
             }
 
             updated = mapDivisionPhases(updated, division, (phases) =>
@@ -3180,9 +3166,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                         ...m,
                         formEffect: {
                           ...effect.formEffect,
-                          ...(Object.keys(appliedPlayerDeltas).length > 0
-                            ? { playerDeltas: appliedPlayerDeltas }
-                            : {}),
+                          ...(Object.keys(playerDeltas).length > 0 ? { playerDeltas } : {}),
                         },
                       }
                     : m,
@@ -3465,7 +3449,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               const isFinal =
                 newMatch.bracketSide === "grand" ||
                 (newMatch.roundName && /grande final|final/i.test(newMatch.roundName));
-              const rawPlayerDeltas = matchPlayerDeltas({
+              const playerDeltas = matchPlayerDeltas({
                 winnerRoster: winnerTeam ? ensureRoster(winnerTeam) : undefined,
                 loserRoster: loserTeam ? ensureRoster(loserTeam) : undefined,
                 isPlayoff,
@@ -3473,15 +3457,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 isFinal: !!isFinal,
                 isSerieB: division === 2,
               });
-              const appliedPlayerDeltas: Record<string, Partial<Player["attrs"]>> = {};
-              if (Object.keys(rawPlayerDeltas).length > 0) {
-                updated = mapLiveRosters(updated, (roster) => {
-                  const res = applyPlayerDeltasWithApplied(roster, rawPlayerDeltas);
-                  for (const [pid, d] of Object.entries(res.applied)) {
-                    appliedPlayerDeltas[pid] = d;
-                  }
-                  return res.roster;
-                });
+              if (Object.keys(playerDeltas).length > 0) {
+                updated = mapLiveRosters(updated, (roster) =>
+                  applyPlayerDeltas(roster, playerDeltas),
+                );
               }
 
               updated = mapDivisionPhases(updated, division, (phases) =>
@@ -3493,9 +3472,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                           ...m,
                           formEffect: {
                             ...effect.formEffect,
-                            ...(Object.keys(appliedPlayerDeltas).length > 0
-                              ? { playerDeltas: appliedPlayerDeltas }
-                              : {}),
+                            ...(Object.keys(playerDeltas).length > 0 ? { playerDeltas } : {}),
                           },
                         }
                       : m,
@@ -6047,12 +6024,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               ...freeStar,
               attrs: {
                 ...freeStar.attrs,
-                mechanics: applyAttributeGain(freeStar.attrs.mechanics, boost).next,
-                gameIq: applyAttributeGain(freeStar.attrs.gameIq, boost).next,
-                clutch: applyAttributeGain(freeStar.attrs.clutch, boost).next,
-                consistency: applyAttributeGain(freeStar.attrs.consistency ?? 70, boost).next,
-                adaptability: applyAttributeGain(freeStar.attrs.adaptability ?? 70, boost).next,
-                mentality: applyAttributeGain(freeStar.attrs.mentality ?? 70, boost).next,
+                mechanics: Math.round(freeStar.attrs.mechanics + boost),
+                gameIq: Math.round(freeStar.attrs.gameIq + boost),
+                clutch: Math.round(freeStar.attrs.clutch + boost),
+                consistency: Math.round((freeStar.attrs.consistency ?? 70) + boost),
+                adaptability: Math.round((freeStar.attrs.adaptability ?? 70) + boost),
+                mentality: Math.round((freeStar.attrs.mentality ?? 70) + boost),
               },
             }
           : freeStar;
@@ -7074,13 +7051,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             error: "Faltam campos obrigatórios no arquivo (name, teams, phases).",
           };
         }
-        const c = migrateLegacyOvercapChampionships([
-          migrateChampionship({
-            ...(raw as Championship),
-            id: uid(),
-            game: raw.game ?? "lol",
-          }),
-        ]).championships[0];
+        const c = migrateChampionship({
+          ...(raw as Championship),
+          id: uid(),
+          game: raw.game ?? "lol",
+        });
         setChampionships((prev) => [...prev, ensureTeamLogos(ensureTeamRosters(c))]);
         return { ok: true };
       },

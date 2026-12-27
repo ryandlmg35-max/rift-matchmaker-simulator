@@ -664,7 +664,7 @@ function buildMapPlan(params: {
         side: winnerSide,
         text: macroStealWin
           ? `🤯 ROUBO HISTÓRICO DE BARÃO! ${randomWinnerPlayer ? `${randomWinnerPlayer.ign} (${winnerTeam.tag})` : winnerTeam.tag} rouba o objetivo no 50/50 mesmo atrás no placar!`
-          : `🔥 VIRADA INACREDITÁVEL! ${starClutchW ? `${starClutchW.ign} (Clutch ${Math.round(starClutchW.attrs.clutch)}) destrói a teamfight` : `${winnerTeam.tag} aplica ACE`} e vira o momento do jogo!`,
+          : `🔥 VIRADA INACREDITÁVEL! ${starClutchW ? `${starClutchW.ign} (Clutch ${starClutchW.attrs.clutch}) destrói a teamfight` : `${winnerTeam.tag} aplica ACE`} e vira o momento do jogo!`,
         important: true,
       });
     } else if (archetype === "brawl") {
@@ -1928,14 +1928,14 @@ export function LiveFinalModal({
                     <div className="text-left">
                       <div className="font-display text-sm font-bold text-gold">{starA?.ign ?? teamA.tag}</div>
                       <div className="text-[10px] text-muted-foreground">
-                        {teamA.tag} · {starA?.role.toUpperCase()} · MEC {Math.round(starA?.attrs.mechanics ?? 75)}
+                        {teamA.tag} · {starA?.role.toUpperCase()} · MEC {starA?.attrs.mechanics ?? 75}
                       </div>
                     </div>
                     <span className="font-display text-base font-black text-blood">VS</span>
                     <div className="text-right">
                       <div className="font-display text-sm font-bold text-gold">{starB?.ign ?? teamB.tag}</div>
                       <div className="text-[10px] text-muted-foreground">
-                        {teamB.tag} · {starB?.role.toUpperCase()} · MEC {Math.round(starB?.attrs.mechanics ?? 75)}
+                        {teamB.tag} · {starB?.role.toUpperCase()} · MEC {starB?.attrs.mechanics ?? 75}
                       </div>
                     </div>
                   </div>

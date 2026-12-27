@@ -252,7 +252,7 @@ export function RosterEditor({
                       type="range"
                       min={1}
                       max={99}
-                      value={Math.round(p.attrs.mechanics)}
+                      value={p.attrs.mechanics}
                       onChange={(e) => setOverall(p, Number(e.target.value))}
                       className="w-40 accent-[var(--gold)]"
                       aria-label={`Nota de ${p.ign}`}
