@@ -67,12 +67,9 @@ export function getTeamBaseBudget(
       break;
   }
 
-  // Grandes organizações históricas têm patrocínios maiores
-  const normName = team.name.toLowerCase();
-  const isGiant = /t1|gen\.g|g2|fnatic|cloud9|liquid|furia|loud|pain|edg|bilibili|wbg|jdg/i.test(
-    normName,
-  );
-  if (isGiant) base += 500;
+  // Patrocínio de dinastia por MÉRITO REAL (3+ títulos no save), sem favorecer clubes fixos pelo nome
+  const careerTitles = career?.[game]?.[team.name.trim().toLowerCase()]?.titles ?? 0;
+  if (careerTitles >= 3) base += 500;
 
   // Bônus por título recente
   if (isChampion) base += 350;
@@ -2542,9 +2539,10 @@ export function runMidSplitMarketTick(params: {
     for (let i = 0; i < 6; i++) {
       const role = roles[i % roles.length];
       const targetOvr = Math.max(76, Math.round(avgLeague - 5 + Math.random() * 8));
+      const balancedRegs = ["LCK", "LPL", "LEC", "LCS", "CBLOL", "LCP"];
       const p = generateAcademyRookie({
         role,
-        region: i % 3 === 0 ? "LCK" : region,
+        region: i % 3 === 0 ? balancedRegs[i % balancedRegs.length] : region,
         seedKey: `mid-urgent-${championship.id}-${Date.now()}-${i}`,
         baseOverall: targetOvr,
         usedIgns,
@@ -2987,11 +2985,13 @@ export function runImmediateDonationRebuild(params: {
   const minScoutOvr = effectiveAmountK >= 3500 ? 73 : effectiveAmountK >= 1500 ? 71 : 68;
   const maxScoutOvr = effectiveAmountK >= 3500 ? 80 : effectiveAmountK >= 1500 ? 77 : 74;
   const batchId = `${hostChamp.id}-${Date.now()}`;
-  // Garante 10 scouts NACIONAIS (2 por rota) + 5 scouts estrangeiros (respeitando o limite de 2 imports!)
-  const intlScoutRegions = ["LCK", "LPL", "LEC", "LCS", "LCK"];
+  // Garante 10 scouts NACIONAIS (2 por rota) + 5 scouts estrangeiros distribuídos igualmente entre todas as regiões
+  const intlScoutRegions = ["LCK", "LPL", "LEC", "LCS", "CBLOL", "LCP"].filter(
+    (r) => r !== normalizeRegion(region, game),
+  );
   for (let i = 0; i < 15; i++) {
     const role = allRoles[i % allRoles.length];
-    const scoutReg = i < 10 ? region : intlScoutRegions[i - 10];
+    const scoutReg = i < 10 ? region : intlScoutRegions[(i - 10) % Math.max(1, intlScoutRegions.length)] ?? region;
     const baseOvr =
       minScoutOvr + Math.floor(Math.random() * Math.max(1, maxScoutOvr - minScoutOvr + 1));
     const prospect = generateAcademyRookie({

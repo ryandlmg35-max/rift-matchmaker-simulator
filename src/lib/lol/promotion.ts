@@ -1424,12 +1424,11 @@ export function buildNextSplitWithGlobalMarket(
         delta: 0,
       });
     }
-    // Receita real de split + premiação por vitórias/Playoffs + Fundo de Urgência para clubes não-parceiros!
+    // Receita real de split + premiação por vitórias/Playoffs (sem fundo oculto exclusivo para não-parceiros)
     let nextBudget = t.budget;
     if (division === 1) {
       const baseCur = t.budget ?? Math.round((isPartnerTeam ? 2600 : 1800) * eraBudgetScale);
       const quotaGain = Math.round(((t.monthlyRevenueM ?? (isPartnerTeam ? 17 : 8)) >= 15 ? 950 : 780) * eraBudgetScale);
-      const urgencyFund = isSurvivalUrgency ? Math.round(520 * eraBudgetScale) : 0;
       const winBonus = Math.round((rec?.w ?? 0) * 45 * eraBudgetScale);
       const playoffBonus = ctx.champion
         ? Math.round(900 * eraBudgetScale)
@@ -1437,7 +1436,7 @@ export function buildNextSplitWithGlobalMarket(
           ? Math.round(480 * eraBudgetScale)
           : 0;
       const budgetCap = Math.round(12500 * eraBudgetScale);
-      nextBudget = Math.min(budgetCap, baseCur + quotaGain + urgencyFund + winBonus + playoffBonus);
+      nextBudget = Math.min(budgetCap, baseCur + quotaGain + winBonus + playoffBonus);
     }
 
     return {

@@ -51,14 +51,14 @@ it("atribui sede aos internacionais antigos e preserva sede existente", () => {
   expect(ensureInternationalHost(hosted)).toBe(hosted);
   expect(ensureInternationalHost(champ("CBLOL", []))).not.toHaveProperty("hostCity");
 });
-it("aplica 3,5 pontos percentuais de torcida e 2,5 de região major", () => {
+it("mantém probabilidade 50/50 entre times idênticos sem favorecimento por região ou sede", () => {
   const probability = (region: string, hostRegion?: string) => winProbability(undefined, undefined, 50, 50, 50, 50,
     { isIntl: true, game: "lol", teamA: team("A", region), teamB: team("B", "CBLOL"), hostRegion });
-  expect(probability("LCK")).toBeCloseTo(0.525);
-  expect(probability("LCK", "LCK")).toBeCloseTo(0.56);
+  expect(probability("LCK")).toBeCloseTo(0.5);
+  expect(probability("LCK", "LCK")).toBeCloseTo(0.5);
 });
-it("mantém a torcida de SA no CS2 sem convertê-la em região de LoL", () => {
+it("mantém paridade total entre regiões no CS2 sem favorecimento por sede", () => {
   const probability = winProbability(undefined, undefined, 50, 50, 50, 50,
     { isIntl: true, game: "cs2", teamA: team("A", "SA"), teamB: team("B", "EU"), hostRegion: "SA" });
-  expect(probability).toBeCloseTo(0.535);
+  expect(probability).toBeCloseTo(0.5);
 });

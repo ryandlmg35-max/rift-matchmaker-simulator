@@ -7,10 +7,10 @@ import { getOfficialLogo } from "@/lib/lol/official-logos";
 
 describe("Circuito CS2 importado", () => {
   it("resolve os escudos de CS2 por nome ou sigla exatos antes de nomes parecidos de LoL", () => {
-    expect(getCs2OfficialLogo("9 Pandas", "9P")).toContain("9Pandas_Fearless_allmode.png");
-    expect(getCs2OfficialLogo("Talon", "TLN")).toContain("Talon_Esports_2019_allmode.png");
-    expect(getCs2OfficialLogo("Rare Atom", "RA")).toContain("Rare_Atom_full_allmode.png");
-    expect(getCs2OfficialLogo("KRÜ", "KRU")).toContain("KRU_Esports_full_darkmode.png");
+    expect(getCs2OfficialLogo("9 Pandas", "9P")).toBe("/logos/cs2/9-pandas.png");
+    expect(getCs2OfficialLogo("Talon", "TLN")).toBe("/logos/cs2/talon.png");
+    expect(getCs2OfficialLogo("Rare Atom", "RA")).toBe("/logos/cs2/rare-atom.png");
+    expect(getCs2OfficialLogo("KRÜ", "KRU")).toBe("/logos/cs2/kru.png");
   });
 
   it("não associa os novos escudos de CS2 a nomes compostos ou times de LoL", () => {
@@ -20,9 +20,9 @@ describe("Circuito CS2 importado", () => {
   });
 
   it("inclui os novos escudos no ranking e nos campeonatos iniciais de CS2", () => {
-    expect(buildCs2InitialCareer().teams["9 pandas"].logo).toContain("9Pandas_Fearless_allmode.png");
+    expect(buildCs2InitialCareer().teams["9 pandas"].logo).toBe("/logos/cs2/9-pandas.png");
     const ence = buildCs2SeedChampionships()[0].teams.find(t => t.name === "ENCE");
-    expect(ence?.logo).toContain("ENCE_2020_full_darkmode.png");
+    expect(ence?.logo).toBe("/logos/cs2/ence.png");
   });
 
   it("mantém as cinco regiões de CS2 separadas das seis ligas de LoL", () => {

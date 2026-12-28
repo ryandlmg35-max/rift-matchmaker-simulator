@@ -651,8 +651,16 @@ export function simulateMapByPlayers(ctx: MatchEngineContext): SimulatedMapOutco
     compA = chooseCompArchetype(rawA, ctx.tacticA, compB, aCanCounter);
   }
 
-  const draftA = draftTeamChampions(rawA, compA, bansSetA, takenChamps);
-  const draftB = draftTeamChampions(rawB, compB, bansSetB, takenChamps);
+  // Draft simétrico respeitando quem realmente está no Lado Azul (nunca favorece teamA fixo)
+  let draftA: ReturnType<typeof draftTeamChampions>;
+  let draftB: ReturnType<typeof draftTeamChampions>;
+  if (blueSide === "a") {
+    draftA = draftTeamChampions(rawA, compA, bansSetA, takenChamps);
+    draftB = draftTeamChampions(rawB, compB, bansSetB, takenChamps);
+  } else {
+    draftB = draftTeamChampions(rawB, compB, bansSetB, takenChamps);
+    draftA = draftTeamChampions(rawA, compA, bansSetA, takenChamps);
+  }
   const pA = draftA.players;
   const pB = draftB.players;
 
@@ -1709,7 +1717,7 @@ export function simulateMapByPlayers(ctx: MatchEngineContext): SimulatedMapOutco
   if (!winner) {
     const finalA = ROLES.reduce((s, r) => s + combatPowerAt(pA[r], 50, "teamfight"), 0) + gaussianNoise() * 16;
     const finalB = ROLES.reduce((s, r) => s + combatPowerAt(pB[r], 50, "teamfight"), 0) + gaussianNoise() * 16;
-    winner = finalA >= finalB ? "a" : "b";
+    winner = finalA === finalB ? (Math.random() < 0.5 ? "a" : "b") : finalA > finalB ? "a" : "b";
     if (winner === "a") {
       towersA = 11;
       nexusHpB = 0;

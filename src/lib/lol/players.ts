@@ -82,11 +82,9 @@ export function getResolvedAttrs(
   const baseAggression = Math.round(attrs.mechanics * 0.6 + ((h >> 4) % 15) - 5);
   const baseAdaptability = Math.round(attrs.gameIq * 0.6 + attrs.mechanics * 0.2 + ((h >> 8) % 15) - 5);
 
-  const upperCountry = (country ?? "").trim().toUpperCase();
-  const isMajorRegion = ["KR", "CN"].includes(upperCountry);
-  const isMedRegion = ["EU", "US", "CA", "DE", "FR", "ES", "DK"].includes(upperCountry);
+  // Base igualitária para todas as nacionalidades: experiência internacional vem do nível real e dos torneios disputados.
   const coreSkill = Math.round((attrs.mechanics + attrs.gameIq + attrs.clutch) / 3);
-  const regionIntlBase = isMajorRegion ? 55 + (h % 25) : isMedRegion ? 35 + (h % 20) : 15 + (h % 20);
+  const regionIntlBase = 35 + (h % 25);
   // Craques de nível mundial (OVR 85+) carregam postura internacional independente do país de origem
   const skillIntlFloor = coreSkill >= 90 ? coreSkill - 6 : coreSkill >= 82 ? coreSkill - 14 : 0;
   const intlBase = Math.max(regionIntlBase, skillIntlFloor);
@@ -962,7 +960,8 @@ export function generateAcademyRookie(params: {
   });
 
   const age = 17 + (h % 4); // 17 a 20 anos
-  const regionFloor = poolKey === "KR" || poolKey === "CN" ? 72 : poolKey === "EU" || poolKey === "NA" ? 68 : 65;
+  // Piso igualitário para novatos de qualquer região (nenhum país nasce com vantagem fixa)
+  const regionFloor = 69;
   const targetOvr = clampAttr(
     Math.round((params.baseOverall ?? regionFloor) - 3 + (h % 8)),
     regionFloor - 2,
@@ -1098,21 +1097,8 @@ export function evolveRoster(
       }
     }
 
-    // MODO URGÊNCIA (4 SPLITS NO CBLOL): clubes não-parceiros lutando para não perder a vaga
-    // entram em regime de bootcamp pesado para fechar o abismo técnico e brigar por Playoffs!
-    if (ctx.isSurvivalUrgency && !ctx.relegated && leagueGap >= 4) {
-      const urgentPull = Math.min(8, Math.max(2, Math.round(leagueGap * 0.14)));
-      const ageFactor = age <= 24 ? 1 : age <= 27 ? 0.75 : 0.5;
-      mechanics += Math.round(urgentPull * ageFactor);
-      gameIq += Math.round(urgentPull * 0.9);
-      adaptability += Math.round(urgentPull * 0.85);
-      clutch += Math.max(1, Math.round(urgentPull * 0.7));
-      consistency += Math.max(1, Math.round(urgentPull * 0.7));
-      mentality += Math.max(1, Math.round(urgentPull * 0.7));
-      aggression += 1;
-    }
-
-    // Campanha conta: campeão e classificados aos Playoffs ganham casca; rebaixado afunda.
+    // Campanha conta igualmente para todos os clubes (parceiros ou abertos):
+    // campeão e classificados aos Playoffs ganham casca; rebaixado ou campanha muito ruim perde confiança.
     if (ctx.champion) {
       clutch += 2;
       mentality += 2;
@@ -1129,7 +1115,7 @@ export function evolveRoster(
         clutch += 2;
         mentality += 2;
         consistency += 1;
-      } else if (ctx.winRate <= 0.3 && !ctx.isSurvivalUrgency) {
+      } else if (ctx.winRate <= 0.3) {
         clutch -= 1;
         mentality -= 1;
       }

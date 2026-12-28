@@ -78,13 +78,14 @@ type PhaseShape = Pick<Phase, "name" | "kind" | "config">;
 
 const DIRECT_ENTRY_MIN_REGION_SLOTS = 2;
 
+// Base neutra igualitária: nenhuma região nasce favorecida por nome; o ranking reflete 100% desempenho em campo.
 const REGION_BASE_SCORE: Record<string, number> = {
-  LCK: 96,
-  LPL: 95,
-  LEC: 88,
-  LCS: 84,
-  LCP: 78,
-  CBLOL: 72,
+  LCK: 75,
+  LPL: 75,
+  LEC: 75,
+  LCS: 75,
+  LCP: 75,
+  CBLOL: 75,
   INT: 60,
   OUTROS: 55,
 };
@@ -672,14 +673,11 @@ export function getOfficialRegionRanking(
     hasIntlHistory || Array.from(statsMap.values()).some((s) => s.intlPoints !== 0);
 
   // Score consolidado para ordenação:
-  // Combina o Momento Recente (janela de 6 edições) com uma âncora de prestígio histórico
-  // (força base + pontos internacionais acumulados), evitando quedas precoces por 1 torneio ruim.
-  const editionsPlayed = fullIntlHistory.length;
-  const baseWeight = editionsPlayed >= 6 ? 0.35 : editionsPlayed >= 3 ? 0.65 : 1.0;
-  const consolidatedScore = (reg: string, s: { momentumScore: number; intlPoints: number }) => {
-    const base = (REGION_BASE_SCORE[reg] ?? 50) * baseWeight;
+  // 100% baseado em mérito real (Momento Recente nas últimas 6 edições + histórico internacional),
+  // sem âncora fixa favorecendo nenhuma região pelo nome.
+  const consolidatedScore = (_reg: string, s: { momentumScore: number; intlPoints: number }) => {
     const legacyIntl = Math.min(80, Math.max(-30, s.intlPoints * 0.25));
-    return s.momentumScore + base + legacyIntl;
+    return s.momentumScore + legacyIntl;
   };
 
   // Pseudo-regiões (INT, OUTROS…) não existem no simulador: fora do ranking.

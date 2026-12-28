@@ -1716,6 +1716,10 @@ export function teamCurrentStrength(
     else bonus -= 2.5; // sem técnico principal sofre no draft!
     if (analyst) bonus += (analyst.rating - 60) * 0.05;
     if (psych) bonus += (psych.rating - 60) * 0.04;
+  } else if (!team.isUserTeam) {
+    // Equipes da IA também possuem comissão técnica proporcional à estrutura/cultura do clube (paridade justa)
+    const aiStaffRating = clampAttr(Math.round(58 + ((team.culture ?? 60) - 50) * 0.45), 55, 84);
+    bonus += (aiStaffRating - 60) * 0.19;
   }
 
   if (team.isUserTeam && manager?.style === "tactical") {
@@ -4175,8 +4179,11 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
             losses: 0,
             mvps: 0,
           };
-      // Bônus do analista de desempenho para o clube do usuário
-      if (orig && team.isUserTeam && analyst && analyst.rating >= 75 && (nextPlayer.age ?? 21) <= 23) {
+      // Bônus do analista de desempenho para jovens (vale igualmente para o usuário e clubes da IA com boa estrutura)
+      const hasStrongAnalyst = team.isUserTeam
+        ? Boolean(analyst && analyst.rating >= 75)
+        : (team.culture ?? 60) >= 75;
+      if (orig && hasStrongAnalyst && (nextPlayer.age ?? 21) <= 23) {
         nextPlayer = {
           ...nextPlayer,
           attrs: {

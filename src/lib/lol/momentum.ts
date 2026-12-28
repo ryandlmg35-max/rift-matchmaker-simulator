@@ -171,28 +171,8 @@ export function winProbability(
         }
       }
 
-      const regA = normalizeRegion(
-        ctx.teamA?.region || inferTeamRegion(ctx.teamA?.name || ""), ctx.game ?? "lol",
-      );
-      const regB = normalizeRegion(
-        ctx.teamB?.region || inferTeamRegion(ctx.teamB?.name || ""), ctx.game ?? "lol",
-      );
-      const calibrated = ctx.calibratedBalance ?? true;
-      const hostBonus = calibrated ? 0.035 : 0.02;
-      const majorBonus = calibrated ? 0.025 : 0.01;
-      if (ctx.hostRegion) {
-        const hostNorm = normalizeRegion(ctx.hostRegion, ctx.game ?? "lol");
-        if (regA === hostNorm && regB !== hostNorm) prob += hostBonus * parityScale;
-        else if (regB === hostNorm && regA !== hostNorm) prob -= hostBonus * parityScale;
-      }
-      const majorRegs =
-        ctx.game === "cs2"
-          ? new Set(["EU", "CIS", "NA", "SA"])
-          : new Set(["LCK", "LPL", "LEC", "LCS"]);
-      const aMajor = majorRegs.has(regA);
-      const bMajor = majorRegs.has(regB);
-      if (aMajor && !bMajor) prob += majorBonus * parityScale;
-      else if (bMajor && !aMajor) prob -= majorBonus * parityScale;
+      // Sem bônus fixo por nome de região nem mando de casa: todos competem em igualdade real.
+      // Apenas atributos, experiência internacional, forma, mentalidade e clutch decidem.
     }
 
     // 2. IMPACTO DE PLAYOFF / FINAIS (Sangue frio e Mentalidade):

@@ -17,11 +17,10 @@ function ranking(history: IntlEditionRecord[]) {
 }
 
 describe("Estabilidade do ranking regional", () => {
-  it("mantém a LCK no Top 2 e com quatro vagas Worlds após uma única campanha ruim", () => {
+  it("não dá vantagem fixa para LCK: uma campanha ruim derruba a região abaixo das invictas/neutras", () => {
     const lck = ranking([edition(0)]).find(row => row.region === "LCK");
     expect(lck?.momentumScore).toBe(-2);
-    expect(lck?.rank).toBe(2);
-    expect(lck?.worldsSlots).toBe(4);
+    expect(lck?.rank).toBe(6);
   });
 
   it("aplica a penalidade de 26 pontos quando há duas campanhas ruins confirmadas", () => {
