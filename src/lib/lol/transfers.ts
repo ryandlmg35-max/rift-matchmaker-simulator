@@ -840,8 +840,31 @@ function isBlockedInternational(c: Championship): boolean {
   return regs.size > 1;
 }
 
-function collectUsedIgns(teams: Team[]): Set<string> {
-  const used = new Set<string>();
+/**
+ * Coleta TODOS os IGNs aposentados de forma permanente nos campeonatos do jogo,
+ * garantindo que nenhum atleta aposentado volte pelo pool de agentes livres,
+ * re-derivação ou base.
+ */
+export function collectRetiredIgns(championships: Championship[], game?: GameId): Set<string> {
+  const retired = new Set<string>();
+  for (const c of championships) {
+    if (game && (c.game ?? "lol") !== game) continue;
+    for (const r of c.retiredPlayers ?? []) {
+      const k = r.ign?.trim().toLowerCase();
+      if (k) retired.add(k);
+    }
+    for (const tr of c.transferHistory ?? []) {
+      if (tr.kind === "retirement") {
+        const k = tr.playerIgn?.trim().toLowerCase();
+        if (k) retired.add(k);
+      }
+    }
+  }
+  return retired;
+}
+
+function collectUsedIgns(teams: Team[], extraBlocked?: Set<string>): Set<string> {
+  const used = new Set<string>(extraBlocked);
   for (const t of teams) {
     for (const p of ensureRoster(t) ?? []) {
       used.add(p.ign.trim().toLowerCase());
@@ -2028,7 +2051,8 @@ export function runAutonomousMarket(params: {
     ...(championship.serieB?.teams ?? []),
     ...allChampionships.flatMap((c) => [...c.teams, ...(c.serieB?.teams ?? [])]),
   ];
-  const usedIgns = collectUsedIgns(allGlobalTeams);
+  const retiredIgns = collectRetiredIgns([championship, ...allChampionships], game);
+  const usedIgns = collectUsedIgns(allGlobalTeams, retiredIgns);
 
   let pool: Player[] = (
     params.freeAgentsPool
@@ -2510,7 +2534,8 @@ export function runMidSplitMarketTick(params: {
     ...(championship.serieB?.teams ?? []),
     ...allChampionships.flatMap((c) => [...c.teams, ...(c.serieB?.teams ?? [])]),
   ];
-  const usedIgns = collectUsedIgns(allGlobalTeams);
+  const retiredIgns = collectRetiredIgns([championship, ...allChampionships], game);
+  const usedIgns = collectUsedIgns(allGlobalTeams, retiredIgns);
   const pool: Player[] = GLOBAL_FREE_AGENT_POOL
     .map((fa, i) => ({ ...fa, id: `fa_${i + 1}_${Date.now()}` }))
     .filter((p) => !usedIgns.has(p.ign.trim().toLowerCase()))
@@ -2672,12 +2697,13 @@ export function processRelegationMarketReactions(params: {
   game: GameId;
   career?: CareerLedger;
   controlledTeamName?: string;
+  retiredIgns?: Set<string>;
 }): {
   teamsA: Team[];
   teamsB: Team[];
   news: TransferNews[];
 } {
-  const { relegatedTeamIds, region, game, career, controlledTeamName } = params;
+  const { relegatedTeamIds, region, game, career, controlledTeamName, retiredIgns } = params;
   if (relegatedTeamIds.length === 0) {
     return { teamsA: params.teamsA, teamsB: params.teamsB, news: [] };
   }
@@ -2688,7 +2714,7 @@ export function processRelegationMarketReactions(params: {
   const news: TransferNews[] = [];
   const nowIso = new Date().toISOString();
 
-  const usedIgns = new Set<string>();
+  const usedIgns = new Set<string>(retiredIgns);
   for (const t of [...nextA, ...nextB]) {
     for (const p of t.roster ?? []) usedIgns.add(p.ign.trim().toLowerCase());
   }
@@ -2952,7 +2978,8 @@ export function runImmediateDonationRebuild(params: {
     ...c.teams,
     ...(c.serieB?.teams ?? []),
   ]);
-  const usedIgns = collectUsedIgns(allGlobalTeams);
+  const retiredIgns = collectRetiredIgns(championships, game);
+  const usedIgns = collectUsedIgns(allGlobalTeams, retiredIgns);
   const lockedIgns = new Set<string>();
 
   // Fontes vendedoras externas (exclui o clube controlado pelo usuário)
@@ -3295,13 +3322,18 @@ export function enforceImportCapOnChampionship(
   c: Championship,
   career?: CareerLedger,
   controlledClubName?: string,
+  extraRetiredIgns?: Set<string>,
 ): Championship {
   if (isBlockedInternational(c)) return c;
   const importCap = getEffectiveImportCap(career);
   const skipKey = (controlledClubName ?? "").trim().toLowerCase();
   const regionFallback = c.region || "CBLOL";
 
-  const usedIgns = collectUsedIgns([...c.teams, ...(c.serieB?.teams ?? [])]);
+  const retiredIgns = collectRetiredIgns([c], (c.game ?? "lol") as GameId);
+  if (extraRetiredIgns) {
+    for (const k of extraRetiredIgns) retiredIgns.add(k);
+  }
+  const usedIgns = collectUsedIgns([...c.teams, ...(c.serieB?.teams ?? [])], retiredIgns);
   const freeDomesticPool: Player[] = GLOBAL_FREE_AGENT_POOL.filter(
     (fa) => !usedIgns.has(fa.ign.trim().toLowerCase()),
   ).map((fa, idx) => ({ ...fa, id: `fa_reg_${idx}` }));

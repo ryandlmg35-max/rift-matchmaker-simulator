@@ -30,6 +30,7 @@ import { ensureRoster, pickStarters, playerOverall, rosterStrength } from "@/lib
 import { REAL_ROSTERS } from "@/lib/lol/real-rosters";
 import { CS2_ALL_TEAMS_DB, getCs2TeamRoster } from "@/lib/lol/cs2-seed";
 import {
+  collectRetiredIgns,
   evaluatePlayerTransferInterest,
   getLocalIdentityStatus,
   getPlayerBuyout,
@@ -782,7 +783,8 @@ export function TeamProfileDrawer({
   const evaluatedMarket = useMemo<MarketItem[]>(() => {
     if (!isEffectiveManage) return [];
     const currentIgns = new Set(roster.map((p) => p.ign.trim().toLowerCase()));
-    const seen = new Set<string>();
+    const retiredIgns = collectRetiredIgns(storeChampionships, activeGame);
+    const seen = new Set<string>(retiredIgns);
     const raw: { player: Player; currentTeam: Team | null; teamName: string; isFree: boolean }[] = [];
 
     // 1. Jogadores nos campeonatos ativos do jogo

@@ -985,33 +985,36 @@ export function generateAcademyRookie(params: {
 
 /**
  * Probabilidade (0–100) de aposentadoria ao atingir `nextAge` no fim do split.
- * Garante renovação natural: jogadores de 30+ têm chance crescente e 34+ é compulsório.
+ * Garante renovação natural no LoL competitivo: começa aos 27, acelera entre
+ * 28–32 (mesmo para estrelas de OVR alto ou campeões) e 33+ é compulsório.
  */
 export function retirementChanceForPlayer(
   player: Player,
   nextAge: number,
   ctx: Pick<OffseasonContext, "champion" | "relegated">,
 ): number {
-  if (nextAge < 28) return 0;
-  if (nextAge >= 34) return 100;
+  if (nextAge < 27) return 0;
+  if (nextAge >= 33) return 100;
 
   let base = 0;
-  if (nextAge === 28) base = 6;
-  else if (nextAge === 29) base = 14;
-  else if (nextAge === 30) base = 28;
-  else if (nextAge === 31) base = 46;
-  else if (nextAge === 32) base = 66;
-  else if (nextAge === 33) base = 84;
+  if (nextAge === 27) base = 8;
+  else if (nextAge === 28) base = 16;
+  else if (nextAge === 29) base = 28;
+  else if (nextAge === 30) base = 45;
+  else if (nextAge === 31) base = 65;
+  else if (nextAge === 32) base = 85;
 
   const ovr = Math.round(playerOverall(player));
   if (ovr < 72) base += 12;
-  else if (ovr >= 84) base -= 12;
+  else if (ovr >= 86) base -= 5;
 
-  if (player.sub) base += 10;
-  if (ctx.champion) base -= 8;
-  if (ctx.relegated) base += 10;
+  if (player.sub) base += 12;
+  if (ctx.champion) base -= 4;
+  if (ctx.relegated) base += 12;
 
-  return Math.max(0, Math.min(100, base));
+  // Nunca zera a chance de um veterano 28+ só por ter OVR alto/ser campeão
+  const floor = nextAge >= 28 ? 5 : 0;
+  return Math.max(floor, Math.min(100, base));
 }
 
 export function shouldPlayerRetire(
@@ -1022,7 +1025,8 @@ export function shouldPlayerRetire(
   const chance = retirementChanceForPlayer(player, nextAge, ctx);
   if (chance <= 0) return false;
   if (chance >= 100) return true;
-  const roll = hashStr(`retire:${player.id}:${ctx.splitLabel}`) % 100;
+  // Inclui `nextAge` na semente para cada aniversário ter rolagem independente mesmo se splitLabel repetir
+  const roll = hashStr(`retire:${player.id}:${ctx.splitLabel}:${nextAge}`) % 100;
   return roll < chance;
 }
 
@@ -1158,6 +1162,7 @@ export function evolveRoster(
   // Garante que nenhuma função titular fique vazia após aposentadorias
   for (const r of retiringList) {
     const p = r.evolved;
+    ctx.usedIgns?.add(p.ign.trim().toLowerCase());
     let replacedByIgn: string | undefined;
     let replacementKind: "sub" | "rookie" | undefined;
 
@@ -1178,6 +1183,7 @@ export function evolveRoster(
             baseOverall: r.overallAfter,
             usedIgns: ctx.usedIgns,
           });
+          ctx.usedIgns?.add(rookie.ign.trim().toLowerCase());
           activeRoster.push(rookie);
           replacedByIgn = rookie.ign;
           replacementKind = "rookie";

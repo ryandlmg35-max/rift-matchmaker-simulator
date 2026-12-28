@@ -259,12 +259,13 @@ function Index() {
       title: `Zerar o placar de ${names.length} liga(s)?`,
       message:
         `${names.join(", ")}\n\n` +
-        "Só os resultados: fases e confrontos voltam ao início para você\n" +
-        "simular de novo. A evolução dos jogadores e a forma/momentum\n" +
-        "deste split também voltam ao ponto de partida — o split é\n" +
-        "simulado do zero, sem acúmulo.\n" +
-        "Times, elencos, histórico de campeões e ranking não mudam.",
-      confirmLabel: "Zerar resultados",
+        "Fases e confrontos voltam ao início para o novo split.\n" +
+        "• Ligas locais já concluídas (com campeão): arquivam o título,\n" +
+        "  envelhecem os elencos (+1 ano), processam aposentadorias e\n" +
+        "  promovem reservas/base automaticamente.\n" +
+        "• Ligas em andamento (sem campeão): apenas reiniciam o split do zero.\n" +
+        "Histórico de campeões e ranking nunca são apagados.",
+      confirmLabel: "Zerar / Iniciar novo split",
     });
     if (!ok) return;
     selected.forEach((id) => resetChampionship(id));

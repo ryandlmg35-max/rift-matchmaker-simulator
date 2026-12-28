@@ -22,7 +22,7 @@ import { buildPhaseMatches, generateGSLGroup, rankGroupStandings, uid } from "./
 import { regressMomentumForSplit, seasonRecords } from "./momentum";
 import { ensureRoster, evolveRoster, pickStarters, playerOverall, synergyForNewSplit, updateCulture } from "./players";
 import { REAL_ROSTERS } from "./real-rosters";
-import { runAutonomousMarket, type ExternalLeagueUpdate } from "./transfers";
+import { collectRetiredIgns, runAutonomousMarket, type ExternalLeagueUpdate } from "./transfers";
 
 /** Prioridade de "decisão final" de um confronto (reset > grande final > última). */
 const finalPriority = (m: Match) =>
@@ -1292,7 +1292,9 @@ export function buildNextSplitWithGlobalMarket(
   const retirementNews: TransferNews[] = [];
   const newRetiredRecords: RetiredPlayerRecord[] = [];
 
-  const usedIgns = new Set<string>();
+  const usedIgns = new Set<string>(
+    collectRetiredIgns([c, ...(allChampionships ?? [])], (c.game ?? "lol") as GameId),
+  );
   for (const t of [...teamA, ...(teamB ?? []), ...(allChampionships ?? []).flatMap((x) => [...x.teams, ...(x.serieB?.teams ?? [])])]) {
     for (const p of ensureRoster(t) ?? []) {
       usedIgns.add(p.ign.trim().toLowerCase());
@@ -1442,6 +1444,7 @@ export function buildNextSplitWithGlobalMarket(
     return {
       ...t,
       roster: evolved.roster,
+      players: t.players ? evolved.roster.filter((p) => !p.sub).map((p) => p.ign) : t.players,
       budget: nextBudget,
       synergy: synergyForNewSplit(t.synergy, true),
       culture: updateCulture(t.culture, ctx),
@@ -1451,6 +1454,8 @@ export function buildNextSplitWithGlobalMarket(
   teamA = teamA.map((t) => evolveTeam(t, 1));
   if (teamB) teamB = teamB.map((t) => evolveTeam(t, 2));
 
+  const mergedRetiredPlayers = [...newRetiredRecords, ...(c.retiredPlayers ?? [])].slice(0, 400);
+
   // ---------- JANELA DE TRANSFERÊNCIAS AUTÔNOMA ----------
   // Os times são 100% independentes: avaliam carências, orçamento da região,
   // dispensam atletas em declínio e contratam reforços sem precisar de aprovação.
@@ -1458,6 +1463,7 @@ export function buildNextSplitWithGlobalMarket(
     championship: {
       ...c,
       teams: teamA,
+      retiredPlayers: mergedRetiredPlayers,
       serieB: teamB ? { ...(c.serieB ?? { history: [], phases: [], teams: [] }), teams: teamB } : undefined,
     },
     career,
@@ -1501,7 +1507,7 @@ export function buildNextSplitWithGlobalMarket(
       hasSecondDivision: teamB !== null,
       teams: teamA,
       transferHistory: [...retirementNews, ...marketResult.news],
-      retiredPlayers: [...newRetiredRecords, ...(c.retiredPlayers ?? [])].slice(0, 120),
+      retiredPlayers: mergedRetiredPlayers,
       phases: buildFreshPhases(
         c.phases,
         teamA.map((t) => t.id),
@@ -1560,6 +1566,181 @@ function advanceChampionshipToNextSplitInternal(
   return {
     next: { ...result.next, id: c.id },
     externalUpdates: result.externalUpdates,
+  };
+}
+
+/**
+ * Processa o encerramento real de um split concluído (quando há campeão definido)
+ * ao usar "Resetar ligas": envelhece todos os elencos (+1), roda aposentadorias
+ * (promovendo reserva ou novato da base), preserva o mural permanente de aposentados
+ * e avança o rótulo de temporada sem rodar transferências forçadas.
+ */
+export function processCompletedSplitOffseason(
+  c: Championship,
+  allChampionships?: Championship[],
+): {
+  championship: Championship;
+  retired: RetiredPlayerRecord[];
+  retirementNews: TransferNews[];
+} {
+  const game = (c.game ?? "lol") as GameId;
+  const championId = seriesFinalists(c.phases)?.championId ?? null;
+  const recordsA = seasonRecords(c.phases);
+  const recordsB = seasonRecords(c.serieB?.phases ?? []);
+  const nextLabel = nextSeasonLabel(c.season) ?? "Próximo split";
+  const offseasonLog: MomentumEvent[] = [];
+  const retirementNews: TransferNews[] = [];
+  const newRetiredRecords: RetiredPlayerRecord[] = [];
+
+  const usedIgns = new Set<string>(
+    collectRetiredIgns([c, ...(allChampionships ?? [])], game),
+  );
+  for (const t of [
+    ...c.teams,
+    ...(c.serieB?.teams ?? []),
+    ...(allChampionships ?? []).flatMap((x) => [...x.teams, ...(x.serieB?.teams ?? [])]),
+  ]) {
+    for (const p of ensureRoster(t) ?? []) {
+      usedIgns.add(p.ign.trim().toLowerCase());
+    }
+  }
+
+  const leagueCeilingOvr = c.teams.reduce((maxOvr, t) => {
+    const starters = pickStarters(ensureRoster(t) ?? []);
+    if (starters.length === 0) return maxOvr;
+    const avg = starters.reduce((s, p) => s + playerOverall(p), 0) / starters.length;
+    return Math.max(maxOvr, avg);
+  }, 0);
+
+  const playoffTeamIds = new Set<string>();
+  const lastBracket = [...c.phases].reverse().find((p) => p.kind === "bracket");
+  if (lastBracket) {
+    for (const m of lastBracket.matches) {
+      if (m.teamAId) playoffTeamIds.add(m.teamAId);
+      if (m.teamBId) playoffTeamIds.add(m.teamBId);
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const evolveDivisionTeam = (t: Team, division: 1 | 2): Team => {
+    const roster = ensureRoster(t);
+    if (!roster || roster.length === 0) return t;
+    const rec = (division === 1 ? recordsA : recordsB).get(t.id);
+    const madePlayoffs = division === 1 && playoffTeamIds.has(t.id);
+    const ctx = {
+      splitLabel: nextLabel,
+      winRate: rec ? rec.winRate : null,
+      champion: division === 1 && t.id === championId,
+      relegated: false,
+      region: t.region || c.region,
+      usedIgns,
+      leagueCeilingOvr: leagueCeilingOvr > 0 ? leagueCeilingOvr : undefined,
+      isSerieB: division === 2,
+      madePlayoffs,
+    };
+    const evolved = evolveRoster(roster, ctx);
+
+    for (const r of evolved.retired) {
+      newRetiredRecords.push({
+        id: uid(),
+        ign: r.player.ign,
+        real: r.player.real,
+        role: r.player.role,
+        country: r.player.country,
+        age: r.age,
+        finalOverall: r.finalOverall,
+        teamId: t.id,
+        teamName: t.name,
+        teamTag: t.tag,
+        splitLabel: c.season ?? nextLabel,
+        retiredAt: nowIso,
+        replacedByIgn: r.replacedByIgn,
+        replacementKind: r.replacementKind,
+      });
+
+      const subNote =
+        r.replacementKind === "sub"
+          ? ` ${r.replacedByIgn} assume a titularidade.`
+          : r.replacementKind === "rookie"
+            ? ` Base promoveu ${r.replacedByIgn} para a rota ${r.player.role.toUpperCase()}.`
+            : "";
+
+      retirementNews.push({
+        id: uid(),
+        headline: `APOSENTADORIA: ${r.player.ign} (${r.age} anos, OVR ${r.finalOverall}) encerrou a carreira pela ${t.name}!${subNote}`,
+        fromTeam: t.name,
+        toTeam: "Aposentado",
+        playerIgn: r.player.ign,
+        role: r.player.role,
+        kind: "retirement",
+        date: nowIso,
+      });
+
+      if (r.replacementKind === "rookie" && r.replacedByIgn) {
+        retirementNews.push({
+          id: uid(),
+          headline: `BASE: ${t.name} promoveu o novato ${r.replacedByIgn} (${r.player.role.toUpperCase()}) para substituir ${r.player.ign}.`,
+          fromTeam: "Academy / Base",
+          toTeam: t.name,
+          playerIgn: r.replacedByIgn,
+          role: r.player.role,
+          kind: "promotion",
+          date: nowIso,
+        });
+      }
+
+      offseasonLog.push({
+        id: uid(),
+        at: nowIso,
+        division,
+        teamId: t.id,
+        title: "Aposentadoria 🎖️",
+        detail: `${r.player.ign} (${r.age} anos · OVR ${r.finalOverall}) anunciou aposentadoria.${subNote}`,
+        delta: 0,
+      });
+    }
+
+    return {
+      ...t,
+      roster: evolved.roster,
+      players: t.players ? evolved.roster.filter((p) => !p.sub).map((p) => p.ign) : t.players,
+      synergy: synergyForNewSplit(t.synergy, true),
+      culture: updateCulture(t.culture, ctx),
+    };
+  };
+
+  const nextTeamsA = c.teams.map((t) => evolveDivisionTeam(t, 1));
+  const nextSerieB = c.serieB
+    ? {
+        ...c.serieB,
+        teams: c.serieB.teams.map((t) => evolveDivisionTeam(t, 2)),
+      }
+    : undefined;
+
+  const mergedRetiredPlayers = [...newRetiredRecords, ...(c.retiredPlayers ?? [])].slice(0, 400);
+  const mergedTransfers =
+    retirementNews.length > 0
+      ? [...retirementNews, ...(c.transferHistory ?? [])].slice(0, 60)
+      : c.transferHistory;
+  const mergedLog =
+    offseasonLog.length > 0
+      ? [...offseasonLog, ...(c.momentumLog ?? [])].slice(0, 40)
+      : c.momentumLog;
+
+  return {
+    championship: {
+      ...c,
+      season: nextSeasonLabel(c.season) ?? c.season,
+      teams: nextTeamsA,
+      serieB: nextSerieB,
+      retiredPlayers: mergedRetiredPlayers,
+      transferHistory: mergedTransfers,
+      momentum: regressMomentumForSplit(c.momentum),
+      momentumLog: mergedLog,
+      updatedAt: Date.now(),
+    },
+    retired: newRetiredRecords,
+    retirementNews,
   };
 }
 

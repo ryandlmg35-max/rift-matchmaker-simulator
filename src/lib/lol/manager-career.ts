@@ -4135,6 +4135,8 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
 
     for (const r of evolvedResult.retired) {
       retiredCount++;
+      usedIgns.add(r.player.ign.trim().toLowerCase());
+      if (r.replacedByIgn) usedIgns.add(r.replacedByIgn.trim().toLowerCase());
       if (team.isUserTeam || r.finalOverall >= 78) {
         const repInfo = r.replacedByIgn
           ? r.replacementKind === "sub"

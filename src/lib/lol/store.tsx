@@ -135,6 +135,7 @@ import {
   FRANCHISE_PROMO_SWISS_CONFIG,
   getFranchiseGuestTeams,
   healOrphanedPhaseMatches,
+  processCompletedSplitOffseason,
   promotionOutcome,
   recordPromotionEventsInCareer,
   redrawPhaseGroups,
@@ -148,6 +149,7 @@ import {
   GLOBAL_FREE_AGENT_POOL,
   LEGACY_FICTIONAL_FREE_AGENTS,
   applyExternalUpdatesToChampionships,
+  collectRetiredIgns,
   enforceImportCapOnChampionship,
   getLocalIdentityStatus,
   getTeamBaseBudget,
@@ -1592,7 +1594,7 @@ function storableChampionship(c: Championship): Championship {
     momentumLog: c.momentumLog ? c.momentumLog.slice(0, 30) : undefined,
     scrimLog: c.scrimLog ? c.scrimLog.slice(0, 60) : undefined,
     transferHistory: c.transferHistory ? c.transferHistory.slice(0, 35) : undefined,
-    retiredPlayers: c.retiredPlayers ? c.retiredPlayers.slice(0, 50) : undefined,
+    retiredPlayers: c.retiredPlayers ? c.retiredPlayers.slice(0, 400) : undefined,
     history: c.history?.map((h) => ({ ...h, teamLogo: cleanLogo(h.teamName, h.teamLogo) })),
   };
   if (c.formerTeams && c.formerTeams.length > 0) {
@@ -2105,6 +2107,7 @@ function ensureTeamLogos(c: Championship): Championship {
  */
 function sanitizeLegacyClonedRosters(list: Championship[]): Championship[] {
   const globalSeenInDomestic = new Set<string>();
+  const retiredIgns = collectRetiredIgns(list, "lol");
 
   return list.map((c) => {
     if ((c.game ?? "lol") !== "lol") return c;
@@ -2139,6 +2142,7 @@ function sanitizeLegacyClonedRosters(list: Championship[]): Championship[] {
           (ap) =>
             ap.role === p.role &&
             !usedInTeam.has(ap.ign.trim().toLowerCase()) &&
+            !retiredIgns.has(ap.ign.trim().toLowerCase()) &&
             (isIntl || !globalSeenInDomestic.has(ap.ign.trim().toLowerCase())) &&
             !isLegacyClonedPlayer(ap, t.name),
         );
@@ -2150,6 +2154,7 @@ function sanitizeLegacyClonedRosters(list: Championship[]): Championship[] {
             (cand) =>
               cand.role === p.role &&
               !usedInTeam.has(cand.ign.trim().toLowerCase()) &&
+              !retiredIgns.has(cand.ign.trim().toLowerCase()) &&
               !globalSeenInDomestic.has(cand.ign.trim().toLowerCase()),
           );
           if (fa) {
@@ -3646,8 +3651,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ...prev, seen: nextSeen };
     });
 
-    setChampionships((prev) =>
-      prev.map((c) => {
+    let retiredToastInfo: { champName: string; names: string[]; count: number } | null = null;
+    setChampionships((prev) => {
+      let syncedSource: Championship | null = null;
+      const mapped = prev.map((c) => {
         if (c.id !== championshipId) return c;
 
         // Arquiva o campeão antes de zerar os placares, caso a edição estivesse concluída!
@@ -3662,18 +3669,48 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // Salva o snapshot real de V-D deste split ANTES de limpar os placares!
         const nextSplitHistory = appendSplitHistorySnapshot(updated);
         updated = { ...updated, splitHistory: nextSplitHistory };
+
+        const isLocal = !isInternationalChamp(updated) && !isWorldCupChamp(updated);
+        const hasCompletedSplit =
+          isLocal &&
+          Boolean(
+            seriesFinalists(updated.phases)?.championId ||
+              seriesFinalists(updated.serieB?.phases ?? [])?.championId,
+          );
+
         let momentum = updated.momentum ?? {};
         let log = updated.momentumLog ?? [];
-        const revertAll = (phases: Phase[]) => {
-          for (const p of phases) {
-            const r = revertPhaseEffects(updated, p, momentum, log);
-            updated = r.championship;
-            momentum = r.momentum;
-            log = r.log;
+
+        if (hasCompletedSplit) {
+          // Split local concluído: envelhece elencos (+1 ano), processa aposentadorias
+          // (promovendo reservas/novatos da base) e preserva evolução conquistada no split.
+          const offseason = processCompletedSplitOffseason(updated, prev);
+          updated = offseason.championship;
+          momentum = updated.momentum ?? {};
+          log = updated.momentumLog ?? [];
+          if (offseason.retired.length > 0) {
+            retiredToastInfo = {
+              champName: updated.name,
+              count: offseason.retired.length,
+              names: offseason.retired
+                .slice(0, 4)
+                .map((r) => `${r.ign} (${r.age}a)`),
+            };
           }
-        };
-        revertAll(updated.phases);
-        if (updated.serieB) revertAll(updated.serieB.phases);
+          syncedSource = updated;
+        } else {
+          // Split em andamento ou torneio internacional: reverte os deltas das partidas zeradas
+          const revertAll = (phases: Phase[]) => {
+            for (const p of phases) {
+              const r = revertPhaseEffects(updated, p, momentum, log);
+              updated = r.championship;
+              momentum = r.momentum;
+              log = r.log;
+            }
+          };
+          revertAll(updated.phases);
+          if (updated.serieB) revertAll(updated.serieB.phases);
+        }
 
         const activeMainIds = updated.teams.map((t) => t.id);
         const activeSerieBIds = updated.serieB ? updated.serieB.teams.map((t) => t.id) : [];
@@ -3697,8 +3734,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           momentum,
           momentumLog: log,
         };
-      }),
-    );
+      });
+
+      if (!syncedSource) return mapped;
+      const sourceChamp = syncedSource as Championship;
+      const globalRetired = collectRetiredIgns(mapped, (sourceChamp.game ?? "lol") as GameId);
+      const controlledName = careerRef.current.controlledClub?.teamName;
+      return syncTeamRostersAcrossChampionships(mapped, sourceChamp)
+        .map((item) => ensureCompleteChampionshipRosters(item, controlledName))
+        .map((item) =>
+          enforceImportCapOnChampionship(item, careerRef.current, controlledName, globalRetired),
+        );
+    });
+    if (retiredToastInfo) {
+      const info = retiredToastInfo as { champName: string; names: string[]; count: number };
+      const extra = info.count > info.names.length ? ` e +${info.count - info.names.length}` : "";
+      toast.message(`🎖️ Aposentadorias (${info.champName})`, {
+        description: `${info.names.join(", ")}${extra} encerraram a carreira e foram substituídos.`,
+        duration: 7500,
+      });
+    }
   }, []);
 
   const advanceToPhase = useCallback((championshipId: string, targetPhaseId: string, force?: boolean) => {
@@ -4840,6 +4895,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           game: (c.game ?? "lol") as GameId,
           career: careerRef.current,
           controlledTeamName: careerRef.current.controlledClub?.teamName,
+          retiredIgns: collectRetiredIgns(prev, (c.game ?? "lol") as GameId),
         });
         nextTeamsA = relReaction.teamsA;
         nextTeamsB = relReaction.teamsB;
@@ -5040,6 +5096,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                   game: (updatedChamp.game ?? "lol") as GameId,
                   career: careerRef.current,
                   controlledTeamName: careerRef.current.controlledClub?.teamName,
+                  retiredIgns: collectRetiredIgns(prev, (updatedChamp.game ?? "lol") as GameId),
                 });
                 nextTeamsA = relReaction.teamsA;
                 nextTeamsBList = relReaction.teamsB;
@@ -5115,6 +5172,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const advanceToNextSplit: StoreCtx["advanceToNextSplit"] = useCallback((championshipId) => {
     let ok = false;
+    let retiredToast: { champName: string; names: string[]; count: number } | null = null;
     setCareer((prev) => {
       if (!prev.seen) return prev;
       const prefix = `m:${championshipId}:`;
@@ -5141,6 +5199,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ...archived,
         splitHistory: nextSplitHistory,
       };
+      const prevRetiredIds = new Set((c.retiredPlayers ?? []).map((r) => r.id));
       const { next: rawNext, externalUpdates } = advanceChampionshipWithGlobalMarket(
         archivedWithSplitLog,
         careerRef.current,
@@ -5148,6 +5207,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       );
       if (!rawNext) return prev;
       const next: Championship = { ...rawNext, splitHistory: nextSplitHistory };
+      const newlyRetired = (next.retiredPlayers ?? []).filter((r) => !prevRetiredIds.has(r.id));
+      if (newlyRetired.length > 0) {
+        retiredToast = {
+          champName: next.name,
+          count: newlyRetired.length,
+          names: newlyRetired.slice(0, 4).map((r) => `${r.ign} (${r.age}a)`),
+        };
+      }
       ok = true;
       setCareer((prevCareer) => {
         const sponsored = applyControlledSplitSponsor(
@@ -5177,6 +5244,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (externalUpdates.length > 0) {
         nextList = applyExternalUpdatesToChampionships(nextList, externalUpdates);
       }
+      const globalRetired = collectRetiredIgns(nextList, (next.game ?? "lol") as GameId);
       return syncTeamRostersAcrossChampionships(nextList, next)
         .map((item) =>
           ensureCompleteChampionshipRosters(item, careerRef.current.controlledClub?.teamName),
@@ -5186,9 +5254,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             item,
             careerRef.current,
             careerRef.current.controlledClub?.teamName,
+            globalRetired,
           ),
         );
     });
+    if (retiredToast) {
+      const info = retiredToast as { champName: string; names: string[]; count: number };
+      const extra = info.count > info.names.length ? ` e +${info.count - info.names.length}` : "";
+      toast.message(`🎖️ Aposentadorias (${info.champName})`, {
+        description: `${info.names.join(", ")}${extra} encerraram a carreira e abriram espaço para novos talentos.`,
+        duration: 7500,
+      });
+    }
     if (ok) {
       const targetChamp = championshipsRef.current.find((x) => x.id === championshipId);
       triggerRiotRef.current(
@@ -5206,10 +5283,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       career: careerRef.current,
     });
     const controlledName = careerRef.current.controlledClub?.teamName;
+    const globalRetired = collectRetiredIgns(res.updatedChampionships, game);
     setChampionships(
       res.updatedChampionships
         .map((item) => ensureCompleteChampionshipRosters(item, controlledName))
-        .map((item) => enforceImportCapOnChampionship(item, careerRef.current, controlledName)),
+        .map((item) =>
+          enforceImportCapOnChampionship(item, careerRef.current, controlledName, globalRetired),
+        ),
     );
     return res.totalMoves;
   }, [championships]);
@@ -5930,6 +6010,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // Draft de Expansão Automático: puxa até 3 jogadores fortes SEM CLUBE (de formerTeams / reservas sobrando)
     // sem nunca mexer em titulares de nenhum clube da liga, para o novo clube chegar competitivo!
     const activeStarterIgns = new Set<string>();
+    const retiredIgns = collectRetiredIgns(championshipsRef.current, (champ.game ?? "lol") as GameId);
     const allLeagueOvrs: number[] = [];
     const freePool: Player[] = [];
     const seenFree = new Set<string>();
@@ -5958,7 +6039,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       for (const ft of ch.formerTeams ?? []) {
         for (const p of ft.roster ?? []) {
           const k = p.ign.trim().toLowerCase();
-          if (!activeStarterIgns.has(k) && !seenFree.has(k)) {
+          if (!activeStarterIgns.has(k) && !retiredIgns.has(k) && !seenFree.has(k)) {
             seenFree.add(k);
             freePool.push(p);
           }
@@ -5975,6 +6056,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const draftedRoles = new Set<Player["role"]>();
     const usedDraftIgns = new Set<string>([
       ...activeStarterIgns,
+      ...retiredIgns,
       ...baseRoster.map((p) => p.ign.trim().toLowerCase()),
     ]);
 

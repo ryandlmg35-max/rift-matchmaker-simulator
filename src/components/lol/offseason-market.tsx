@@ -3,8 +3,9 @@ import { ArrowRight, ArrowRightLeft, Lock, Medal, UserMinus, UserPlus, X, Zap } 
 import type { Championship, Player, Team } from "@/lib/lol/types";
 import { TeamLogo } from "./team-logo";
 import { isInternationalChamp, useStore } from "@/lib/lol/store";
-import { ensureRoster, getResolvedAttrs, pickStarters } from "@/lib/lol/players";
+import { ageForIgn, ensureRoster, getResolvedAttrs, pickStarters } from "@/lib/lol/players";
 import {
+  collectRetiredIgns,
   getTeamBaseBudget,
   isPlayerImport,
   GLOBAL_FREE_AGENT_POOL,
@@ -18,7 +19,7 @@ export function OffseasonMarketDialog({
   onUpdateTeams?: (updatedTeams: Team[], updatedSerieBTeams?: Team[]) => void;
   onClose: () => void;
 }) {
-  const { career } = useStore();
+  const { career, championships } = useStore();
   const game = (championship.game ?? "lol") as "lol" | "cs2";
   const isIntl = isInternationalChamp(championship);
 
@@ -31,10 +32,12 @@ export function OffseasonMarketDialog({
   const transferNews = championship.transferHistory ?? [];
   const retiredPlayers = championship.retiredPlayers ?? [];
 
-  // Mostra apenas agentes livres que não estão atuando em nenhum time desta liga
-  const usedIgns = new Set(
-    allTeams.flatMap((t) => (ensureRoster(t) ?? []).map((p) => p.ign.trim().toLowerCase())),
-  );
+  // Mostra apenas agentes livres que não estão atuando em nenhum time e não se aposentaram
+  const retiredIgns = collectRetiredIgns(championships, game);
+  const usedIgns = new Set([
+    ...retiredIgns,
+    ...allTeams.flatMap((t) => (ensureRoster(t) ?? []).map((p) => p.ign.trim().toLowerCase())),
+  ]);
   const availableFreeAgents: Player[] = GLOBAL_FREE_AGENT_POOL.filter(
     (fa) => !usedIgns.has(fa.ign.trim().toLowerCase()),
   ).map((fa, i) => ({ ...fa, id: `fa-${i + 1}` }));
@@ -166,6 +169,8 @@ export function OffseasonMarketDialog({
 
                 <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
                   {(ensureRoster(activeTeam) ?? []).map((player) => {
+                    const playerAge = player.age ?? ageForIgn(player.ign);
+                    const isVeteran = playerAge >= 28;
                     const res = getResolvedAttrs(
                       player.attrs,
                       player.ign,
@@ -184,6 +189,16 @@ export function OffseasonMarketDialog({
                           </span>
                           <span className="font-display font-semibold text-foreground">
                             {player.ign}
+                          </span>
+                          <span
+                            className={`rounded px-1 py-0.5 font-mono text-[9px] font-bold ${
+                              isVeteran
+                                ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                                : "bg-muted/40 text-muted-foreground"
+                            }`}
+                            title={isVeteran ? "Veterano em janela de aposentadoria" : "Idade atual"}
+                          >
+                            {playerAge}a
                           </span>
                           {player.sub ? (
                             <span className="text-[9px] text-muted-foreground font-mono">
