@@ -869,6 +869,9 @@ function collectUsedIgns(teams: Team[], extraBlocked?: Set<string>): Set<string>
     for (const p of ensureRoster(t) ?? []) {
       used.add(p.ign.trim().toLowerCase());
     }
+    for (const ap of t.academyRoster ?? []) {
+      if (ap.ign) used.add(ap.ign.trim().toLowerCase());
+    }
   }
   return used;
 }
@@ -2019,6 +2022,7 @@ export function runAutonomousMarket(params: {
   allChampionships?: Championship[];
   career?: CareerLedger;
   freeAgentsPool?: Player[];
+  extraFreeAgents?: Player[];
   intensity?: "normal" | "aggressive";
   lockedIgns?: Set<string>;
 }): AutonomousMarketResult {
@@ -2054,11 +2058,12 @@ export function runAutonomousMarket(params: {
   const retiredIgns = collectRetiredIgns([championship, ...allChampionships], game);
   const usedIgns = collectUsedIgns(allGlobalTeams, retiredIgns);
 
-  let pool: Player[] = (
-    params.freeAgentsPool
+  let pool: Player[] = [
+    ...(params.extraFreeAgents ?? []),
+    ...(params.freeAgentsPool
       ? [...params.freeAgentsPool]
-      : GLOBAL_FREE_AGENT_POOL.map((fa, i) => ({ ...fa, id: `fa_${i + 1}_${Date.now()}` }))
-  )
+      : GLOBAL_FREE_AGENT_POOL.map((fa, i) => ({ ...fa, id: `fa_${i + 1}_${Date.now()}` }))),
+  ]
     .filter((p) => !usedIgns.has(p.ign.trim().toLowerCase()))
     .sort(() => Math.random() - 0.5);
 

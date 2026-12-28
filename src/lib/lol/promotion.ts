@@ -22,6 +22,11 @@ import { buildPhaseMatches, generateGSLGroup, rankGroupStandings, uid } from "./
 import { regressMomentumForSplit, seasonRecords } from "./momentum";
 import { ensureRoster, evolveRoster, pickStarters, playerOverall, synergyForNewSplit, updateCulture } from "./players";
 import { REAL_ROSTERS } from "./real-rosters";
+import {
+  collectAcademyIgns,
+  promoteAcademyProspectForRole,
+  runHiddenAcademySplit,
+} from "./academy";
 import { collectRetiredIgns, runAutonomousMarket, type ExternalLeagueUpdate } from "./transfers";
 
 /** Prioridade de "decisão final" de um confronto (reset > grande final > última). */
@@ -1295,10 +1300,18 @@ export function buildNextSplitWithGlobalMarket(
   const usedIgns = new Set<string>(
     collectRetiredIgns([c, ...(allChampionships ?? [])], (c.game ?? "lol") as GameId),
   );
-  for (const t of [...teamA, ...(teamB ?? []), ...(allChampionships ?? []).flatMap((x) => [...x.teams, ...(x.serieB?.teams ?? [])])]) {
+  const allScopeTeams = [
+    ...teamA,
+    ...(teamB ?? []),
+    ...(allChampionships ?? []).flatMap((x) => [...x.teams, ...(x.serieB?.teams ?? [])]),
+  ];
+  for (const t of allScopeTeams) {
     for (const p of ensureRoster(t) ?? []) {
       usedIgns.add(p.ign.trim().toLowerCase());
     }
+  }
+  for (const k of collectAcademyIgns(allScopeTeams)) {
+    usedIgns.add(k);
   }
 
   // Calcula o "teto" e a média da liga (OVR médio dos titulares da Série A)
@@ -1314,6 +1327,35 @@ export function buildNextSplitWithGlobalMarket(
   const leagueAvgOvr =
     teamAOvrs.length > 0 ? teamAOvrs.reduce((s, v) => s + v, 0) / teamAOvrs.length : 82;
   const eraBudgetScale = leagueAvgOvr > 95 ? 1 + (leagueAvgOvr - 95) * 0.014 : 1;
+
+  // ---------- PROJETO ACADEMY OCULTO (SILENCIOSO EM TODAS AS LIGAS LOCAIS DE LOL) ----------
+  const isLoLAcademyEnabled = (c.game ?? "lol") === "lol" && !c.isInternational;
+  const graduatedAcademyFreeAgents: ReturnType<typeof runHiddenAcademySplit>["graduatedFreeAgents"] = [];
+  if (isLoLAcademyEnabled) {
+    const acadA = runHiddenAcademySplit({
+      teams: teamA,
+      region: c.region,
+      splitLabel: nextLabel,
+      usedIgns,
+      leagueAvgOvr,
+      leagueCeilingOvr: leagueCeilingOvr > 0 ? leagueCeilingOvr : undefined,
+    });
+    teamA = acadA.teams;
+    graduatedAcademyFreeAgents.push(...acadA.graduatedFreeAgents);
+
+    if (teamB && teamB.length > 0) {
+      const acadB = runHiddenAcademySplit({
+        teams: teamB,
+        region: c.region,
+        splitLabel: `${nextLabel}:B`,
+        usedIgns,
+        leagueAvgOvr: Math.max(72, leagueAvgOvr - 6),
+        leagueCeilingOvr: leagueCeilingOvr > 0 ? leagueCeilingOvr : undefined,
+      });
+      teamB = acadB.teams;
+      graduatedAcademyFreeAgents.push(...acadB.graduatedFreeAgents);
+    }
+  }
 
   const playoffTeamIds = new Set<string>();
   const lastBracket = [...c.phases].reverse().find((p) => p.kind === "bracket");
@@ -1332,6 +1374,7 @@ export function buildNextSplitWithGlobalMarket(
     const isPartnerTeam = Boolean(t.isPartner) || partnerSetNorm.has(t.name.trim().toLowerCase());
     const isSurvivalUrgency = division === 1 && Boolean(c.conferencesEnabled) && !isPartnerTeam;
     const madePlayoffs = division === 1 && playoffTeamIds.has(t.id);
+    let workingAcademy = t.academyRoster ? [...t.academyRoster] : undefined;
     const ctx = {
       splitLabel: nextLabel,
       winRate: rec ? rec.winRate : null,
@@ -1343,6 +1386,28 @@ export function buildNextSplitWithGlobalMarket(
       isSerieB: division === 2,
       isSurvivalUrgency,
       madePlayoffs,
+      peekAcademyOvr: isLoLAcademyEnabled
+        ? (role: Team["roster"] extends (infer P)[] | undefined ? P extends { role: infer R } ? R : never : never) => {
+            const cands = (workingAcademy ?? []).filter((p) => p.role === role);
+            if (cands.length === 0) return null;
+            return Math.max(...cands.map((p) => playerOverall(p)));
+          }
+        : undefined,
+      promoteFromAcademy: isLoLAcademyEnabled
+        ? (role: Team["roster"] extends (infer P)[] | undefined ? P extends { role: infer R } ? R : never : never) => {
+            const res = promoteAcademyProspectForRole({
+              academyRoster: workingAcademy,
+              role,
+              teamName: t.name,
+              region: t.region || c.region,
+              splitLabel: nextLabel,
+              leagueAvgOvr: division === 2 ? Math.max(72, leagueAvgOvr - 6) : leagueAvgOvr,
+              usedIgns,
+            });
+            workingAcademy = res.nextAcademy;
+            return res.promoted;
+          }
+        : undefined,
     };
     const evolved = evolveRoster(roster, ctx);
     const nowIso = new Date().toISOString();
@@ -1365,12 +1430,21 @@ export function buildNextSplitWithGlobalMarket(
         replacementKind: r.replacementKind,
       });
 
+      const acad = r.promotedAcademyInfo;
+      const tierLabel =
+        acad?.tier === "prodigy"
+          ? "o prodígio"
+          : acad?.tier === "gem"
+            ? "a joia"
+            : "o talento";
       const subNote =
-        r.replacementKind === "sub"
-          ? ` ${r.replacedByIgn} assume a titularidade.`
-          : r.replacementKind === "rookie"
-            ? ` Base promoveu ${r.replacedByIgn} para a rota ${r.player.role.toUpperCase()}.`
-            : "";
+        r.replacementKind === "academy" && r.replacedByIgn && acad
+          ? ` Projeto Academy promoveu ${tierLabel} ${r.replacedByIgn} (${acad.age}a, OVR ${acad.ovr} · ${acad.splits} split${acad.splits === 1 ? "" : "s"} na base).`
+          : r.replacementKind === "sub"
+            ? ` ${r.replacedByIgn} assume a titularidade.`
+            : r.replacementKind === "rookie"
+              ? ` Base promoveu ${r.replacedByIgn} para a rota ${r.player.role.toUpperCase()}.`
+              : "";
 
       retirementNews.push({
         id: uid(),
@@ -1383,11 +1457,22 @@ export function buildNextSplitWithGlobalMarket(
         date: nowIso,
       });
 
-      if (r.replacementKind === "rookie" && r.replacedByIgn) {
+      if ((r.replacementKind === "rookie" || r.replacementKind === "academy") && r.replacedByIgn) {
+        const prefix =
+          acad?.tier === "prodigy"
+            ? "🌟 PRODÍGIO DO ACADEMY"
+            : acad?.tier === "gem"
+              ? "💎 JOIA DO ACADEMY"
+              : r.replacementKind === "academy"
+                ? "ACADEMY"
+                : "BASE";
+        const detail = acad
+          ? `${t.name} promoveu ${r.replacedByIgn} (${acad.age}a, OVR ${acad.ovr} · ${acad.splits} split${acad.splits === 1 ? "" : "s"} no Academy) para substituir ${r.player.ign}.`
+          : `${t.name} promoveu o novato ${r.replacedByIgn} (${r.player.role.toUpperCase()}) para substituir ${r.player.ign}.`;
         retirementNews.push({
           id: uid(),
-          headline: `BASE: ${t.name} promoveu o novato ${r.replacedByIgn} (${r.player.role.toUpperCase()}) para substituir ${r.player.ign}.`,
-          fromTeam: "Academy / Base",
+          headline: `${prefix}: ${detail}`,
+          fromTeam: `Academy · ${t.name}`,
           toTeam: t.name,
           playerIgn: r.replacedByIgn,
           role: r.player.role,
@@ -1444,6 +1529,7 @@ export function buildNextSplitWithGlobalMarket(
     return {
       ...t,
       roster: evolved.roster,
+      academyRoster: isLoLAcademyEnabled ? workingAcademy : t.academyRoster,
       players: t.players ? evolved.roster.filter((p) => !p.sub).map((p) => p.ign) : t.players,
       budget: nextBudget,
       synergy: synergyForNewSplit(t.synergy, true),
@@ -1468,6 +1554,7 @@ export function buildNextSplitWithGlobalMarket(
     },
     career,
     allChampionships,
+    extraFreeAgents: graduatedAcademyFreeAgents,
   });
 
   teamA = marketResult.updatedTeams;
@@ -1595,22 +1682,55 @@ export function processCompletedSplitOffseason(
   const usedIgns = new Set<string>(
     collectRetiredIgns([c, ...(allChampionships ?? [])], game),
   );
-  for (const t of [
+  const allScopeTeams = [
     ...c.teams,
     ...(c.serieB?.teams ?? []),
     ...(allChampionships ?? []).flatMap((x) => [...x.teams, ...(x.serieB?.teams ?? [])]),
-  ]) {
+  ];
+  for (const t of allScopeTeams) {
     for (const p of ensureRoster(t) ?? []) {
       usedIgns.add(p.ign.trim().toLowerCase());
     }
   }
+  for (const k of collectAcademyIgns(allScopeTeams)) {
+    usedIgns.add(k);
+  }
 
+  const teamAOvrs: number[] = [];
   const leagueCeilingOvr = c.teams.reduce((maxOvr, t) => {
     const starters = pickStarters(ensureRoster(t) ?? []);
     if (starters.length === 0) return maxOvr;
     const avg = starters.reduce((s, p) => s + playerOverall(p), 0) / starters.length;
+    teamAOvrs.push(avg);
     return Math.max(maxOvr, avg);
   }, 0);
+  const leagueAvgOvr =
+    teamAOvrs.length > 0 ? teamAOvrs.reduce((s, v) => s + v, 0) / teamAOvrs.length : 82;
+
+  // ---------- PROJETO ACADEMY OCULTO (SILENCIOSO EM TODAS AS LIGAS LOCAIS DE LOL) ----------
+  const isLoLAcademyEnabled = game === "lol" && !c.isInternational;
+  let teamsAWithAcademy = c.teams;
+  let teamsBWithAcademy = c.serieB?.teams;
+  if (isLoLAcademyEnabled) {
+    teamsAWithAcademy = runHiddenAcademySplit({
+      teams: c.teams,
+      region: c.region,
+      splitLabel: nextLabel,
+      usedIgns,
+      leagueAvgOvr,
+      leagueCeilingOvr: leagueCeilingOvr > 0 ? leagueCeilingOvr : undefined,
+    }).teams;
+    if (teamsBWithAcademy && teamsBWithAcademy.length > 0) {
+      teamsBWithAcademy = runHiddenAcademySplit({
+        teams: teamsBWithAcademy,
+        region: c.region,
+        splitLabel: `${nextLabel}:B`,
+        usedIgns,
+        leagueAvgOvr: Math.max(72, leagueAvgOvr - 6),
+        leagueCeilingOvr: leagueCeilingOvr > 0 ? leagueCeilingOvr : undefined,
+      }).teams;
+    }
+  }
 
   const playoffTeamIds = new Set<string>();
   const lastBracket = [...c.phases].reverse().find((p) => p.kind === "bracket");
@@ -1627,6 +1747,7 @@ export function processCompletedSplitOffseason(
     if (!roster || roster.length === 0) return t;
     const rec = (division === 1 ? recordsA : recordsB).get(t.id);
     const madePlayoffs = division === 1 && playoffTeamIds.has(t.id);
+    let workingAcademy = t.academyRoster ? [...t.academyRoster] : undefined;
     const ctx = {
       splitLabel: nextLabel,
       winRate: rec ? rec.winRate : null,
@@ -1637,6 +1758,28 @@ export function processCompletedSplitOffseason(
       leagueCeilingOvr: leagueCeilingOvr > 0 ? leagueCeilingOvr : undefined,
       isSerieB: division === 2,
       madePlayoffs,
+      peekAcademyOvr: isLoLAcademyEnabled
+        ? (role: Team["roster"] extends (infer P)[] | undefined ? P extends { role: infer R } ? R : never : never) => {
+            const cands = (workingAcademy ?? []).filter((p) => p.role === role);
+            if (cands.length === 0) return null;
+            return Math.max(...cands.map((p) => playerOverall(p)));
+          }
+        : undefined,
+      promoteFromAcademy: isLoLAcademyEnabled
+        ? (role: Team["roster"] extends (infer P)[] | undefined ? P extends { role: infer R } ? R : never : never) => {
+            const res = promoteAcademyProspectForRole({
+              academyRoster: workingAcademy,
+              role,
+              teamName: t.name,
+              region: t.region || c.region,
+              splitLabel: nextLabel,
+              leagueAvgOvr: division === 2 ? Math.max(72, leagueAvgOvr - 6) : leagueAvgOvr,
+              usedIgns,
+            });
+            workingAcademy = res.nextAcademy;
+            return res.promoted;
+          }
+        : undefined,
     };
     const evolved = evolveRoster(roster, ctx);
 
@@ -1658,12 +1801,21 @@ export function processCompletedSplitOffseason(
         replacementKind: r.replacementKind,
       });
 
+      const acad = r.promotedAcademyInfo;
+      const tierLabel =
+        acad?.tier === "prodigy"
+          ? "o prodígio"
+          : acad?.tier === "gem"
+            ? "a joia"
+            : "o talento";
       const subNote =
-        r.replacementKind === "sub"
-          ? ` ${r.replacedByIgn} assume a titularidade.`
-          : r.replacementKind === "rookie"
-            ? ` Base promoveu ${r.replacedByIgn} para a rota ${r.player.role.toUpperCase()}.`
-            : "";
+        r.replacementKind === "academy" && r.replacedByIgn && acad
+          ? ` Projeto Academy promoveu ${tierLabel} ${r.replacedByIgn} (${acad.age}a, OVR ${acad.ovr} · ${acad.splits} split${acad.splits === 1 ? "" : "s"} na base).`
+          : r.replacementKind === "sub"
+            ? ` ${r.replacedByIgn} assume a titularidade.`
+            : r.replacementKind === "rookie"
+              ? ` Base promoveu ${r.replacedByIgn} para a rota ${r.player.role.toUpperCase()}.`
+              : "";
 
       retirementNews.push({
         id: uid(),
@@ -1676,11 +1828,22 @@ export function processCompletedSplitOffseason(
         date: nowIso,
       });
 
-      if (r.replacementKind === "rookie" && r.replacedByIgn) {
+      if ((r.replacementKind === "rookie" || r.replacementKind === "academy") && r.replacedByIgn) {
+        const prefix =
+          acad?.tier === "prodigy"
+            ? "🌟 PRODÍGIO DO ACADEMY"
+            : acad?.tier === "gem"
+              ? "💎 JOIA DO ACADEMY"
+              : r.replacementKind === "academy"
+                ? "ACADEMY"
+                : "BASE";
+        const detail = acad
+          ? `${t.name} promoveu ${r.replacedByIgn} (${acad.age}a, OVR ${acad.ovr} · ${acad.splits} split${acad.splits === 1 ? "" : "s"} no Academy) para substituir ${r.player.ign}.`
+          : `${t.name} promoveu o novato ${r.replacedByIgn} (${r.player.role.toUpperCase()}) para substituir ${r.player.ign}.`;
         retirementNews.push({
           id: uid(),
-          headline: `BASE: ${t.name} promoveu o novato ${r.replacedByIgn} (${r.player.role.toUpperCase()}) para substituir ${r.player.ign}.`,
-          fromTeam: "Academy / Base",
+          headline: `${prefix}: ${detail}`,
+          fromTeam: `Academy · ${t.name}`,
           toTeam: t.name,
           playerIgn: r.replacedByIgn,
           role: r.player.role,
@@ -1703,17 +1866,18 @@ export function processCompletedSplitOffseason(
     return {
       ...t,
       roster: evolved.roster,
+      academyRoster: isLoLAcademyEnabled ? workingAcademy : t.academyRoster,
       players: t.players ? evolved.roster.filter((p) => !p.sub).map((p) => p.ign) : t.players,
       synergy: synergyForNewSplit(t.synergy, true),
       culture: updateCulture(t.culture, ctx),
     };
   };
 
-  const nextTeamsA = c.teams.map((t) => evolveDivisionTeam(t, 1));
+  const nextTeamsA = teamsAWithAcademy.map((t) => evolveDivisionTeam(t, 1));
   const nextSerieB = c.serieB
     ? {
         ...c.serieB,
-        teams: c.serieB.teams.map((t) => evolveDivisionTeam(t, 2)),
+        teams: (teamsBWithAcademy ?? c.serieB.teams).map((t) => evolveDivisionTeam(t, 2)),
       }
     : undefined;
 

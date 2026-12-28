@@ -84,6 +84,12 @@ export interface Player {
   };
   /** Pré-contrato assinado para transferência gratuita na próxima janela. */
   preContractToTeamName?: string;
+  /** Splits evoluídos no projeto Academy oculto do clube antes de subir ao time principal. */
+  academySplits?: number;
+  /** Tier oculto de talento formado no Academy (normal, joia ou prodígio geracional). */
+  academyTier?: "standard" | "gem" | "prodigy";
+  /** Nome do clube cujo projeto Academy formou o jogador. */
+  academyClubName?: string;
 }
 
 export interface Team {
@@ -120,6 +126,8 @@ export interface Team {
   isPartner?: boolean;
   /** Índice do histórico de splits em que o clube entrou via pedido no CBLOL (garante 4 splits reais de estabilização só para novatos). */
   joinedAtSplitCount?: number;
+  /** Projeto Academy oculto do clube (5 jovens nativos em desenvolvimento contínuo para substituir lendas). */
+  academyRoster?: Player[];
 }
 
 export interface TransferNews {
@@ -641,7 +649,7 @@ export interface RetiredPlayerRecord {
   splitLabel: string;
   retiredAt: string;
   replacedByIgn?: string;
-  replacementKind?: "sub" | "rookie";
+  replacementKind?: "sub" | "rookie" | "academy";
 }
 
 export interface ScrimPlayerGain {

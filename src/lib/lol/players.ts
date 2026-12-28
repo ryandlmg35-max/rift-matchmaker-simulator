@@ -465,7 +465,22 @@ export function isGenericRoster(roster?: Player[], teamName?: string, teamTag?: 
     if (real && real.players.length > 0) {
       const realIgns = new Set(real.players.map((p) => p.ign.toLowerCase().trim()));
       const matchCount = roster.filter((p) => realIgns.has(p.ign.toLowerCase().trim())).length;
-      if (matchCount === 0) return true;
+      if (matchCount === 0) {
+        // Não confunde um elenco legítimo de gerações futuras (após aposentadorias,
+        // transferências ou promoções do Academy) com um elenco genérico legado!
+        const hasRealLineage = roster.some(
+          (p) =>
+            Boolean(p.academyClubName) ||
+            p.academySplits != null ||
+            Boolean(p.teamHistory && p.teamHistory.length > 0) ||
+            p.contractSplits != null ||
+            p.salary != null ||
+            Boolean(p.real) ||
+            Boolean(p.custom) ||
+            (p.age != null && (p.age >= 26 || p.age <= 18)),
+        );
+        if (!hasRealLineage) return true;
+      }
     }
   }
   return false;
@@ -751,6 +766,10 @@ export interface OffseasonContext {
   isSurvivalUrgency?: boolean;
   /** Time se classificou para os Playoffs neste split. */
   madePlayoffs?: boolean;
+  /** Consulta o OVR do talento pronto no Academy oculto para uma função (opcional). */
+  peekAcademyOvr?: (role: PlayerRole) => number | null;
+  /** Promove o talento desenvolvido no Academy oculto do clube para substituir um titular aposentado. */
+  promoteFromAcademy?: (role: PlayerRole) => Player | null;
 }
 
 export interface RetiredPlayerSummary {
@@ -758,7 +777,13 @@ export interface RetiredPlayerSummary {
   age: number;
   finalOverall: number;
   replacedByIgn?: string;
-  replacementKind?: "sub" | "rookie";
+  replacementKind?: "sub" | "rookie" | "academy";
+  promotedAcademyInfo?: {
+    age: number;
+    ovr: number;
+    splits: number;
+    tier?: Player["academyTier"];
+  };
 }
 
 const ROOKIE_IGN_POOL: Record<string, string[]> = {
@@ -1164,13 +1189,33 @@ export function evolveRoster(
     const p = r.evolved;
     ctx.usedIgns?.add(p.ign.trim().toLowerCase());
     let replacedByIgn: string | undefined;
-    let replacementKind: "sub" | "rookie" | undefined;
+    let replacementKind: "sub" | "rookie" | "academy" | undefined;
+    let promotedAcademyInfo: RetiredPlayerSummary["promotedAcademyInfo"];
 
     if (!p.sub) {
       const hasActiveStarterInRole = activeRoster.some((a) => !a.sub && a.role === p.role);
       if (!hasActiveStarterInRole) {
         const subIdx = activeRoster.findIndex((a) => a.sub && a.role === p.role);
-        if (subIdx >= 0) {
+        const subOvr = subIdx >= 0 ? playerOverall(activeRoster[subIdx]) : -1;
+        const acadOvr = ctx.peekAcademyOvr ? ctx.peekAcademyOvr(p.role) : null;
+        // Prefere o talento desenvolvido no Academy se não houver reserva OU se o talento da base for claramente mais forte (+3 OVR)
+        const preferAcademy =
+          Boolean(ctx.promoteFromAcademy) &&
+          (subIdx < 0 || (acadOvr != null && acadOvr >= subOvr + 3));
+
+        const promotedAcademy = preferAcademy ? ctx.promoteFromAcademy?.(p.role) ?? null : null;
+        if (promotedAcademy) {
+          ctx.usedIgns?.add(promotedAcademy.ign.trim().toLowerCase());
+          activeRoster.push({ ...promotedAcademy, sub: false });
+          replacedByIgn = promotedAcademy.ign;
+          replacementKind = "academy";
+          promotedAcademyInfo = {
+            age: promotedAcademy.age ?? 19,
+            ovr: Math.round(playerOverall(promotedAcademy)),
+            splits: promotedAcademy.academySplits ?? 1,
+            tier: promotedAcademy.academyTier,
+          };
+        } else if (subIdx >= 0) {
           activeRoster[subIdx] = { ...activeRoster[subIdx], sub: false };
           replacedByIgn = activeRoster[subIdx].ign;
           replacementKind = "sub";
@@ -1197,14 +1242,17 @@ export function evolveRoster(
       finalOverall: r.overallAfter,
       replacedByIgn,
       replacementKind,
+      promotedAcademyInfo,
     });
 
     const repText =
-      replacementKind === "sub"
-        ? ` (${replacedByIgn} assumiu a titularidade)`
-        : replacementKind === "rookie"
-          ? ` (base promoveu ${replacedByIgn}, ${activeRoster[activeRoster.length - 1]?.age ?? 18}a)`
-          : "";
+      replacementKind === "academy" && promotedAcademyInfo
+        ? ` (Academy promoveu ${replacedByIgn}, ${promotedAcademyInfo.age}a · OVR ${promotedAcademyInfo.ovr})`
+        : replacementKind === "sub"
+          ? ` (${replacedByIgn} assumiu a titularidade)`
+          : replacementKind === "rookie"
+            ? ` (base promoveu ${replacedByIgn}, ${activeRoster[activeRoster.length - 1]?.age ?? 18}a)`
+            : "";
     notes.push(`${p.ign} (${r.age} anos) se aposentou${repText}`);
   }
 

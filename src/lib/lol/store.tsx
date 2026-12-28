@@ -1587,9 +1587,18 @@ function storableChampionship(c: Championship): Championship {
     }
     return logo;
   };
+  const isIntlOrCs2 = isInternationalChamp(c) || (c.game ?? "lol") !== "lol";
+  const stripForStore = (t: Team): Team => {
+    const base = stripDerivedRoster(t);
+    if (isIntlOrCs2 && base.academyRoster) {
+      const { academyRoster: _dropAcad, ...rest } = base;
+      return rest;
+    }
+    return base;
+  };
   const out: Championship = {
     ...c,
-    teams: c.teams.map(stripDerivedRoster),
+    teams: c.teams.map(stripForStore),
     phases: c.phases.map(prunePhaseForStorage),
     momentumLog: c.momentumLog ? c.momentumLog.slice(0, 30) : undefined,
     scrimLog: c.scrimLog ? c.scrimLog.slice(0, 60) : undefined,
@@ -1609,7 +1618,7 @@ function storableChampionship(c: Championship): Championship {
       .filter((t) => refIds.has(t.id))
       .slice(-20)
       .map((t) => {
-        const { roster: _dropRoster, ...light } = t;
+        const { roster: _dropRoster, academyRoster: _dropAcad, ...light } = t;
         return { ...light, logo: cleanLogo(t.name, t.logo) };
       });
     out.formerTeams = keptFormer.length > 0 ? keptFormer : undefined;
@@ -1617,7 +1626,7 @@ function storableChampionship(c: Championship): Championship {
   if (c.serieB) {
     out.serieB = {
       ...c.serieB,
-      teams: c.serieB.teams.map(stripDerivedRoster),
+      teams: c.serieB.teams.map(stripForStore),
       phases: c.serieB.phases.map(prunePhaseForStorage),
       history: c.serieB.history?.map((h) => ({ ...h, teamLogo: cleanLogo(h.teamName, h.teamLogo) })),
     };
@@ -1838,6 +1847,7 @@ function syncTeamRostersAcrossChampionships(
     return {
       ...t,
       roster: ref.roster,
+      academyRoster: ref.academyRoster ?? t.academyRoster,
       synergy: ref.synergy ?? t.synergy,
       culture: ref.culture ?? t.culture,
     };
