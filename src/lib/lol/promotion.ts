@@ -499,8 +499,8 @@ export function buildFreshPhases(sourcePhases: Phase[], teamIds: string[]): Phas
       groups: config.kind === "groups" ? groups : undefined,
       matches,
       internationalPlayIn: p.internationalPlayIn,
-      advanceCount: p.advanceCount,
-      directTeamIds: p.directTeamIds,
+      advanceCount: teamIds.length === 0 && !p.internationalPlayIn ? undefined : p.advanceCount,
+      directTeamIds: teamIds.length === 0 ? undefined : p.directTeamIds,
       banner: p.banner,
       seededTeamIds: isFirst ? teamIds : [],
     };

@@ -553,12 +553,13 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     !!previousPhase &&
     isPhaseComplete(previousPhase) &&
     !pullBlockedByMissingReserved &&
-    // No play-in internacional a contagem vem do próprio formato: basta haver
-    // classificado (o número de vagas é o que o formato definiu). Nas outras
-    // fases vale a cota da fase (suíça/grupo).
+    // Quando a fase anterior já está concluída, nunca bloqueamos por um `advanceCount`
+    // antigo maior do que a quantidade real de classificados da fase (ex.: 6 classificados
+    // dos grupos com um advanceCount legado de 8).
     (previousPhase.internationalPlayIn
       ? previousQualified.length > 0
-      : previousQualified.length >= (qualifierLimit ?? 1));
+      : previousQualified.length > 0 &&
+        previousQualified.length + (currentPhase?.directTeamIds?.length ?? 0) >= 2);
   const missingQualifiers =
     previousReady && previousQualified.some((teamId) => !targetIds.includes(teamId));
   const targetEmpty = !!currentPhase && currentPhase.matches.every((m) => !m.teamAId && !m.teamBId);

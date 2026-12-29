@@ -995,16 +995,21 @@ export function getQualifiers(phase: Phase, limit?: number): string[] {
   if (phase.kind === "groups" && phase.groups) {
     const cfg = phase.config as GroupsConfig;
     if (cfg.format === "gsl") {
+      const resolvedMatches = phase.matches.some(
+        (m) => m.bye || (!m.teamAId && !!m.teamBId) || (!!m.teamAId && !m.teamBId),
+      )
+        ? resolveByes(phase.matches)
+        : phase.matches;
       const out: string[] = [];
       // First all group winners (WM), then second seeds (DM).
       for (const g of phase.groups) {
-        const winner = phase.matches.find(
+        const winner = resolvedMatches.find(
           (m) => m.groupId === g.id && !m.nextMatchId && m.bracketSide === "upper" && m.winnerId,
         );
         if (winner?.winnerId) out.push(winner.winnerId);
       }
       for (const g of phase.groups) {
-        const decider = phase.matches.find(
+        const decider = resolvedMatches.find(
           (m) => m.groupId === g.id && !m.nextMatchId && m.bracketSide === "lower" && m.winnerId,
         );
         if (decider?.winnerId) out.push(decider.winnerId);
@@ -1086,7 +1091,38 @@ export function isPhaseComplete(phase: Phase): boolean {
   // Fase dispensada (play-in internacional sem inscritos): conta como pronta.
   if (phase.skipped) return true;
   if (phase.matches.length === 0) return false;
-  return phase.matches.every((match) => {
+
+  const isGslGroups =
+    phase.kind === "groups" && (phase.config as GroupsConfig).format === "gsl";
+
+  // Em grupos GSL, resolve eventuais byes pendentes (ex.: grupo de 3 times onde o perdedor
+  // da R1 cai sozinho na Lower) para não travar a conclusão da fase.
+  let matchesToCheck =
+    isGslGroups && phase.matches.some((m) => m.bye || (!m.teamAId && !!m.teamBId) || (!!m.teamAId && !m.teamBId))
+      ? resolveByes(phase.matches)
+      : phase.matches;
+
+  // Na fase de grupos, ignora partidas órfãs (de um grupo antigo ou time já removido da tabela)
+  // que não aparecem mais na UI e travariam o botão "Puxar classificados".
+  if (phase.kind === "groups" && phase.groups && phase.groups.length > 0) {
+    const validGroupIds = new Set([...phase.groups.map((g) => g.id), "cross-conference"]);
+    const groupTeamMap = new Map(phase.groups.map((g) => [g.id, new Set(g.teamIds)]));
+    const activeGroupMatches = matchesToCheck.filter((m) => {
+      if (m.groupId && !validGroupIds.has(m.groupId)) return false;
+      if (!isGslGroups && m.groupId && m.groupId !== "cross-conference") {
+        const members = groupTeamMap.get(m.groupId);
+        if (members && members.size > 0) {
+          if (m.teamAId && !members.has(m.teamAId)) return false;
+          if (m.teamBId && !members.has(m.teamBId)) return false;
+        }
+      }
+      return true;
+    });
+    if (activeGroupMatches.length === 0) return false;
+    matchesToCheck = activeGroupMatches;
+  }
+
+  return matchesToCheck.every((match) => {
     // Slot RESERVADO esperando o classificado do play-in: a fase ainda não
     // termina enquanto a vaga estiver vazia.
     if (match.pendingA || match.pendingB) return false;

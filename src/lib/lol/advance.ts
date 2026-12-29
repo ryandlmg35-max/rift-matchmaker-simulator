@@ -75,12 +75,14 @@ export function planPhaseAdvance(params: {
   const eliminatedInPrevious = new Set(previousIds.filter((id) => !qualifiedSet.has(id)));
 
   const hasRealResult = target.matches.some((m) => m.winnerId && !m.bye);
+  const targetHasPlacedTeams = target.matches.some((m) => !!m.teamAId || !!m.teamBId);
 
   const reserved = pendingSlotCount(target.matches);
-  if (reserved > 0) {
+  if (reserved > 0 && targetHasPlacedTeams) {
     // A fase principal pode JÁ ter resultado (os diretos jogaram em paralelo
     // ao play-in): a vaga reservada não participa de nenhum confronto jogado,
-    // então preencher ela não apaga nada.
+    // então preencher ela não apaga nada. Se a fase alvo ainda estiver 100% vazia
+    // (todos TBD), preferimos "reseed" para semear todos os classificados na chave.
     const safeQualified = qualified.filter((id) => !eliminatedInPrevious.has(id));
     return {
       kind: "fill",
@@ -92,8 +94,10 @@ export function planPhaseAdvance(params: {
 
   // Não reconstrói uma fase que já tem resultado registrado — a menos que force=true.
   if (hasRealResult && !force) return null;
-  if (limit !== undefined && !previous.internationalPlayIn && qualified.length < limit) return null;
-  if (previous.internationalPlayIn && qualified.length === 0) return null;
+  // A fase anterior já está concluída (isPhaseComplete === true): um `advanceCount`
+  // herdado de outra edição maior (ex.: 8 vagas quando os grupos classificam 6) não
+  // deve travar o avanço enquanto houver classificados válidos.
+  if (qualified.length === 0) return null;
 
   // Após Suíça/Grupos, apenas diretos explícitos + classificados: nunca
   // reaproveitar times antigos da chave nem os demais times da divisão.

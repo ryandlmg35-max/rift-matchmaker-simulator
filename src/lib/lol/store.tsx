@@ -3058,7 +3058,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               if (src && (src.nextMatchId || src.loserNextMatchId)) {
                 matches = propagateBracketWinner(matches, matchId);
               }
-              if (p.kind === "bracket" && matches.some((m) => m.bye)) {
+              const isGslGroupPhase =
+                p.kind === "groups" && (p.config as GroupsConfig).format === "gsl";
+              if (
+                (p.kind === "bracket" && matches.some((m) => m.bye)) ||
+                (isGslGroupPhase &&
+                  matches.some(
+                    (m) => m.bye || (!m.teamAId && !!m.teamBId) || (!!m.teamAId && !m.teamBId),
+                  ))
+              ) {
                 matches = resolveByes(matches);
               }
               if (p.kind === "swiss" && src) {
@@ -3427,7 +3435,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 if (src && (src.nextMatchId || src.loserNextMatchId)) {
                   matches = propagateBracketWinner(matches, matchId);
                 }
-                if (p.kind === "bracket" && matches.some((m) => m.bye)) {
+                const isGslGroupPhase =
+                  p.kind === "groups" && (p.config as GroupsConfig).format === "gsl";
+                if (
+                  (p.kind === "bracket" && matches.some((m) => m.bye)) ||
+                  (isGslGroupPhase &&
+                    matches.some(
+                      (m) => m.bye || (!m.teamAId && !!m.teamBId) || (!!m.teamAId && !m.teamBId),
+                    ))
+                ) {
                   matches = resolveByes(matches);
                 }
                 if (p.kind === "swiss" && src) {
@@ -3786,7 +3802,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           divisionTeamIds: new Set(divisionTeams(c, division).map((team) => team.id)),
           force,
         });
-        if (!advance) return c;
+        if (!advance) {
+          toast.error("Não foi possível puxar os classificados", {
+            description: "Verifique se todos os confrontos da fase anterior foram finalizados.",
+          });
+          return c;
+        }
+        toast.success(
+          `✅ ${advance.teamIds.length} classificado(s) puxado(s) para ${target.name}!`,
+        );
         const club = careerRef.current.controlledClub;
         if (
           club &&
