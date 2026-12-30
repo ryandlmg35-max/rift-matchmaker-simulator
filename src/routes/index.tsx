@@ -332,8 +332,26 @@ function Index() {
     );
   };
 
+  const getLoLInternationalOrder = (name: string): number => {
+    const n = name.toLowerCase();
+    if (/first\s*stand|kickoff/.test(n)) return 1;
+    if (/\bmsi\b|mid.?season/.test(n)) return 2;
+    if (/demacia/.test(n)) return 3;
+    if (/world championship|\bworlds\b|mundial/.test(n)) return 4;
+    if (/\bmajor\b/.test(n)) return 5;
+    if (/intercontinental/.test(n)) return 6;
+    return 99;
+  };
   const localGroups = championshipGroups.filter((g) => !isInternationalChamp(g.current));
-  const internationalGroups = championshipGroups.filter((g) => isInternationalChamp(g.current));
+  const internationalGroups = championshipGroups
+    .filter((g) => isInternationalChamp(g.current))
+    .slice()
+    .sort((a, b) => {
+      if (game !== "lol") return 0;
+      const oa = getLoLInternationalOrder(a.current.name);
+      const ob = getLoLInternationalOrder(b.current.name);
+      return oa - ob || (b.current.updatedAt ?? 0) - (a.current.updatedAt ?? 0);
+    });
   const isCs2 = game === "cs2";
 
   return (

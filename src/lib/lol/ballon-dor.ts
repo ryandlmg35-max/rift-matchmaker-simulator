@@ -214,14 +214,14 @@ export function resolveBallonDorHost(year: string): {
 }
 
 /**
- * Retorna true apenas para campeonatos de encerramento de temporada de clubes no LoL:
- * Worlds (Mundial) ou Copa Intercontinental (excluindo Supercopa e Copa do Mundo de Seleções).
+ * Retorna true apenas para o campeonato de encerramento oficial da temporada de clubes no LoL:
+ * Copa Intercontinental (ordem da temporada: First Stand → MSI → Demacia Cup → Worlds → Major → Copa Intercontinental).
+ * Exclui Worlds, Major, Demacia Cup, MSI, First Stand, Supercopa Intercontinental, Copa do Mundo de Seleções e CS2.
  */
 export function isYearEndFinalChampionship(championship: Championship): boolean {
   if ((championship.game ?? "lol") !== "lol") return false;
   if (isNationalOrWorldCup(championship.name)) return false;
   const n = championship.name.trim().toLowerCase();
-  if (/world championship|\bworlds\b|mundial/i.test(n)) return true;
   if (/intercontinental/i.test(n) && !/supercopa/i.test(n)) return true;
   return false;
 }

@@ -131,14 +131,18 @@ describe("Ballon d'Or Engine (LoL)", () => {
       phases: [],
     });
 
-    it("returns true for Worlds / Mundial / Copa Intercontinental in LoL", () => {
-      expect(isYearEndFinalChampionship(baseChamp("Worlds 2026"))).toBe(true);
-      expect(isYearEndFinalChampionship(baseChamp("World Championship (Worlds)"))).toBe(true);
-      expect(isYearEndFinalChampionship(baseChamp("Mundial 2027"))).toBe(true);
+    it("returns true ONLY for Copa Intercontinental in LoL", () => {
       expect(isYearEndFinalChampionship(baseChamp("Copa Intercontinental 2026"))).toBe(true);
+      expect(isYearEndFinalChampionship(baseChamp("Copa Intercontinental"))).toBe(true);
     });
 
-    it("returns false for Supercopa, MSI, domestic leagues, World Cup, and CS2", () => {
+    it("returns false for Worlds, Major, Demacia Cup, MSI, First Stand, Supercopa, domestic leagues, World Cup, and CS2", () => {
+      expect(isYearEndFinalChampionship(baseChamp("Worlds 2026"))).toBe(false);
+      expect(isYearEndFinalChampionship(baseChamp("World Championship (Worlds)"))).toBe(false);
+      expect(isYearEndFinalChampionship(baseChamp("Mundial 2027"))).toBe(false);
+      expect(isYearEndFinalChampionship(baseChamp("Major 2026"))).toBe(false);
+      expect(isYearEndFinalChampionship(baseChamp("Demacia Cup 2026"))).toBe(false);
+      expect(isYearEndFinalChampionship(baseChamp("First Stand Tournament"))).toBe(false);
       expect(isYearEndFinalChampionship(baseChamp("Supercopa Intercontinental"))).toBe(false);
       expect(isYearEndFinalChampionship(baseChamp("MSI 2026"))).toBe(false);
       expect(isYearEndFinalChampionship(baseChamp("CBLOL 2026"))).toBe(false);

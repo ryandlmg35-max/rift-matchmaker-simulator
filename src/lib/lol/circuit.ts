@@ -546,7 +546,7 @@ export const ANNUAL_CIRCUIT: CircuitEventDef[] = [
     id: "demacia-cup",
     name: "Demacia Cup",
     shortName: "Demacia Cup",
-    month: 11, // Novembro (Copa de Redenção dos Piores dos Splits)
+    month: 7, // Julho (entre MSI e Worlds: First Stand → MSI → Demacia → Worlds → Major → Intercontinental)
     level: "minor",
     accentColor: "#2563eb",
     logo: OFFICIAL_REGION_LOGOS.DemaciaCup,
