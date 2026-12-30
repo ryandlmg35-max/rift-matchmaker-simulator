@@ -21,7 +21,7 @@ export function ChampionshipRankingPanel({
   phases: Phase[];
   onSelectTeam?: (team: Team) => void;
 }) {
-  const [direction, setDirection] = useState<SortDirection>("worst-first");
+  const [direction, setDirection] = useState<SortDirection>("best-first");
   const [filter, setFilter] = useState<FilterMode>("all");
 
   const entries = useMemo(
@@ -110,7 +110,7 @@ export function ChampionshipRankingPanel({
           </h2>
           <p className="text-xs text-muted-foreground">
             Colocação em tempo real: mostra quem já caiu e a posição de cada equipe,{" "}
-            {direction === "worst-first" ? "do pior colocado até o campeão" : "do campeão até o pior colocado"}.
+            {direction === "best-first" ? "do campeão até o último colocado" : "do último colocado até o campeão"}.
           </p>
         </div>
 
@@ -153,7 +153,7 @@ export function ChampionshipRankingPanel({
             title="Alternar entre ordem do pior para o campeão e do campeão para o pior"
           >
             <ArrowDownUp className="h-3.5 w-3.5" />
-            {direction === "worst-first" ? "Pior → Campeão" : "Campeão → Pior"}
+            {direction === "best-first" ? "Campeão → Último" : "Último → Campeão"}
           </button>
         </div>
       </div>
@@ -204,9 +204,9 @@ export function ChampionshipRankingPanel({
       <div className="overflow-hidden rounded-xl border border-border/60 bg-black/40">
         <div className="flex items-center justify-between border-b border-border/50 bg-card/40 px-4 py-2.5 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
           <span>
-            {direction === "worst-first"
-              ? `Ordem: ${counts.total}º (Pior) → 1º (Campeão)`
-              : `Ordem: 1º (Campeão) → ${counts.total}º (Pior)`}
+            {direction === "best-first"
+              ? `Ordem: 1º (Campeão) → ${counts.total}º (Último)`
+              : `Ordem: ${counts.total}º (Último) → 1º (Campeão)`}
           </span>
           <span>{displayed.length} equipes exibidas</span>
         </div>
