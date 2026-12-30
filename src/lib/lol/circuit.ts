@@ -2287,6 +2287,13 @@ export function ensureDefaultLoLInternationalChampionships(
           history: mergeHistoryLists(cur.history, careerHistory),
         };
       }
+      // Demacia Cup: atualiza automaticamente a logo SVG provisória antiga para a logo oficial
+      if (
+        def.id === "demacia-cup" &&
+        (!cur.logo || cur.logo.startsWith("data:image/svg+xml"))
+      ) {
+        cur = { ...cur, logo: def.logo };
+      }
       // Demacia Cup: se ainda estiver vazia e sem jogos disputados, puxa automaticamente os piores de cada liga
       if (
         def.id === "demacia-cup" &&
