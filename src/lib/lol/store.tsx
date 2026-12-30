@@ -153,15 +153,19 @@ import {
   FRANCHISE_PROMO_SWISS_CONFIG,
   getFranchiseGuestTeams,
   healOrphanedPhaseMatches,
+  isAutoPlaceholderSplitLabel,
   processCompletedSplitOffseason,
   promotionOutcome,
   recordPromotionEventsInCareer,
   redrawPhaseGroups,
   resetPhasesForActiveTeams,
+  sanitizeChampionshipSeason,
   seriesBottomN,
   seriesBottomTwo,
   seriesFinalists,
   seriesRanking,
+  stripAutoPlaceholderCareerTitles,
+  stripAutoPlaceholderHistoryEntries,
 } from "./promotion";
 import {
   GLOBAL_FREE_AGENT_POOL,
@@ -974,7 +978,7 @@ function seedCareer(championships: Championship[]): CareerLedger {
       }
     }
     const pool = [...c.teams, ...(c.formerTeams ?? [])];
-    for (const e of c.history ?? []) {
+    for (const e of stripAutoPlaceholderHistoryEntries(c.history)) {
       ledger = creditBonus(ledger, c, "title", e.splitLabel, {
         name: e.teamName,
         tag: e.teamTag,
@@ -987,13 +991,9 @@ function seedCareer(championships: Championship[]): CareerLedger {
         (a, b) => decisivePriority(b) - decisivePriority(a) || (b.round ?? 0) - (a.round ?? 0),
       )[0];
       if (last?.winnerId && last.teamAId && last.teamBId) {
-        const seasonLabel = (c.season ?? "Atual").trim() || "Atual";
-        const champion = pool.find((t) => t.id === last.winnerId);
+        const seasonLabel = sanitizeChampionshipSeason(c.season, c.history) || "Atual";
         const runnerUpId = last.winnerId === last.teamAId ? last.teamBId : last.teamAId;
         const runnerUp = pool.find((t) => t.id === runnerUpId);
-        if (champion) {
-          ledger = creditBonus(ledger, c, "title", seasonLabel, champion);
-        }
         if (runnerUp) {
           ledger = creditBonus(ledger, c, "runnerup", seasonLabel, runnerUp);
         }
@@ -2385,13 +2385,18 @@ function load(): Championship[] {
           base.phases.some((p) => p.kind === "groups")
             ? buildCopaGlobalClubCupPhases([])
             : base.phases;
+        const cleanHistory = stripAutoPlaceholderHistoryEntries(deduplicateHistoryList(base.history));
+        const cleanSerieBHistory = base.serieB
+          ? stripAutoPlaceholderHistoryEntries(deduplicateHistoryList(base.serieB.history))
+          : undefined;
         return migrateSimulatorChampionshipSave({
           ...base,
           name: migratedName,
+          season: sanitizeChampionshipSeason(base.season, cleanHistory),
           phases: migratedPhases,
-          history: deduplicateHistoryList(base.history),
+          history: cleanHistory,
           serieB: base.serieB
-            ? { ...base.serieB, history: deduplicateHistoryList(base.serieB.history) }
+            ? { ...base.serieB, history: cleanSerieBHistory ?? [] }
             : base.serieB,
         });
       } catch {
@@ -2818,16 +2823,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       };
       if (!window.localStorage.getItem(CAREER_SEED_FLAG)) {
         setCareer(
-          recalibrateZeroedClubRankingV3(
-            recalibrateClubRankingV2(stripRealLifeSeedTitles(seedCs2IfEmpty(seedCareer(next)))),
+          stripAutoPlaceholderCareerTitles(
+            recalibrateZeroedClubRankingV3(
+              recalibrateClubRankingV2(stripRealLifeSeedTitles(seedCs2IfEmpty(seedCareer(next)))),
+            ),
           ),
         );
         window.localStorage.setItem(CAREER_SEED_FLAG, "1");
       } else {
         setCareer(
-          recalibrateZeroedClubRankingV3(
-            recalibrateClubRankingV2(
-              stripRealLifeSeedTitles(seedCs2IfEmpty(backfillIntlHistory(loadCareer(), next))),
+          stripAutoPlaceholderCareerTitles(
+            recalibrateZeroedClubRankingV3(
+              recalibrateClubRankingV2(
+                stripRealLifeSeedTitles(seedCs2IfEmpty(backfillIntlHistory(loadCareer(), next))),
+              ),
             ),
           ),
         );
@@ -3084,11 +3093,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 const champion = pool.find((t) => t.id === winnerId);
                 const loserId = winnerId === target.teamAId ? target.teamBId : target.teamAId;
                 const runnerUp = pool.find((t) => t.id === loserId);
-                const label = (champ.season ?? "Atual").trim() || "Atual";
+                const label = sanitizeChampionshipSeason(champ.season, champ.history) || "Atual";
                 setCareer((prev) => {
                   let next = prev;
+                  // NÃO credita título automático no Hall da Fama antes do usuário confirmar em "Salvar no Histórico"
                   if (champion) {
-                    next = creditBonus(next, champ, "title", label, champion);
                     next = applyControlledPlacementReward(next, champ, "title", champion.name);
                   }
                   if (runnerUp) {
@@ -3451,9 +3460,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                     const champion = pool.find((t) => t.id === res.winnerId);
                     const loserId = res.winnerId === target.teamAId ? target.teamBId : target.teamAId;
                     const runnerUp = pool.find((t) => t.id === loserId);
-                    const label = (champ.season ?? "Atual").trim() || "Atual";
+                    const label = sanitizeChampionshipSeason(champ.season, champ.history) || "Atual";
+                    // NÃO credita título automático no Hall da Fama antes do usuário confirmar em "Salvar no Histórico"
                     if (champion) {
-                      nextCareer = creditBonus(nextCareer, champ, "title", label, champion);
                       nextCareer = applyControlledPlacementReward(
                         nextCareer,
                         champ,
@@ -5624,7 +5633,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const targetSplitKey = normalizeHistorySplitKey(entry.splitLabel || "");
       const targetTeamKey = entry.teamName.trim().toLowerCase();
       const upsertHistory = (list: ChampionHistoryEntry[] = []) => {
-        const existsIdx = list.findIndex((h) => {
+        const cleaned = stripAutoPlaceholderHistoryEntries(list);
+        const existsIdx = cleaned.findIndex((h) => {
           const k = normalizeHistorySplitKey(h.splitLabel || "");
           return (
             k !== "" &&
@@ -5633,15 +5643,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           );
         });
         if (existsIdx >= 0) {
-          return list.map((h, i) => (i === existsIdx ? { ...h, ...newEntry, id: h.id } : h));
+          return cleaned.map((h, i) => (i === existsIdx ? { ...h, ...newEntry, id: h.id } : h));
         }
-        return [newEntry, ...list];
+        return [newEntry, ...cleaned];
       };
 
       // Garante crédito na carreira caso a final ainda não tenha sido creditada para esta edição/temporada
       const targetChamp = championshipsRef.current.find((c) => c.id === championshipId);
       if (targetChamp && division === 1) {
-        const autoLabel = (targetChamp.season ?? "Atual").trim() || "Atual";
+        const autoLabel = sanitizeChampionshipSeason(targetChamp.season, targetChamp.history) || "Atual";
         const effectiveLabel = (entry.splitLabel || autoLabel).trim() || autoLabel;
         const effectiveKey = `title:${normKey(canonicalTournamentName(targetChamp.name))}|${normKey(effectiveLabel)}|${normKey(entry.teamName)}`;
         setCareer((prev) => {
@@ -5658,6 +5668,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      const cleanSavedSeason = (entry.splitLabel ?? "")
+        .replace(/\s*\(Série B\)\s*$/i, "")
+        .trim();
+
       setChampionships((prev) =>
         prev.map((c) => {
           if (c.id !== championshipId) return c;
@@ -5668,7 +5682,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               serieB: { ...serieB, history: upsertHistory(serieB.history) },
             };
           }
-          return { ...c, history: upsertHistory(c.history) };
+          return {
+            ...c,
+            season:
+              cleanSavedSeason && !isAutoPlaceholderSplitLabel(cleanSavedSeason)
+                ? cleanSavedSeason
+                : sanitizeChampionshipSeason(c.season, c.history),
+            history: upsertHistory(c.history),
+          };
         }),
       );
     },
@@ -7312,7 +7333,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                     const champTeam = div.teams.find((t) => t.id === res.winnerId);
                     if (champTeam) {
                       const splitToSave =
-                        liveLocalSim.splitLabel?.trim() || (c.season ?? "Atual").trim() || "Atual";
+                        liveLocalSim.splitLabel?.trim() ||
+                        sanitizeChampionshipSeason(c.season, c.history) ||
+                        `Split ${(c.history?.length ?? 0) + 1}`;
                       saveChampionToHistory(
                         c.id,
                         {

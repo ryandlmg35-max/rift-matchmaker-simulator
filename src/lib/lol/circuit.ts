@@ -2162,11 +2162,11 @@ export function advanceInternationalEdition(
   c: Championship,
 ): Championship {
   const archived = archiveCompletedChampions(c);
-  const nextSeason = nextSeasonLabel(c.season);
+  const nextSeason = nextSeasonLabel(archived.season, archived.history) || undefined;
   const nextVenue = pickInternationalHost(
     c.name,
     (c.game ?? "lol") as GameId,
-    nextSeason,
+    nextSeason ?? "2026",
   );
 
   // Preserva o formato exato (grupos, fases, regras) mas limpa os confrontos e times

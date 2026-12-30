@@ -4,6 +4,7 @@ import type { Championship, MatchMvp, Team } from "@/lib/lol/types";
 import { TeamLogo } from "./team-logo";
 import { fireConfetti } from "@/lib/lol/confetti";
 import { ensureRoster, pickStarters } from "@/lib/lol/players";
+import { isAutoPlaceholderSplitLabel } from "@/lib/lol/promotion";
 
 export function ChampionCelebrationModal({
   champion,
@@ -41,6 +42,13 @@ export function ChampionCelebrationModal({
     const usedKeys = new Set(existingHistory.map((h) => norm(h.splitLabel || "")));
     const bumpLabel = (label: string): string => {
       const clean = label.replace(/\s*\(Série B\)\s*$/i, "").trim();
+      const yearDashSplit = clean.match(/^(\d{4})(\s*[-/]\s*)(\d+)$/);
+      if (yearDashSplit) {
+        const yr = Number(yearDashSplit[1]);
+        const sep = yearDashSplit[2];
+        const sp = Number(yearDashSplit[3]);
+        return sp >= 2 ? `${yr + 1}${sep}1` : `${yr}${sep}${sp + 1}`;
+      }
       const yearSplit = clean.match(/^(\d{4})\s+split\s*(\d+)$/i);
       if (yearSplit) {
         const yr = Number(yearSplit[1]);
@@ -63,8 +71,12 @@ export function ChampionCelebrationModal({
     };
 
     let candidate = (championship.season ?? "").trim();
-    if (!candidate || candidate.toLowerCase() === "split atual") {
-      const latest = existingHistory[0]?.splitLabel?.trim();
+    if (
+      !candidate ||
+      candidate.toLowerCase() === "split atual" ||
+      isAutoPlaceholderSplitLabel(candidate)
+    ) {
+      const latest = existingHistory.find((h) => !isAutoPlaceholderSplitLabel(h.splitLabel))?.splitLabel?.trim();
       candidate = latest ? bumpLabel(latest) : `Split ${existingHistory.length + 1}`;
     }
 

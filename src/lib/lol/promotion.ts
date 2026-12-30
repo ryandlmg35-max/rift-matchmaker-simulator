@@ -273,72 +273,152 @@ export function seriesBottomTwo(
   return seriesBottomN(phases, teams, 2, franchise);
 }
 
-/** Rótulo da próxima temporada ("2026 Split 1" → "2026 Split 2"). */
-export function nextSeasonLabel(season?: string): string {
-  if (!season) return "Próximo Split";
-  const split = season.match(/split\s*(\d+)/i);
-  if (split) {
-    const n = Number(split[1]) + 1;
-    return season.replace(/split\s*\d+/i, `Split ${n}`);
-  }
-  // "Temporada (2)" → "Temporada (3)" (sem acumular sufixo a cada split).
-  const paren = season.match(/^(.*?)\s*\((\d+)\)\s*$/);
-  if (paren) return `${paren[1]} (${Number(paren[2]) + 1})`;
-  return `${season} (2)`;
+/**
+ * Identifica rótulos genéricos de placeholder gerados automaticamente pelo sistema
+ * (ex.: "Próximo Split", "Próximo Split (2)", "Próximo Split (4)", "Edição sem temporada")
+ * que nunca devem ficar salvos no histórico de campeões nem no Hall da Fama.
+ */
+export function isAutoPlaceholderSplitLabel(label?: string | null): boolean {
+  if (!label) return false;
+  const norm = label
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s*\(serie b\)\s*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return (
+    /^proximo\s+split(?:\s*\(\d+\))?$/i.test(norm) ||
+    /^edicao\s+sem\s+temporada(?:\s*\(\d+\))?$/i.test(norm)
+  );
 }
 
-const normalizedSplit = (label: string) =>
-  label
-    .replace(/\s*\(Série B\)\s*$/i, "")
-    .replace(/[·\-_/]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
+/** Remove do histórico de campeões quaisquer entradas salvas com rótulos automáticos de "Próximo Split". */
+export function stripAutoPlaceholderHistoryEntries(
+  history?: ChampionHistoryEntry[],
+): ChampionHistoryEntry[] {
+  if (!history || history.length === 0) return [];
+  return history.filter((entry) => !isAutoPlaceholderSplitLabel(entry.splitLabel));
+}
 
-/** Salva o campeão decidido antes que os resultados da edição sejam zerados. */
-export function archiveCompletedChampions(c: Championship): Championship {
-  const archive = (
-    history: ChampionHistoryEntry[] | undefined,
-    phases: Phase[],
-    teams: Team[],
-    suffix = "",
-  ): ChampionHistoryEntry[] => {
-    const finalists = seriesFinalists(phases);
-    const champion = finalists ? teams.find((t) => t.id === finalists.championId) : undefined;
-    if (!champion) return history ?? [];
+/**
+ * Remove títulos salvos automaticamente com rótulos "Próximo Split" / "Próximo Split (N)"
+ * do Hall da Fama (`career.titles`), ajustando a contagem `titles` dos clubes e limpando
+ * chaves correspondentes em `career.seen`. Preserva 100% dos títulos reais salvos pelo usuário.
+ */
+export function stripAutoPlaceholderCareerTitles(ledger: CareerLedger): CareerLedger {
+  const existingTitles = ledger.titles ?? [];
+  const removed = existingTitles.filter((t) => isAutoPlaceholderSplitLabel(t.label));
+  const seenEntries = Object.entries(ledger.seen ?? {});
+  const badSeenKeys = seenEntries.filter(([k]) => {
+    const norm = k
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    return norm.includes("proximo split") || norm.includes("edicao sem temporada");
+  });
 
-    const splitLabel = `${c.season?.trim() || "Edição sem temporada"}${suffix}`;
-    const existing = history ?? [];
-    if (
-      existing.some((entry) => normalizedSplit(entry.splitLabel) === normalizedSplit(splitLabel))
-    ) {
-      return existing;
+  if (removed.length === 0 && badSeenKeys.length === 0) return ledger;
+
+  const keptTitles = existingTitles.filter((t) => !isAutoPlaceholderSplitLabel(t.label));
+  const nextLol = ledger.lol ? { ...ledger.lol } : undefined;
+  const nextCs2 = ledger.cs2 ? { ...ledger.cs2 } : undefined;
+
+  for (const t of removed) {
+    const g = (t.game ?? "lol") as GameId;
+    const bucket = g === "cs2" ? nextCs2 : nextLol;
+    if (!bucket) continue;
+    const key = t.teamName.trim().toLowerCase();
+    const row = bucket[key];
+    if (row && (row.titles ?? 0) > 0) {
+      bucket[key] = { ...row, titles: Math.max(0, row.titles - 1) };
     }
-    return [
-      {
-        id: uid(),
-        teamName: champion.name,
-        teamTag: champion.tag,
-        teamLogo: champion.logo,
-        splitLabel,
-        savedAt: new Date().toISOString(),
-      },
-      ...existing,
-    ];
-  };
+  }
+
+  let nextSeen = ledger.seen;
+  if (badSeenKeys.length > 0 && ledger.seen) {
+    nextSeen = { ...ledger.seen };
+    for (const [k] of badSeenKeys) {
+      delete nextSeen[k];
+    }
+  }
 
   return {
+    ...ledger,
+    lol: nextLol,
+    cs2: nextCs2,
+    titles: keptTitles,
+    seen: nextSeen,
+  };
+}
+
+/** Rótulo da próxima temporada ("2026 Split 1" → "2026 Split 2", "2061 - 1" → "2061 - 2", "2061 - 2" → "2062 - 1"). */
+export function nextSeasonLabel(
+  season?: string,
+  history?: ChampionHistoryEntry[],
+): string {
+  const cleanSeason = (season ?? "").trim();
+  const baseSource =
+    cleanSeason && !isAutoPlaceholderSplitLabel(cleanSeason)
+      ? cleanSeason
+      : (stripAutoPlaceholderHistoryEntries(history)[0]?.splitLabel ?? "")
+          .replace(/\s*\(Série B\)\s*$/i, "")
+          .trim();
+
+  if (!baseSource) return "";
+
+  const yearDashSplit = baseSource.match(/^(\d{4})(\s*[-/]\s*)(\d+)$/);
+  if (yearDashSplit) {
+    const yr = Number(yearDashSplit[1]);
+    const sep = yearDashSplit[2];
+    const sp = Number(yearDashSplit[3]);
+    return sp >= 2 ? `${yr + 1}${sep}1` : `${yr}${sep}${sp + 1}`;
+  }
+
+  const split = baseSource.match(/split\s*(\d+)/i);
+  if (split) {
+    const n = Number(split[1]) + 1;
+    return baseSource.replace(/split\s*\d+/i, `Split ${n}`);
+  }
+
+  const pureYear = baseSource.match(/^(\d{4})$/);
+  if (pureYear) {
+    return `${Number(pureYear[1]) + 1}`;
+  }
+
+  // "Temporada (2)" → "Temporada (3)" (sem acumular sufixo a cada split).
+  const paren = baseSource.match(/^(.*?)\s*\((\d+)\)\s*$/);
+  if (paren) return `${paren[1]} (${Number(paren[2]) + 1})`;
+  return `${baseSource} (2)`;
+}
+
+/** Limpa o campo `season` se estiver corrompido com "Próximo Split..." */
+export function sanitizeChampionshipSeason(
+  season?: string,
+  history?: ChampionHistoryEntry[],
+): string | undefined {
+  const clean = (season ?? "").trim();
+  if (clean && !isAutoPlaceholderSplitLabel(clean)) return clean;
+  const inferred = nextSeasonLabel(undefined, history).trim();
+  return inferred || undefined;
+}
+
+/**
+ * Não salva campeões automaticamente antes do usuário confirmar em "Salvar no Histórico":
+ * apenas higieniza eventuais registros automáticos legados com rótulo "Próximo Split".
+ */
+export function archiveCompletedChampions(c: Championship): Championship {
+  const cleanedHistory = stripAutoPlaceholderHistoryEntries(c.history);
+  const cleanedSerieBHistory = c.serieB
+    ? stripAutoPlaceholderHistoryEntries(c.serieB.history)
+    : undefined;
+  return {
     ...c,
-    history: archive(c.history, c.phases, [...c.teams, ...(c.formerTeams ?? [])]),
+    season: sanitizeChampionshipSeason(c.season, cleanedHistory),
+    history: cleanedHistory,
     serieB: c.serieB
       ? {
           ...c.serieB,
-          history: archive(
-            c.serieB.history,
-            c.serieB.phases,
-            [...c.serieB.teams, ...(c.formerTeams ?? [])],
-            " (Série B)",
-          ),
+          history: cleanedSerieBHistory ?? [],
         }
       : undefined,
   };
@@ -1297,7 +1377,7 @@ export function buildNextSplitWithGlobalMarket(
   const championId = seriesFinalists(c.phases)?.championId ?? null;
   const recordsA = seasonRecords(c.phases);
   const recordsB = seasonRecords(c.serieB?.phases ?? []);
-  const nextLabel = nextSeasonLabel(c.season) ?? "Próximo split";
+  const nextLabel = nextSeasonLabel(c.season, c.history) || "Nova Temporada";
   const offseasonLog: MomentumEvent[] = [];
   const retirementNews: TransferNews[] = [];
   const newRetiredRecords: RetiredPlayerRecord[] = [];
@@ -1618,7 +1698,7 @@ export function buildNextSplitWithGlobalMarket(
       name: c.name,
       game: c.game,
       region: c.region,
-      season: nextSeasonLabel(c.season),
+      season: nextSeasonLabel(c.season, c.history) || undefined,
       logo: c.logo,
       accentColor: c.accentColor,
       countsTowardsRanking: c.countsTowardsRanking,
@@ -1710,7 +1790,7 @@ export function processCompletedSplitOffseason(
   const championId = seriesFinalists(c.phases)?.championId ?? null;
   const recordsA = seasonRecords(c.phases);
   const recordsB = seasonRecords(c.serieB?.phases ?? []);
-  const nextLabel = nextSeasonLabel(c.season) ?? "Próximo split";
+  const nextLabel = nextSeasonLabel(c.season, c.history) || "Nova Temporada";
   const offseasonLog: MomentumEvent[] = [];
   const retirementNews: TransferNews[] = [];
   const newRetiredRecords: RetiredPlayerRecord[] = [];
@@ -1947,7 +2027,7 @@ export function processCompletedSplitOffseason(
   return {
     championship: {
       ...c,
-      season: nextSeasonLabel(c.season) ?? c.season,
+      season: nextSeasonLabel(c.season, c.history) || sanitizeChampionshipSeason(c.season, c.history),
       teams: nextTeamsA,
       serieB: nextSerieB,
       retiredPlayers: mergedRetiredPlayers,
