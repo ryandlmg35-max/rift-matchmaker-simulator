@@ -1486,7 +1486,9 @@ export function TeamProfileDrawer({
                     </span>
                   </div>
                 </div>
-              ) : teamGoldenRoad.currentTracker && teamGoldenRoad.currentTracker.legsCount >= 1 ? (
+              ) : teamGoldenRoad.currentTracker &&
+                teamGoldenRoad.currentTracker.alive &&
+                teamGoldenRoad.currentTracker.legsCount >= 1 ? (
                 <div className="rounded-xl border border-gold/40 bg-gold/10 p-3.5 space-y-2">
                   <div className="flex items-center justify-between font-mono text-[11px] font-bold uppercase text-gold">
                     <span>🔥 Corrida pela Golden Road ({teamGoldenRoad.currentTracker.year})</span>

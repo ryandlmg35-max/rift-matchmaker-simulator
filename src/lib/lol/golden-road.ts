@@ -21,6 +21,8 @@ export interface GoldenRoadTracker {
   hasMsi: boolean;
   hasWorlds: boolean;
   completed: boolean;
+  /** True apenas se o time ainda cumpre todos os requisitos (não perdeu MSI, Worlds nem os 2 splits locais no ano). */
+  alive: boolean;
   /** 0..4 (Split 1, Split 2, MSI, Worlds) */
   legsCount: number;
 }
@@ -53,7 +55,7 @@ function isDomesticLeague(c: Championship): boolean {
   if (c.isInternational) return false;
   if (c.internationalLevel && c.internationalLevel !== "none") return false;
   if (isWorldsChamp(c.name) || isMsiChamp(c.name)) return false;
-  if (/copa do mundo|world cup|intercontinental|first stand|rift masters|copa global|supercopa|rift rivals/i.test(c.name)) {
+  if (/copa do mundo|world cup|intercontinental|first stand|rift masters|copa global|supercopa|rift rivals|demacia|global masters|desafiantes/i.test(c.name)) {
     return false;
   }
   return true;
@@ -102,6 +104,10 @@ export function computeGoldenRoads(
   }
 
   const accMap = new Map<string, YearAcc>();
+  const msiWinnersByYear = new Map<number, Set<string>>();
+  const worldsWinnersByYear = new Map<number, Set<string>>();
+  const worldsStartedYears = new Set<number>();
+  const domesticSplitsByLeagueYear = new Map<string, Set<string>>();
   let latestYear = 2026;
 
   const ensureAcc = (
@@ -161,6 +167,12 @@ export function computeGoldenRoads(
       if (!alreadyIn) entries.push(liveChamp);
     }
 
+    // Detecta se o Worlds deste ano já começou (mesmo sem campeão definido ainda)
+    if (worlds && c.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId) && !m.bye))) {
+      const liveWorldsYear = extractYear(c.season) ?? extractYear(c.name);
+      if (liveWorldsYear) worldsStartedYears.add(liveWorldsYear);
+    }
+
     for (const e of entries) {
       const year =
         extractYear(e.splitLabel) ??
@@ -168,15 +180,26 @@ export function computeGoldenRoads(
         extractYear(c.name) ??
         extractYear(e.savedAt);
       if (!year) continue;
+      const tKey = e.teamName.trim().toLowerCase();
       const acc = ensureAcc(e.teamName, e.teamTag, e.teamLogo, year);
       if (worlds) {
         acc.worldsTitle = `${c.name} (${year})`;
+        const set = worldsWinnersByYear.get(year) ?? new Set<string>();
+        set.add(tKey);
+        worldsWinnersByYear.set(year, set);
       } else if (msi) {
         acc.msiTitle = `${c.name} (${year})`;
+        const set = msiWinnersByYear.get(year) ?? new Set<string>();
+        set.add(tKey);
+        msiWinnersByYear.set(year, set);
       } else if (domestic) {
         const splitKey = `${c.name.trim()} · ${e.splitLabel.trim()}`;
         acc.localSplits.add(splitKey);
         if (!acc.leagueName) acc.leagueName = c.name;
+        const lyKey = `${c.name.trim().toLowerCase()}|${year}`;
+        const splitSet = domesticSplitsByLeagueYear.get(lyKey) ?? new Set<string>();
+        splitSet.add(splitKey.toLowerCase());
+        domesticSplitsByLeagueYear.set(lyKey, splitSet);
       }
     }
   }
@@ -194,6 +217,28 @@ export function computeGoldenRoads(
     const isComplete = localSplitsWon.length >= 2 && hasMsi && hasWorlds;
     const legsCount = localCount + (hasMsi ? 1 : 0) + (hasWorlds ? 1 : 0);
 
+    const tKey = acc.teamName.trim().toLowerCase();
+    const msiWinners = msiWinnersByYear.get(acc.year);
+    const worldsWinners = worldsWinnersByYear.get(acc.year);
+    const msiDecided = Boolean(msiWinners && msiWinners.size > 0);
+    const worldsDecided = Boolean(worldsWinners && worldsWinners.size > 0);
+    const worldsStarted = worldsStartedYears.has(acc.year);
+
+    // Se já houve campeão do MSI no ano e não foi este time, está FORA da Golden Road
+    const lostMsi = msiDecided && !hasMsi;
+    // Se o Worlds do ano já começou/terminou e o time não venceu o MSI, não cumpre os requisitos
+    const missedMsiBeforeWorlds = (worldsStarted || worldsDecided) && !hasMsi;
+    // Se já houve campeão do Worlds no ano e não foi este time, está FORA da Golden Road
+    const lostWorlds = worldsDecided && !hasWorlds;
+    // Se a liga local do time já concluiu 2+ splits no ano e o time não venceu pelo menos 2, está FORA
+    const leagueSplitsDecided = acc.leagueName
+      ? (domesticSplitsByLeagueYear.get(`${acc.leagueName.trim().toLowerCase()}|${acc.year}`)?.size ?? 0)
+      : 0;
+    const lostDomestic = leagueSplitsDecided >= 2 && localSplitsWon.length < 2;
+
+    const alive =
+      isComplete || (!lostMsi && !missedMsiBeforeWorlds && !lostWorlds && !lostDomestic);
+
     const tracker: GoldenRoadTracker = {
       teamName: acc.teamName,
       teamTag: acc.teamTag,
@@ -204,6 +249,7 @@ export function computeGoldenRoads(
       hasMsi,
       hasWorlds,
       completed: isComplete,
+      alive,
       legsCount,
     };
     trackerByTeamYear.set(mapKey, tracker);
@@ -220,11 +266,10 @@ export function computeGoldenRoads(
         worldsTitle: acc.worldsTitle!,
       };
       completed.push(rec);
-      const tKey = acc.teamName.trim().toLowerCase();
       const list = byTeam.get(tKey) ?? [];
       list.push(rec);
       byTeam.set(tKey, list);
-    } else if (acc.year === latestYear && legsCount >= 2) {
+    } else if (acc.year === latestYear && alive && legsCount >= 2) {
       activeChasers.push(tracker);
     }
   }
