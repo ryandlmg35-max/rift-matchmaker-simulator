@@ -17,6 +17,7 @@ export const OFFICIAL_REGION_LOGOS: Record<string, string> = {
   GlobalMasters: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none"><circle cx="50" cy="50" r="46" stroke="%233b82f6" stroke-width="4"/><ellipse cx="50" cy="50" rx="36" ry="18" stroke="%233b82f6" stroke-width="3"/><ellipse cx="50" cy="50" rx="18" ry="36" stroke="%233b82f6" stroke-width="3"/><path d="M50 14 L50 86 M14 50 L86 50" stroke="%233b82f6" stroke-width="2"/><circle cx="50" cy="50" r="10" fill="%2360a5fa"/></svg>`,
   UnderdogsCup: `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none"><circle cx="50" cy="50" r="46" stroke="%2310b981" stroke-width="4"/><path d="M50 18 L76 30 V54 C76 70 50 82 50 82 C50 82 24 70 24 54 V30 Z" fill="%2310b981" opacity="0.85"/><path d="M42 48 L48 54 L60 40" stroke="%230b0e14" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   DemaciaCup: "/logos/demacia-cup-logo.png",
+  Major: "/logos/major-logo.png",
   WorldCup: "/logos/world-cup-lol.jpg",
 };
 
@@ -311,6 +312,7 @@ export const LEAGUE_LOGO_PRESETS: LeagueLogoPreset[] = [
   { id: "GlobalMasters", name: "Global Masters", logo: OFFICIAL_REGION_LOGOS.GlobalMasters, defaultRegion: "Internacional", accentColor: "#3b82f6" },
   { id: "UnderdogsCup", name: "Copa dos Desafiantes", logo: OFFICIAL_REGION_LOGOS.UnderdogsCup, defaultRegion: "Internacional", accentColor: "#10b981" },
   { id: "DemaciaCup", name: "Demacia Cup", logo: OFFICIAL_REGION_LOGOS.DemaciaCup, defaultRegion: "Internacional", accentColor: "#2563eb" },
+  { id: "Major", name: "Major", logo: OFFICIAL_REGION_LOGOS.Major, defaultRegion: "Internacional", accentColor: "#e67e22" },
   { id: "WorldCup", name: "Copa do Mundo de Seleções", logo: OFFICIAL_REGION_LOGOS.WorldCup, defaultRegion: "Internacional", accentColor: "#38bdf8" },
 ];
 
@@ -327,6 +329,7 @@ export function detectLeaguePreset(query?: string | null): LeagueLogoPreset | un
     return LEAGUE_LOGO_PRESETS.find((p) => p.id === "WorldCup");
   }
   if (q.includes("demacia")) return LEAGUE_LOGO_PRESETS.find((p) => p.id === "DemaciaCup");
+  if (/\bmajor\b/.test(q)) return LEAGUE_LOGO_PRESETS.find((p) => p.id === "Major");
   if (q.includes("world") || q.includes("mundial")) return LEAGUE_LOGO_PRESETS.find((p) => p.id === "Worlds");
   if (q.includes("msi") || q.includes("mid-season") || q.includes("invitational")) return LEAGUE_LOGO_PRESETS.find((p) => p.id === "MSI");
   if (q.includes("first stand") || q.includes("kickoff")) return LEAGUE_LOGO_PRESETS.find((p) => p.id === "FirstStand");

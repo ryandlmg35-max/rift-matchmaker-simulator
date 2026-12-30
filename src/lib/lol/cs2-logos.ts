@@ -188,5 +188,6 @@ export function getCs2TournamentLogo(name?: string | null): string | undefined {
   if (/\bpgl\b/.test(n)) return "/logos/cs2/tourney-pgl.png";
   if (/\besl\b|pro league/.test(n)) return "/logos/cs2/tourney-esl.png";
   if (/\bblast\b/.test(n)) return "/logos/cs2/tourney-blast.png";
+  if (/\bmajor\b/.test(n)) return "/logos/major-logo.png";
   return undefined;
 }

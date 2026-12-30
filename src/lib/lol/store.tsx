@@ -2161,10 +2161,16 @@ function patchChampionshipLogo(c: Championship): Championship {
     return cs2Logo ? { ...c, logo: cs2Logo } : c;
   }
   const detected = detectLeaguePreset(c.name);
-  // Atualiza automaticamente saves antigos que ainda apontavam para a logo antiga da CBLOL
+  // Atualiza automaticamente saves antigos que ainda apontavam para a logo antiga da CBLOL ou do Major/Demacia Cup
   if (
     detected?.id === "CBLOL" &&
     (!c.logo || c.logo.includes("CBLOL_2021_Logo"))
+  ) {
+    return { ...c, logo: detected.logo };
+  }
+  if (
+    (detected?.id === "Major" || detected?.id === "DemaciaCup") &&
+    c.logo !== detected.logo
   ) {
     return { ...c, logo: detected.logo };
   }
