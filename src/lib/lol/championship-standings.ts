@@ -244,6 +244,142 @@ interface InternalEval {
   gameDiff: number;
 }
 
+interface GroupTeamMeta {
+  groupName: string;
+  row: StandingsRow;
+  rankInGroup: number;
+  groupSize: number;
+  groupComplete: boolean;
+  mathematicallyEliminated: boolean;
+  mathematicallyQualified: boolean;
+}
+
+/**
+ * Avalia matematicamente, dentro de um grupo round-robin, quais times já estão
+ * eliminados (não alcançam o Top Q em nenhum cenário restante) e quais já estão
+ * garantidos no Top Q — inclusive quando o grupo acabou antes dos demais grupos
+ * ou quando faltam rodadas mas o lanterna não alcança mais a zona de classificação.
+ */
+function evaluateGroupMathematicalStatus(
+  teamIds: string[],
+  rows: StandingsRow[],
+  groupMatches: Match[],
+  qualifiersPerGroup: number,
+): {
+  groupComplete: boolean;
+  eliminated: Set<string>;
+  qualified: Set<string>;
+} {
+  const eliminated = new Set<string>();
+  const qualified = new Set<string>();
+  const n = teamIds.length;
+  if (n === 0) return { groupComplete: true, eliminated, qualified };
+
+  const q = Math.max(1, Math.min(n - 1, qualifiersPerGroup));
+  const teamSet = new Set(teamIds);
+  const openMatches = groupMatches.filter(
+    (m) => !m.winnerId && !m.bye && !!m.teamAId && !!m.teamBId,
+  );
+
+  // Se todas as partidas deste grupo já terminaram, a tabela final do grupo já decide
+  if (openMatches.length === 0 && groupMatches.length > 0) {
+    rows.forEach((row, idx) => {
+      if (idx + 1 > q) eliminated.add(row.teamId);
+      else qualified.add(row.teamId);
+    });
+    return { groupComplete: true, eliminated, qualified };
+  }
+
+  // Sem jogos disputados ainda: ninguém está eliminado
+  const hasPlayed = groupMatches.some((m) => !!m.winnerId && !m.bye);
+  if (!hasPlayed) {
+    return { groupComplete: false, eliminated, qualified };
+  }
+
+  const winsByTeam = new Map<string, number>();
+  for (const r of rows) winsByTeam.set(r.teamId, r.w);
+
+  const openCountByTeam = new Map<string, number>();
+  for (const id of teamIds) openCountByTeam.set(id, 0);
+  for (const m of openMatches) {
+    if (m.teamAId && teamSet.has(m.teamAId)) {
+      openCountByTeam.set(m.teamAId, (openCountByTeam.get(m.teamAId) ?? 0) + 1);
+    }
+    if (m.teamBId && teamSet.has(m.teamBId)) {
+      openCountByTeam.set(m.teamBId, (openCountByTeam.get(m.teamBId) ?? 0) + 1);
+    }
+  }
+
+  for (const tid of teamIds) {
+    const curW = winsByTeam.get(tid) ?? 0;
+    const rem = openCountByTeam.get(tid) ?? 0;
+    const maxW = curW + rem;
+    const others = teamIds.filter((id) => id !== tid);
+
+    // Partidas abertas entre dois rivais do mesmo grupo (cada uma obriga +1V a um dos dois)
+    const otherIntraOpen = openMatches.filter(
+      (m) =>
+        m.teamAId &&
+        m.teamBId &&
+        m.teamAId !== tid &&
+        m.teamBId !== tid &&
+        teamSet.has(m.teamAId) &&
+        teamSet.has(m.teamBId),
+    );
+
+    // --- 1. Eliminação matemática ---
+    if (otherIntraOpen.length <= 10) {
+      // Enumeração exata (<= 1024 estados): verifica se existe AO MENOS 1 combinação
+      // de resultados dos rivais em que < q rivais terminam estritamente acima de maxW.
+      let canSurvive = false;
+      const totalStates = 1 << otherIntraOpen.length;
+      for (let mask = 0; mask < totalStates; mask++) {
+        const extra = new Map<string, number>();
+        for (let bit = 0; bit < otherIntraOpen.length; bit++) {
+          const m = otherIntraOpen[bit];
+          const wId = (mask & (1 << bit)) === 0 ? m.teamAId! : m.teamBId!;
+          extra.set(wId, (extra.get(wId) ?? 0) + 1);
+        }
+        let strictlyAhead = 0;
+        for (const o of others) {
+          const ow = (winsByTeam.get(o) ?? 0) + (extra.get(o) ?? 0);
+          if (ow > maxW) strictlyAhead++;
+        }
+        if (strictlyAhead < q) {
+          canSurvive = true;
+          break;
+        }
+      }
+      if (!canSurvive) {
+        eliminated.add(tid);
+      }
+    } else {
+      // Grupos grandes (ex.: conferências de 10 times): limite inferior exato em O(N)
+      let strictlyAhead = 0;
+      for (const o of others) {
+        if ((winsByTeam.get(o) ?? 0) > maxW) strictlyAhead++;
+      }
+      if (strictlyAhead >= q) {
+        eliminated.add(tid);
+      }
+    }
+
+    // --- 2. Classificação matemática garantida ---
+    if (!eliminated.has(tid)) {
+      let rivalsThatCanCatch = 0;
+      for (const o of others) {
+        const oMaxW = (winsByTeam.get(o) ?? 0) + (openCountByTeam.get(o) ?? 0);
+        if (oMaxW >= curW) rivalsThatCanCatch++;
+      }
+      if (rivalsThatCanCatch < q) {
+        qualified.add(tid);
+      }
+    }
+  }
+
+  return { groupComplete: false, eliminated, qualified };
+}
+
 /**
  * Calcula a classificação completa do campeonato em tempo real, do pior colocado
  * (eliminado mais cedo) até o campeão, incluindo times ainda vivos.
@@ -285,9 +421,16 @@ export function computeChampionshipRanking(
   const swissStatsByPhase = activePhases.map((p, idx) =>
     p.kind === "swiss" ? computeSwissStats(p, phaseParticipants[idx]) : null,
   );
-  const groupRowsByPhase = activePhases.map((p) => {
+  const groupRowsByPhase = activePhases.map((p, phaseIdx) => {
     if (p.kind !== "groups" || !p.groups) return null;
-    const byTeam = new Map<string, { groupName: string; row: StandingsRow; rankInGroup: number; groupSize: number }>();
+    const cfg = p.config as GroupsConfig;
+    const isGsl = cfg.format === "gsl";
+    const limit = getEffectiveQualifierLimit(p, phaseParticipants[phaseIdx].size);
+    const qualPerGroup =
+      cfg.qualifiersPerGroup && cfg.qualifiersPerGroup > 0
+        ? cfg.qualifiersPerGroup
+        : Math.max(1, Math.floor((limit ?? p.groups.length) / Math.max(1, p.groups.length)));
+    const byTeam = new Map<string, GroupTeamMeta>();
     for (const g of p.groups) {
       const teamSet = new Set(g.teamIds);
       const groupMatches = p.matches.filter(
@@ -297,12 +440,18 @@ export function computeChampionshipRanking(
             ((m.teamAId && teamSet.has(m.teamAId)) || (m.teamBId && teamSet.has(m.teamBId)))),
       );
       const rows = rankGroupStandings(g.teamIds, groupMatches);
+      const mathStatus = isGsl
+        ? { groupComplete: false, eliminated: new Set<string>(), qualified: new Set<string>() }
+        : evaluateGroupMathematicalStatus(g.teamIds, rows, groupMatches, qualPerGroup);
       rows.forEach((row, idx) => {
         byTeam.set(row.teamId, {
           groupName: g.name,
           row,
           rankInGroup: idx + 1,
           groupSize: rows.length,
+          groupComplete: mathStatus.groupComplete,
+          mathematicallyEliminated: mathStatus.eliminated.has(row.teamId),
+          mathematicallyQualified: mathStatus.qualified.has(row.teamId),
         });
       });
     }
@@ -561,10 +710,15 @@ export function computeChampionshipRanking(
 
     // 3c. Grupos (round-robin)
     const gInfo = groupRowsByPhase[latestPhaseIdx]?.get(team.id);
-    if (
+    const eliminatedByPhaseEnd =
       (phaseComplete || laterStarted) &&
       hasLaterPhase &&
-      !qualifiersByPhase[latestPhaseIdx].has(team.id) &&
+      !qualifiersByPhase[latestPhaseIdx].has(team.id);
+    const eliminatedEarlyInGroup =
+      hasLaterPhase && !!gInfo?.mathematicallyEliminated;
+
+    if (
+      (eliminatedByPhaseEnd || eliminatedEarlyInGroup) &&
       !appearsInLaterPhase(team.id, latestPhaseIdx)
     ) {
       // Pior colocado no grupo tem rankInGroup maior -> score menor
@@ -572,6 +726,11 @@ export function computeChampionshipRanking(
         ? (gInfo.groupSize - gInfo.rankInGroup) * 1000 + gInfo.row.w * 50 + gInfo.row.gameDiff
         : 0;
       const tier = gInfo ? `grp-${latestPhaseIdx}-${gInfo.rankInGroup}` : `grp-${latestPhaseIdx}`;
+      const detail = gInfo
+        ? gInfo.groupComplete || phaseComplete || laterStarted
+          ? `${gInfo.rankInGroup}º em ${gInfo.groupName}`
+          : `${gInfo.rankInGroup}º em ${gInfo.groupName} (elim. matemática)`
+        : "Eliminado nos grupos";
       return {
         team,
         status: "eliminated",
@@ -579,12 +738,18 @@ export function computeChampionshipRanking(
         withinPhaseScore: score,
         tieTierKey: tier,
         stagePhaseName: phase.name,
-        stageDetail: gInfo ? `${gInfo.rankInGroup}º em ${gInfo.groupName}` : "Eliminado nos grupos",
+        stageDetail: detail,
         wins: rec.w,
         losses: rec.l,
         gameDiff: rec.gameDiff,
       };
     }
+
+    const aliveDetail = gInfo
+      ? gInfo.mathematicallyQualified
+        ? `${gInfo.rankInGroup}º em ${gInfo.groupName} (classificado)`
+        : `${gInfo.rankInGroup}º em ${gInfo.groupName} (vivo)`
+      : "Em disputa";
 
     return {
       team,
@@ -593,7 +758,7 @@ export function computeChampionshipRanking(
       withinPhaseScore: gInfo ? 500_000 + (gInfo.groupSize - gInfo.rankInGroup) * 1000 + gInfo.row.gameDiff : 500_000,
       tieTierKey: `alive-grp-${latestPhaseIdx}`,
       stagePhaseName: phase.name,
-      stageDetail: gInfo ? `${gInfo.rankInGroup}º em ${gInfo.groupName} (vivo)` : "Em disputa",
+      stageDetail: aliveDetail,
       wins: rec.w,
       losses: rec.l,
       gameDiff: rec.gameDiff,
