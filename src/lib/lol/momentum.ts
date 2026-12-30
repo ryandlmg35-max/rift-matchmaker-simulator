@@ -346,7 +346,13 @@ export function simulateForMatch(
   const ratingFor = (team?: Team): number => {
     if (!team) return 50;
     const ledger = team.name ? (careerRatings?.[team.name.trim().toLowerCase()]?.rating ?? 50) : 50;
-    return effectiveRating(ledger, ensureRoster(team), team.synergy, team.culture);
+    return effectiveRating(
+      ledger,
+      ensureRoster(team),
+      team.synergy,
+      team.culture,
+      (championship.game ?? "lol") === "lol" ? team.headCoach : undefined,
+    );
   };
 
   // Detecta se a partida é internacional:

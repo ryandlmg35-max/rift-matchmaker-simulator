@@ -1,6 +1,6 @@
 import type { CareerLedger, Championship, GameId, Player, PlayerRole, Team, TransferNews } from "./types";
 import { uid } from "./generate";
-import { clampPlayerAttr, ensureRoster, generateAcademyRookie, getResolvedAttrs, pickStarters, playerOverall } from "./players";
+import { clampPlayerAttr, ensureRoster, generateAcademyRookie, getResolvedAttrs, NEW_PLAYER_BASE_OVR, pickStarters, playerOverall } from "./players";
 import { getOfficialRegionRanking, normalizeRegion } from "./international";
 import {
   checkPlayerHardBlockers,
@@ -2093,7 +2093,7 @@ export function runAutonomousMarket(params: {
       const role = roles[i % roles.length];
       const scoutReg = scoutRegions[i % scoutRegions.length];
       const targetOvr = Math.max(
-        74,
+        NEW_PLAYER_BASE_OVR,
         Math.round(leagueAvgOvr - 8 + Math.random() * 12), // [avg-8 .. avg+4]
       );
       const prospect = generateAcademyRookie({
@@ -2427,7 +2427,7 @@ export function runAutonomousMarket(params: {
     for (let i = 0; i < 15; i++) {
       const role = roles[i % roles.length];
       const scoutReg = scoutRegions[i % scoutRegions.length];
-      const baseOvr = 66 + Math.floor(Math.random() * 11); // OVR 66..76
+      const baseOvr = NEW_PLAYER_BASE_OVR + Math.floor(Math.random() * 11); // OVR 100..110
       const prospect = generateAcademyRookie({
         role,
         region: scoutReg,
@@ -2568,7 +2568,7 @@ export function runMidSplitMarketTick(params: {
     const roles: PlayerRole[] = ["top", "jungle", "mid", "adc", "support"];
     for (let i = 0; i < 6; i++) {
       const role = roles[i % roles.length];
-      const targetOvr = Math.max(76, Math.round(avgLeague - 5 + Math.random() * 8));
+      const targetOvr = Math.max(NEW_PLAYER_BASE_OVR, Math.round(avgLeague - 5 + Math.random() * 8));
       const balancedRegs = ["LCK", "LPL", "LEC", "LCS", "CBLOL", "LCP"];
       const p = generateAcademyRookie({
         role,
@@ -3014,8 +3014,8 @@ export function runImmediateDonationRebuild(params: {
 
   const allRoles: PlayerRole[] = ["top", "jungle", "mid", "adc", "support"];
   // Scouts pós-FFP limitados abaixo do Escudo OVR 83+ da Série A (máx OVR 80 na Série B)
-  const minScoutOvr = effectiveAmountK >= 3500 ? 73 : effectiveAmountK >= 1500 ? 71 : 68;
-  const maxScoutOvr = effectiveAmountK >= 3500 ? 80 : effectiveAmountK >= 1500 ? 77 : 74;
+  const minScoutOvr = effectiveAmountK >= 3500 ? NEW_PLAYER_BASE_OVR + 6 : effectiveAmountK >= 1500 ? NEW_PLAYER_BASE_OVR + 3 : NEW_PLAYER_BASE_OVR;
+  const maxScoutOvr = effectiveAmountK >= 3500 ? NEW_PLAYER_BASE_OVR + 16 : effectiveAmountK >= 1500 ? NEW_PLAYER_BASE_OVR + 11 : NEW_PLAYER_BASE_OVR + 7;
   const batchId = `${hostChamp.id}-${Date.now()}`;
   // Garante 10 scouts NACIONAIS (2 por rota) + 5 scouts estrangeiros distribuídos igualmente entre todas as regiões
   const intlScoutRegions = ["LCK", "LPL", "LEC", "LCS", "CBLOL", "LCP"].filter(

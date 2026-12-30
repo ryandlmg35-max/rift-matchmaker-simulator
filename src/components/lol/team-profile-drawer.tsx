@@ -27,6 +27,12 @@ import { CountryFlag } from "./country-flag";
 import { PlayerAvatar } from "./player-avatar";
 import { PlayerProfileDrawer } from "./player-profile-drawer";
 import { ensureRoster, pickStarters, playerOverall, rosterStrength } from "@/lib/lol/players";
+import {
+  COACH_STYLE_META,
+  coachOverall,
+  ensureTeamCoach,
+  getAvailableCoachesForHire,
+} from "@/lib/lol/coaches";
 import { REAL_ROSTERS } from "@/lib/lol/real-rosters";
 import { CS2_ALL_TEAMS_DB, getCs2TeamRoster } from "@/lib/lol/cs2-seed";
 import {
@@ -101,6 +107,7 @@ export function TeamProfileDrawer({
     respondClubOffer,
     completePlayerSale,
     dismissClubAlert,
+    hireClubCoach,
   } = useStore();
   const effectiveChampionships = allChampionships && allChampionships.length > 0 ? allChampionships : storeChampionships;
   const [activeTab, setActiveTab] = useState<"trophies" | "roster" | "stats" | "history">("trophies");
@@ -135,8 +142,10 @@ export function TeamProfileDrawer({
   const [tradeError, setTradeError] = useState<string | null>(null);
   const [customIgn, setCustomIgn] = useState("");
   const [customRole, setCustomRole] = useState<PlayerRole>("mid");
-  const [customOvr, setCustomOvr] = useState<number>(65);
+  const [customOvr, setCustomOvr] = useState<number>(100);
   const [customSplits, setCustomSplits] = useState<number>(2);
+  const [showCoachMarket, setShowCoachMarket] = useState(false);
+  const [coachQuery, setCoachQuery] = useState("");
 
   // Modal de Negociação Contratual (Compra Multi-Rodadas)
   const [negotiatingItem, setNegotiatingItem] = useState<MarketItem | null>(null);
@@ -2359,6 +2368,177 @@ export function TeamProfileDrawer({
                 </div>
                 </div>
               )}
+
+              {activeGame === "lol" && (() => {
+                const liveCoach = ensureTeamCoach(liveTeam, teamRegionEff);
+                const cOvr = coachOverall(liveCoach);
+                const styleMeta = COACH_STYLE_META[liveCoach.style];
+                const leagueAvgForCoach =
+                  starters.length > 0
+                    ? starters.reduce((s, p) => s + playerOverall(p), 0) / starters.length
+                    : 100;
+                const coachMarketList = showCoachMarket
+                  ? getAvailableCoachesForHire({
+                      championships: storeChampionships,
+                      currentTeamName: liveTeam.name,
+                      region: teamRegionEff,
+                      leagueAvgOvr: leagueAvgForCoach,
+                    }).filter((item) => {
+                      const q = coachQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        item.coach.name.toLowerCase().includes(q) ||
+                        (item.currentTeamName ?? "livre").toLowerCase().includes(q) ||
+                        COACH_STYLE_META[item.coach.style].label.toLowerCase().includes(q)
+                      );
+                    })
+                  : [];
+
+                return (
+                  <div className="mb-3 rounded-xl border border-gold/40 bg-gradient-to-r from-[#1d1810] via-[#131722] to-[#111520] p-3.5 shadow-md">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-lg border border-gold/50 bg-gold/15 text-gold">
+                          <span className="font-mono text-[8px] font-bold uppercase tracking-widest text-gold/80">
+                            COACH
+                          </span>
+                          <span className="font-display text-base font-extrabold leading-none">
+                            {cOvr}
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <CountryFlag code={liveCoach.country} size="xs" />
+                            <span className="font-display text-sm font-extrabold uppercase tracking-wider text-bone">
+                              {liveCoach.name}
+                            </span>
+                            <span className="font-mono text-[10px] text-muted-foreground">
+                              {liveCoach.age}a
+                            </span>
+                            <span
+                              className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${styleMeta.badgeClass}`}
+                              title={styleMeta.description}
+                            >
+                              {styleMeta.label}
+                            </span>
+                            {(liveCoach.titles ?? 0) > 0 ? (
+                              <span className="rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 font-mono text-[9px] font-bold text-gold">
+                                🏆 {liveCoach.titles}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-foreground">
+                            <span>DRF <strong className="text-sky-300">{liveCoach.attrs.draft}</strong></span>
+                            <span>·</span>
+                            <span>MAC <strong className="text-emerald-300">{liveCoach.attrs.macro}</strong></span>
+                            <span>·</span>
+                            <span>DEV <strong className="text-violet-300">{liveCoach.attrs.development}</strong></span>
+                            <span>·</span>
+                            <span>LID <strong className="text-amber-300">{liveCoach.attrs.leadership}</strong></span>
+                            {((liveCoach.wins ?? 0) + (liveCoach.losses ?? 0)) > 0 ? (
+                              <>
+                                <span>·</span>
+                                <span className="text-slate-300">
+                                  {liveCoach.wins ?? 0}V–{liveCoach.losses ?? 0}D
+                                </span>
+                              </>
+                            ) : null}
+                          </div>
+                          <p className="mt-1 text-[10px] text-muted-foreground/90">
+                            {styleMeta.description} · Peso de 1/6 (equivalente a um titular) em campo, draft e evolução.
+                          </p>
+                        </div>
+                      </div>
+
+                      {isEffectiveManage ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowCoachMarket((v) => !v)}
+                          className="shrink-0 rounded-lg border border-gold/50 bg-gold/15 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-gold transition-colors hover:bg-gold hover:text-ink"
+                        >
+                          {showCoachMarket ? "Fechar Mercado" : "📋 Trocar Coach"}
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {isEffectiveManage && showCoachMarket ? (
+                      <div className="mt-3 space-y-2 border-t border-gold/25 pt-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-gold">
+                            Mercado de Head Coaches ({coachMarketList.length})
+                          </span>
+                          <input
+                            type="text"
+                            value={coachQuery}
+                            onChange={(e) => setCoachQuery(e.target.value)}
+                            placeholder="Buscar coach, estilo ou clube..."
+                            className="w-56 rounded border border-border bg-black/50 px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-gold focus:outline-none"
+                          />
+                        </div>
+                        <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                          {coachMarketList.slice(0, 30).map((item) => {
+                            const sm = COACH_STYLE_META[item.coach.style];
+                            const canAfford = !isMyClub || item.totalCostK <= availableBudget;
+                            return (
+                              <div
+                                key={`${item.coach.id}-${item.currentTeamName ?? "fa"}`}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/50 bg-black/40 px-2.5 py-2 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="rounded bg-gold/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-gold">
+                                      OVR {item.overall}
+                                    </span>
+                                    <CountryFlag code={item.coach.country} size="xs" />
+                                    <span className="font-display font-bold text-bone">
+                                      {item.coach.name}
+                                    </span>
+                                    <span className="font-mono text-[10px] text-muted-foreground">
+                                      ({item.coach.age}a)
+                                    </span>
+                                    <span className={`rounded border px-1 py-0.5 font-mono text-[9px] font-bold ${sm.badgeClass}`}>
+                                      {sm.shortLabel}
+                                    </span>
+                                  </div>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-foreground">
+                                    <span>{item.isFree ? "Agente Livre" : `Clube: ${item.currentTeamName}`}</span>
+                                    <span>·</span>
+                                    <span>
+                                      DRF {item.coach.attrs.draft} · MAC {item.coach.attrs.macro} · DEV {item.coach.attrs.development} · LID {item.coach.attrs.leadership}
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono text-[10px] text-emerald-300">
+                                    ${item.totalCostK}k
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={!canAfford}
+                                    onClick={() => {
+                                      const ok = hireClubCoach({
+                                        teamName: liveTeam.name,
+                                        coach: item.coach,
+                                        fromTeamName: item.currentTeamName,
+                                        costK: isMyClub ? item.totalCostK : 0,
+                                        game: "lol",
+                                      });
+                                      if (ok) setShowCoachMarket(false);
+                                    }}
+                                    className="rounded border border-emerald-500/50 bg-emerald-500/20 px-2.5 py-1 font-mono text-[10px] font-bold uppercase text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-40"
+                                  >
+                                    {canAfford ? "Contratar" : "Sem caixa"}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })()}
 
               <div>
                 <div className="space-y-2">

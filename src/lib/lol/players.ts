@@ -1,4 +1,4 @@
-import type { Player, PlayerAttrs, PlayerRole, Team } from "./types";
+import type { HeadCoach, Player, PlayerAttrs, PlayerRole, Team } from "./types";
 import { REAL_ROSTERS, type ScoutedPlayer, type ScoutedTeam } from "./real-rosters";
 import { uid } from "./generate";
 
@@ -17,6 +17,9 @@ export const clampAttr = (v: number, lo = 0, hi = 100) => Math.max(lo, Math.min(
 
 /** Teto máximo global de atributos e OVR de um jogador. */
 export const MAX_PLAYER_OVR = 420;
+
+/** Base mínima inicial de OVR para todos os novos jogadores gerados (base, Academy, scouts). */
+export const NEW_PLAYER_BASE_OVR = 100;
 
 export function clampPlayerAttr(v: number): number {
   return Math.max(1, Math.min(MAX_PLAYER_OVR, Math.round(v)));
@@ -152,7 +155,7 @@ export function attrsFromIdentity(ign: string, role: PlayerRole, country?: strin
 }
 
 /**
- * Cria um jogador à mão a partir de UMA nota (0–100) — a nota vira mecânica
+ * Cria um jogador à mão a partir de UMA nota (1–420) — a nota vira mecânica
  * cheia e os demais atributos derivam dela com variações realistas.
  */
 export function makeCustomPlayer(params: {
@@ -163,17 +166,17 @@ export function makeCustomPlayer(params: {
   country?: string;
   sub?: boolean;
 }): Player {
-  const overall = Math.round(clampAttr(params.overall, 1, 99));
+  const overall = clampPlayerAttr(params.overall);
   const h = hashStr(`custom:${params.ign}`);
   const initial: PlayerAttrs = {
     mechanics: overall,
-    gameIq: clampAttr(overall + (h % 9) - 4, 1, 99),
-    clutch: clampAttr(overall + (Math.floor(h / 7) % 9) - 4, 1, 99),
-    consistency: clampAttr(overall + ((h >> 2) % 9) - 4, 1, 99),
-    aggression: clampAttr(overall + ((h >> 4) % 11) - 5, 1, 99),
-    adaptability: clampAttr(overall + ((h >> 6) % 9) - 4, 1, 99),
-    intlExperience: clampAttr(Math.round(overall * 0.5) + ((h >> 8) % 15), 1, 99),
-    mentality: clampAttr(overall + ((h >> 10) % 9) - 4, 1, 99),
+    gameIq: clampPlayerAttr(overall + (h % 9) - 4),
+    clutch: clampPlayerAttr(overall + (Math.floor(h / 7) % 9) - 4),
+    consistency: clampPlayerAttr(overall + ((h >> 2) % 9) - 4),
+    aggression: clampPlayerAttr(overall + ((h >> 4) % 11) - 5),
+    adaptability: clampPlayerAttr(overall + ((h >> 6) % 9) - 4),
+    intlExperience: clampPlayerAttr(Math.round(overall * 0.55) + ((h >> 8) % 15)),
+    mentality: clampPlayerAttr(overall + ((h >> 10) % 9) - 4),
   };
   return {
     id: uid(),
@@ -762,6 +765,7 @@ export function effectiveRating(
   roster: Player[] | undefined,
   synergy = 0,
   culture = 50,
+  headCoach?: HeadCoach | null,
 ): number {
   const base = Number.isFinite(ledgerRating) ? (ledgerRating as number) : 50;
   const strength = rosterStrength(roster);
@@ -771,9 +775,23 @@ export function effectiveRating(
   const culturePart = (Math.max(0, Math.min(100, safeCulture)) - 50) * 0.03; // ±1.5
   if (strength === null) return Math.max(15, base + culturePart);
   const star = roster ? starBonus(roster) : 0;
-  // O elenco atual manda de verdade (97% força dos titulares + estrelas, apenas 3% histórico antigo)
-  // Sem teto artificial: jogadores que evoluírem acima de 100 OVR refletem essa vantagem real em campo!
-  return Math.max(15, base * 0.03 + strength * 0.97 + star + synergyPart + culturePart);
+  // Head Coach entra como o 6º pilar do time (1/6 da força total = exatamente o peso de um titular!)
+  let teamPower = strength;
+  if (headCoach?.attrs) {
+    const a = headCoach.attrs;
+    const coachOvr = Math.min(
+      MAX_PLAYER_OVR,
+      Math.max(
+        1,
+        0.30 * Math.min(MAX_PLAYER_OVR, a.draft) +
+          0.30 * Math.min(MAX_PLAYER_OVR, a.macro) +
+          0.20 * Math.min(MAX_PLAYER_OVR, a.leadership) +
+          0.20 * Math.min(MAX_PLAYER_OVR, a.development),
+      ),
+    );
+    teamPower = (strength * 5 + coachOvr) / 6;
+  }
+  return Math.max(15, base * 0.03 + teamPower * 0.97 + star + synergyPart + culturePart);
 }
 
 // ---------------------------------------------------------------------------
@@ -808,6 +826,8 @@ export interface OffseasonContext {
   peekAcademyOvr?: (role: PlayerRole) => number | null;
   /** Promove o talento desenvolvido no Academy oculto do clube para substituir um titular aposentado. */
   promoteFromAcademy?: (role: PlayerRole) => Player | null;
+  /** Bônus de desenvolvimento fornecido pelo Head Coach (atributo development + estilo Formador). */
+  coachDevelopmentBonus?: number;
 }
 
 export interface RetiredPlayerSummary {
@@ -1023,12 +1043,11 @@ export function generateAcademyRookie(params: {
   });
 
   const age = 17 + (h % 4); // 17 a 20 anos
-  // Piso igualitário para novatos de qualquer região (nenhum país nasce com vantagem fixa)
-  const regionFloor = 69;
-  const targetOvr = clampAttr(
-    Math.round((params.baseOverall ?? regionFloor) - 3 + (h % 8)),
-    regionFloor - 2,
-    80,
+  // Todos os novos jogadores entram com base mínima de 100 OVR (igualitário em todas as regiões)
+  // e escalam organicamente com a era da liga (até MAX_PLAYER_OVR = 420).
+  const eraBase = Math.max(NEW_PLAYER_BASE_OVR, params.baseOverall ?? NEW_PLAYER_BASE_OVR);
+  const targetOvr = clampPlayerAttr(
+    Math.max(NEW_PLAYER_BASE_OVR, Math.round(eraBase - 2 + (h % 7))),
   );
 
   const rookie = makeCustomPlayer({
@@ -1039,8 +1058,24 @@ export function generateAcademyRookie(params: {
     country,
     sub: false,
   });
+  // Compensa a curva de idade jovem (17–20a) para que o OVR efetivo exibido já comece >= targetOvr (>= 100)
+  const curOvr = playerOverall(rookie);
+  const lift = curOvr < targetOvr ? Math.ceil((targetOvr - curOvr) / 0.94) : 0;
+  const finalAttrs =
+    lift > 0
+      ? {
+          ...rookie.attrs,
+          mechanics: clampPlayerAttr(rookie.attrs.mechanics + lift),
+          gameIq: clampPlayerAttr(rookie.attrs.gameIq + lift),
+          clutch: clampPlayerAttr(rookie.attrs.clutch + lift),
+          consistency: clampPlayerAttr((rookie.attrs.consistency ?? targetOvr) + lift),
+          adaptability: clampPlayerAttr((rookie.attrs.adaptability ?? targetOvr) + lift),
+          mentality: clampPlayerAttr((rookie.attrs.mentality ?? targetOvr) + lift),
+        }
+      : rookie.attrs;
   return {
     ...rookie,
+    attrs: finalAttrs,
     id: playerId(`${chosenIgn}_${params.seedKey}`, params.role),
     custom: false,
   };
@@ -1185,6 +1220,19 @@ export function evolveRoster(
       } else if (ctx.winRate <= 0.3) {
         clutch -= 1;
         mentality -= 1;
+      }
+    }
+
+    // Bônus de desenvolvimento do Head Coach (técnico forte acelera evolução real do elenco!)
+    const coachDev = ctx.coachDevelopmentBonus ?? 0;
+    if (coachDev > 0) {
+      if (age <= 24) {
+        mechanics += coachDev;
+        gameIq += coachDev;
+        adaptability += Math.max(1, Math.ceil(coachDev * 0.7));
+      } else {
+        gameIq += Math.max(1, Math.ceil(coachDev * 0.6));
+        consistency += Math.max(1, Math.ceil(coachDev * 0.5));
       }
     }
 

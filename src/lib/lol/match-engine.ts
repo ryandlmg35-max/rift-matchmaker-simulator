@@ -1,5 +1,6 @@
-import type { BestOf, MatchMvp, Player, PlayerRole, Team } from "./types";
+import type { BestOf, HeadCoach, MatchMvp, Player, PlayerRole, Team } from "./types";
 import { getResolvedAttrs, pickStarters } from "./players";
+import { ensureTeamCoach } from "./coaches";
 import {
   CHAMPIONS_BY_ROLE,
   COMP_LABELS,
@@ -601,8 +602,38 @@ function fmtClock(minute: number, sec = 0): string {
 export function simulateMapByPlayers(ctx: MatchEngineContext): SimulatedMapOutcome {
   const tagA = ctx.teamA?.tag ?? "A";
   const tagB = ctx.teamB?.tag ?? "B";
-  const rawA = resolveRawStarters(ctx.rosterA, tagA, "a");
-  const rawB = resolveRawStarters(ctx.rosterB, tagB, "b");
+  const coachA: HeadCoach | undefined = ctx.teamA ? ensureTeamCoach(ctx.teamA) : undefined;
+  const coachB: HeadCoach | undefined = ctx.teamB ? ensureTeamCoach(ctx.teamB) : undefined;
+
+  const applyCoachInfluence = (
+    raw: Record<PlayerRole, Omit<ActivePlayer, "champion" | "champComfort">>,
+    coach?: HeadCoach,
+  ): Record<PlayerRole, Omit<ActivePlayer, "champion" | "champComfort">> => {
+    if (!coach) return raw;
+    const { draft, macro, leadership } = coach.attrs;
+    const styleMacro = coach.style === "macro_master" ? 6 : 0;
+    const styleDraft = coach.style === "draft_genius" ? 6 : 0;
+    const styleClutch = coach.style === "clutch_motivator" ? 6 : 0;
+    const styleAggro = coach.style === "aggressive_tempo" ? 7 : 0;
+    const next = { ...raw };
+    for (const r of ROLES) {
+      const p = raw[r];
+      // Cada titular recebe 20% do impacto do Head Coach (5 × 20% = peso equivalente a um 6º jogador completo!)
+      next[r] = {
+        ...p,
+        gameIq: Math.round(p.gameIq * 0.8 + (macro + styleMacro) * 0.2),
+        adaptability: Math.round(p.adaptability * 0.8 + (draft + styleDraft) * 0.2),
+        clutch: Math.round(p.clutch * 0.8 + (leadership + styleClutch) * 0.2),
+        mentality: Math.round(p.mentality * 0.8 + (leadership + styleClutch) * 0.2),
+        consistency: Math.round(p.consistency * 0.8 + ((macro + leadership) / 2) * 0.2),
+        aggression: Math.round(p.aggression + styleAggro * 0.6),
+      };
+    }
+    return next;
+  };
+
+  const rawA = applyCoachInfluence(resolveRawStarters(ctx.rosterA, tagA, "a"), coachA);
+  const rawB = applyCoachInfluence(resolveRawStarters(ctx.rosterB, tagB, "b"), coachB);
 
   const synergyA = clamp(ctx.teamA?.synergy ?? 18, 0, 50);
   const synergyB = clamp(ctx.teamB?.synergy ?? 18, 0, 50);
@@ -638,16 +669,18 @@ export function simulateMapByPlayers(ctx: MatchEngineContext): SimulatedMapOutco
   const bansSetB = new Set<string>(ctx.seriesBansB ?? []);
   const takenChamps = new Set<string>();
 
-  // Escolhe arquétipos de composição (o time no lado de resposta pode ler e counterar)
+  // Escolhe arquétipos de composição (o Head Coach no lado de resposta lê e countera o adversário!)
+  const coachDraftA = coachA ? coachA.attrs.draft + (coachA.style === "draft_genius" ? 10 : 0) : avgAdaptA;
+  const coachDraftB = coachB ? coachB.attrs.draft + (coachB.style === "draft_genius" ? 10 : 0) : avgAdaptB;
   let compA: CompArchetype;
   let compB: CompArchetype;
   if (blueSide === "a") {
     compA = chooseCompArchetype(rawA, ctx.tacticA);
-    const bCanCounter = avgAdaptB + avgIqB + gaussianNoise() * 18 > avgAdaptA + avgIqA;
+    const bCanCounter = avgAdaptB + avgIqB + coachDraftB * 0.75 + gaussianNoise() * 18 > avgAdaptA + avgIqA + coachDraftA * 0.75;
     compB = chooseCompArchetype(rawB, ctx.tacticB, compA, bCanCounter);
   } else {
     compB = chooseCompArchetype(rawB, ctx.tacticB);
-    const aCanCounter = avgAdaptA + avgIqA + gaussianNoise() * 18 > avgAdaptB + avgIqB;
+    const aCanCounter = avgAdaptA + avgIqA + coachDraftA * 0.75 + gaussianNoise() * 18 > avgAdaptB + avgIqB + coachDraftB * 0.75;
     compA = chooseCompArchetype(rawA, ctx.tacticA, compB, aCanCounter);
   }
 
@@ -686,20 +719,26 @@ export function simulateMapByPlayers(ctx: MatchEngineContext): SimulatedMapOutco
     });
   }
 
-  // Vantagem real de Draft + Preparo Tático da partida (pocket picks, leitura de mapa, plano de jogo!)
+  // Vantagem real de Draft + Preparo Tático liderado pelos Head Coaches!
   const compEdge = compMatchupEdge(compA, compB) * 6.5;
   const sideBonus = (ctx.gameNumber ?? 1) > 1 ? (blueSide === "a" ? 3.2 : -3.2) : blueSide === "a" ? 0.6 : -0.6;
-  // Preparo tático específico deste mapa + momento da série (estratégia surpresa / dia inspirado!)
   const seriesEdge = (ctx.seriesMomentumA ?? 0) - (ctx.seriesMomentumB ?? 0);
-  const prepEdgeA = gaussianNoise() * 6.2 + seriesEdge;
+  const coachDraftEdgeA =
+    coachA && coachB
+      ? (skillScale(coachA.attrs.draft) - skillScale(coachB.attrs.draft)) * 0.65 +
+        ((ctx.gameNumber ?? 1) > 1
+          ? (coachA.style === "draft_genius" ? 1.5 : 0) - (coachB.style === "draft_genius" ? 1.5 : 0)
+          : 0)
+      : 0;
+  const prepEdgeA = gaussianNoise() * 6.2 + seriesEdge + coachDraftEdgeA;
   const draftEdgeA = clamp(
     compEdge +
       (draftA.comfortSum - draftB.comfortSum) * 0.4 +
       (avgAdaptA - avgAdaptB) * 0.06 +
       sideBonus +
       prepEdgeA,
-    -15,
-    15,
+    -16,
+    16,
   );
 
   // Define "Strong Side" (rota foco da jungle — respeita a call "star" do coach!)

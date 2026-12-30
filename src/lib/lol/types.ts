@@ -92,6 +92,39 @@ export interface Player {
   academyClubName?: string;
 }
 
+export type CoachStyleId =
+  | "macro_master"
+  | "draft_genius"
+  | "talent_developer"
+  | "clutch_motivator"
+  | "aggressive_tempo";
+
+/** Técnico principal (Head Coach) com o mesmo peso competitivo de um jogador titular. */
+export interface HeadCoach {
+  id: string;
+  name: string;
+  country?: string;
+  age: number;
+  style: CoachStyleId;
+  attrs: {
+    /** Draft & Leitura de Meta (vantagem de draft e adaptação em séries BO3/BO5). */
+    draft: number;
+    /** Macro & Estratégia (decisões de objetivos, rotação e controle de mapa). */
+    macro: number;
+    /** Desenvolvimento de Elenco (acelera evolução dos jogadores e do Academy oculto). */
+    development: number;
+    /** Liderança & Mentalidade (clutch, anti-tilt, cultura e sinergia do vestiário). */
+    leadership: number;
+  };
+  titles?: number;
+  wins?: number;
+  losses?: number;
+  contractSplits?: number;
+  salary?: number;
+  teamHistory?: string[];
+  real?: boolean;
+}
+
 export interface Team {
   id: string;
   game?: GameId;
@@ -114,6 +147,8 @@ export interface Team {
   /** Cultura/vestiário (0–100, neutro = 50). Sobe com títulos, cai com crises. */
   culture?: number;
   coach?: string;
+  /** Técnico principal estruturado (tão decisivo quanto um jogador titular em campo e evolução). */
+  headCoach?: HeadCoach;
   /** Orçamento / teto financeiro anual da equipe em K dólares (ex: 1200 = $1.2M). */
   budget?: number;
   /** Teto separado de folha salarial por split em K dólares (bolso distinto do caixa de transferências). */

@@ -16,6 +16,7 @@ import type {
   ChampionHistoryEntry,
   GameId,
   GroupsConfig,
+  HeadCoach,
   InternationalLevel,
   IntlEditionRecord,
   IntlRegionPerf,
@@ -133,6 +134,12 @@ import {
   detectLatestCompletedYear,
   isYearEndFinalChampionship,
 } from "./ballon-dor";
+import {
+  applyCoachMatchOutcome,
+  capCoachToMaxOvr,
+  ensureTeamCoach,
+  generateCoach,
+} from "./coaches";
 import {
   advanceChampionshipWithGlobalMarket,
   buildFranchisePromotionMatches,
@@ -1351,6 +1358,14 @@ interface StoreCtx {
     offerId?: string;
   }) => boolean;
   dismissClubAlert: (alertId: string) => void;
+  /** Contrata ou troca o Head Coach de um clube de LoL, sincronizando em todas as ligas. */
+  hireClubCoach: (params: {
+    teamName: string;
+    coach: HeadCoach;
+    fromTeamName?: string | null;
+    costK?: number;
+    game?: GameId;
+  }) => boolean;
   assignSlotTeam: (
     championshipId: string,
     phaseId: string,
@@ -1484,12 +1499,20 @@ function ensureTeamRosters(c: Championship): Championship {
     return changed ? mapped : list;
   };
   const fix = (t: Team): Team => {
+    const isLoL = (c.game ?? "lol") === "lol";
+    const resolveCoach = (baseTeam: Team): HeadCoach | undefined =>
+      isLoL ? (baseTeam.headCoach ? capCoachToMaxOvr(baseTeam.headCoach) : ensureTeamCoach(baseTeam, c.region)) : baseTeam.headCoach;
     if (t.manualRoster) {
+      const nextR = capList(t.roster);
+      const nextA = capList(t.academyRoster);
+      const nextCoach = resolveCoach({ ...t, roster: nextR });
       return {
         ...t,
         game: c.game ?? "lol",
-        roster: capList(t.roster),
-        academyRoster: capList(t.academyRoster),
+        roster: nextR,
+        academyRoster: nextA,
+        headCoach: nextCoach,
+        coach: isLoL && nextCoach ? nextCoach.name : t.coach,
       };
     }
     if (c.game === "cs2") {
@@ -1498,11 +1521,20 @@ function ensureTeamRosters(c: Championship): Championship {
     if (t.roster && t.roster.length > 0 && !isGenericRoster(t.roster, t.name, t.tag)) {
       const nextR = capList(t.roster);
       const nextA = capList(t.academyRoster);
-      return nextR !== t.roster || nextA !== t.academyRoster
-        ? { ...t, roster: nextR, academyRoster: nextA }
+      const nextCoach = resolveCoach({ ...t, roster: nextR });
+      return nextR !== t.roster || nextA !== t.academyRoster || nextCoach !== t.headCoach
+        ? { ...t, roster: nextR, academyRoster: nextA, headCoach: nextCoach, coach: nextCoach?.name ?? t.coach }
         : t;
     }
-    return { ...t, roster: capList(ensureRoster(t)), academyRoster: capList(t.academyRoster) };
+    const derivedR = capList(ensureRoster(t));
+    const nextCoach = resolveCoach({ ...t, roster: derivedR });
+    return {
+      ...t,
+      roster: derivedR,
+      academyRoster: capList(t.academyRoster),
+      headCoach: nextCoach,
+      coach: nextCoach?.name ?? t.coach,
+    };
   };
   return {
     ...c,
@@ -1885,6 +1917,8 @@ function syncTeamRostersAcrossChampionships(
       ...t,
       roster: ref.roster,
       academyRoster: ref.academyRoster ?? t.academyRoster,
+      headCoach: ref.headCoach ?? t.headCoach,
+      coach: ref.headCoach?.name ?? ref.coach ?? t.coach,
       synergy: ref.synergy ?? t.synergy,
       culture: ref.culture ?? t.culture,
     };
@@ -3160,7 +3194,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             const ledgerRating = team.name
               ? (careerRef.current[careerGame]?.[team.name.trim().toLowerCase()]?.rating ?? 50)
               : 50;
-            return effectiveRating(ledgerRating, ensureRoster(team), team.synergy, team.culture);
+            return effectiveRating(
+              ledgerRating,
+              ensureRoster(team),
+              team.synergy,
+              team.culture,
+              careerGame === "lol" ? team.headCoach : undefined,
+            );
           };
 
           // ---------- MOMENTUM ----------
@@ -3229,6 +3269,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               updated = mapLiveRosters(updated, (roster) =>
                 applyPlayerDeltas(roster, playerDeltas),
               );
+            }
+            if ((updated.game ?? "lol") === "lol") {
+              const patchCoach = (t: Team): Team => {
+                if (t.id === winnerId) {
+                  const nextCoach = applyCoachMatchOutcome(ensureTeamCoach(t, updated.region), {
+                    won: true,
+                    isPlayoff,
+                    isIntl,
+                    isFinal: !!isFinal,
+                  });
+                  return nextCoach ? { ...t, headCoach: nextCoach, coach: nextCoach.name } : t;
+                }
+                if (t.id === loserTeamId) {
+                  const nextCoach = applyCoachMatchOutcome(ensureTeamCoach(t, updated.region), {
+                    won: false,
+                    isPlayoff,
+                    isIntl,
+                    isFinal: !!isFinal,
+                  });
+                  return nextCoach ? { ...t, headCoach: nextCoach, coach: nextCoach.name } : t;
+                }
+                return t;
+              };
+              updated = {
+                ...updated,
+                teams: updated.teams.map(patchCoach),
+                serieB: updated.serieB
+                  ? { ...updated.serieB, teams: updated.serieB.teams.map(patchCoach) }
+                  : updated.serieB,
+              };
             }
 
             updated = mapDivisionPhases(updated, division, (phases) =>
@@ -3437,7 +3507,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               const ledgerRating = team.name
                 ? (careerRef.current[careerGame]?.[team.name.trim().toLowerCase()]?.rating ?? 50)
                 : 50;
-              return effectiveRating(ledgerRating, ensureRoster(team), team.synergy, team.culture);
+              return effectiveRating(
+              ledgerRating,
+              ensureRoster(team),
+              team.synergy,
+              team.culture,
+              careerGame === "lol" ? team.headCoach : undefined,
+            );
             };
 
             const oldMatch = divisionPhases(updated, division)
@@ -5625,6 +5701,89 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setActiveBallonDorGala(edition);
   }, []);
 
+  const hireClubCoach = useCallback<StoreCtx["hireClubCoach"]>((params) => {
+    const targetGame = params.game ?? "lol";
+    if (targetGame !== "lol") return false;
+    const targetKey = params.teamName.trim().toLowerCase();
+    const fromKey = params.fromTeamName?.trim().toLowerCase() ?? "";
+    const costK = Math.max(0, Math.round(params.costK ?? 0));
+
+    // Debita do caixa se for o clube controlado pelo usuário
+    const ctrl = careerRef.current.controlledClub;
+    if (ctrl && ctrl.game === "lol" && normClubKey(ctrl.teamName) === targetKey && costK > 0) {
+      if (ctrl.cash < costK) {
+        toast.error(`Caixa insuficiente para contratar Coach ${params.coach.name} (custo: $${costK}k).`);
+        return false;
+      }
+      setCareer((prev) => {
+        if (!prev.controlledClub) return prev;
+        return {
+          ...prev,
+          controlledClub: addClubCashDelta(
+            prev.controlledClub,
+            -costK,
+            `Contratação de Head Coach: ${params.coach.name}`,
+          ),
+        };
+      });
+    }
+
+    const existingHist = params.coach.teamHistory ?? [];
+    const hiredCoach: HeadCoach = capCoachToMaxOvr({
+      ...params.coach,
+      contractSplits: 3,
+      teamHistory: existingHist.includes(params.teamName)
+        ? existingHist
+        : [...existingHist, params.teamName],
+    });
+
+    setChampionships((prev) =>
+      prev.map((c) => {
+        if ((c.game ?? "lol") !== "lol" || isInternationalChamp(c)) return c;
+        const patch = (t: Team): Team => {
+          const k = t.name.trim().toLowerCase();
+          if (k === targetKey) {
+            return {
+              ...t,
+              coach: hiredCoach.name,
+              headCoach: hiredCoach,
+            };
+          }
+          if (fromKey && k === fromKey) {
+            const replacement = generateCoach({
+              region: t.region || c.region,
+              seedKey: `poached-coach:${t.name}:${Date.now()}`,
+              baseOverall: Math.max(100, Math.round(t.headCoach ? t.headCoach.attrs.macro * 0.92 : 100)),
+              teamName: t.name,
+            });
+            return {
+              ...t,
+              coach: replacement.name,
+              headCoach: replacement,
+            };
+          }
+          return t;
+        };
+        const touches = (list: Team[]) =>
+          list.some((t) => {
+            const k = t.name.trim().toLowerCase();
+            return k === targetKey || (!!fromKey && k === fromKey);
+          });
+        const hitA = touches(c.teams);
+        const hitB = c.serieB ? touches(c.serieB.teams) : false;
+        if (!hitA && !hitB) return c;
+        return {
+          ...c,
+          teams: hitA ? c.teams.map(patch) : c.teams,
+          serieB: hitB && c.serieB ? { ...c.serieB, teams: c.serieB.teams.map(patch) } : c.serieB,
+        };
+      }),
+    );
+
+    toast.success(`📋 Coach ${hiredCoach.name} assumiu o comando de ${params.teamName}!`);
+    return true;
+  }, []);
+
   const closeBallonDorGala = useCallback(() => {
     setActiveBallonDorGala(null);
   }, []);
@@ -7263,6 +7422,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       respondClubOffer,
       completePlayerSale,
       dismissClubAlert,
+      hireClubCoach,
       assignSlotTeam,
       addTeamsToDivision,
       setupSerieB,
@@ -7359,6 +7519,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       respondClubOffer,
       completePlayerSale,
       dismissClubAlert,
+      hireClubCoach,
       assignSlotTeam,
       addTeamsToDivision,
       setupSerieB,

@@ -1,9 +1,11 @@
 import type { Player, PlayerAttrs, PlayerRole, Team } from "./types";
+import { coachDevelopmentBonus } from "./coaches";
 import {
   clampPlayerAttr,
   getResolvedAttrs,
   hashStr,
   MAX_PLAYER_OVR,
+  NEW_PLAYER_BASE_OVR,
   pickAuthenticProNick,
   pickStarters,
   playerId,
@@ -75,31 +77,34 @@ export function createAcademyProspect(params: {
   });
   params.usedIgns.add(chosenIgn.trim().toLowerCase());
 
-  // Base de entrada proporcional à era da liga (igualitária em todas as regiões)
-  const eraRef = Math.max(76, params.leagueAvgOvr);
+  // Base de entrada: todos os novos talentos começam no mínimo em 100 OVR (e escalam com a era!)
+  const eraRef = Math.max(NEW_PLAYER_BASE_OVR, params.leagueAvgOvr);
   const tierEntryFactor =
     tier === "prodigy" ? 0.86 : tier === "gem" ? 0.81 : 0.76;
   const variance = ((h >> 7) % 7) - 3; // -3..+3
-  const baseEntryOvr = Math.max(64, Math.round(eraRef * tierEntryFactor) + variance);
+  const baseEntryOvr = Math.min(
+    MAX_PLAYER_OVR,
+    Math.max(NEW_PLAYER_BASE_OVR, Math.round(eraRef * tierEntryFactor) + variance),
+  );
 
   // Se for bootstrap de save existente com splits pré-acumulados na base, aplica crescimento realista
   const tierPerSplit = tier === "prodigy" ? 4.8 : tier === "gem" ? 3.5 : 2.3;
   const eraScale = Math.max(1, eraRef / 82);
   const preGrownOvr = Math.round(baseEntryOvr + splits * tierPerSplit * eraScale);
 
-  const attrs = buildAcademyAttrs(preGrownOvr, h, params.role);
+  const rawAttrs = buildAcademyAttrs(preGrownOvr, h, params.role);
   const potCeiling = Math.min(
     MAX_PLAYER_OVR,
     Math.round(eraRef * (tier === "prodigy" ? 1.16 : tier === "gem" ? 1.07 : 0.99)),
   );
 
-  return {
+  const draftProspect: Player = {
     id: playerId(`acad_${chosenIgn}_${params.teamName}`, params.role),
     ign: chosenIgn,
     role: params.role,
     country,
     age,
-    attrs,
+    attrs: rawAttrs,
     pot: Math.min(MAX_PLAYER_OVR, Math.max(preGrownOvr + 6, potCeiling)),
     sub: false,
     custom: false,
@@ -107,6 +112,22 @@ export function createAcademyProspect(params: {
     academyTier: tier,
     academyClubName: params.teamName,
   };
+  // Garante que o OVR efetivo de entrada comece sempre >= 100 (compensando curva de idade jovem)
+  const minTargetOvr = Math.min(MAX_PLAYER_OVR, Math.max(NEW_PLAYER_BASE_OVR, preGrownOvr));
+  const curOvr = playerOverall(draftProspect);
+  if (curOvr < minTargetOvr) {
+    const lift = Math.ceil((minTargetOvr - curOvr) / 0.94);
+    draftProspect.attrs = {
+      ...rawAttrs,
+      mechanics: clampPlayerAttr(rawAttrs.mechanics + lift),
+      gameIq: clampPlayerAttr(rawAttrs.gameIq + lift),
+      clutch: clampPlayerAttr(rawAttrs.clutch + lift),
+      consistency: clampPlayerAttr((rawAttrs.consistency ?? minTargetOvr) + lift),
+      adaptability: clampPlayerAttr((rawAttrs.adaptability ?? minTargetOvr) + lift),
+      mentality: clampPlayerAttr((rawAttrs.mentality ?? minTargetOvr) + lift),
+    };
+  }
+  return draftProspect;
 }
 
 /**
@@ -192,10 +213,11 @@ function evolveAcademyProspect(params: {
   splitLabel: string;
   academyWinRate: number;
   clubCulture: number;
+  coachDevBonus: number;
   leagueAvgOvr: number;
   leagueCeilingOvr: number;
 }): Player {
-  const { prospect, splitLabel, academyWinRate, clubCulture, leagueAvgOvr, leagueCeilingOvr } = params;
+  const { prospect, splitLabel, academyWinRate, clubCulture, coachDevBonus, leagueAvgOvr, leagueCeilingOvr } = params;
   const nextAge = (prospect.age ?? 17) + 1;
   const nextSplits = (prospect.academySplits ?? 0) + 1;
   const tier = prospect.academyTier ?? "standard";
@@ -215,6 +237,7 @@ function evolveAcademyProspect(params: {
   // Multiplicador por tier de talento + estrutura/cultura do clube
   const tierMult = tier === "prodigy" ? 1.85 : tier === "gem" ? 1.4 : 1.0;
   const cultureMult = clubCulture >= 75 ? 1.15 : clubCulture < 45 ? 0.88 : 1.0;
+  const coachMult = 1 + Math.min(0.35, coachDevBonus * 0.07);
   const perfBonus = academyWinRate >= 0.62 ? 1.15 : academyWinRate <= 0.35 ? 0.92 : 1.0;
 
   // Puxão de convergência para a era atual (permite que prodígios/joias alcancem o nível das lendas!)
@@ -224,7 +247,7 @@ function evolveAcademyProspect(params: {
       ? Math.min(Math.round(6 * eraScale), Math.floor(gapToCeiling * (tier === "prodigy" ? 0.24 : tier === "gem" ? 0.17 : 0.11)))
       : 0;
 
-  const baseStep = Math.max(1, Math.round(2.4 * eraScale * tierMult * cultureMult * perfBonus));
+  const baseStep = Math.max(1, Math.round(2.4 * eraScale * tierMult * cultureMult * coachMult * perfBonus));
   const mechGain = Math.max(1, Math.round(baseStep + ((seed % 2) === 0 ? 1 : 0) + eraCatchup * 0.6));
   const iqGain = Math.max(1, Math.round(baseStep * 0.95 + eraCatchup * 0.55));
   const clutchGain = Math.max(
@@ -331,6 +354,7 @@ export function runHiddenAcademySplit(params: {
   const nextTeams = prepared.map(({ team, academy }) => {
     const acadWr = winRateByTeamId.get(team.id) ?? 0.5;
     const clubCulture = team.culture ?? 50;
+    const coachDevBonus = coachDevelopmentBonus(team.headCoach);
     const nextAcademy: Player[] = [];
 
     for (const prospect of academy) {
@@ -339,6 +363,7 @@ export function runHiddenAcademySplit(params: {
         splitLabel,
         academyWinRate: acadWr,
         clubCulture,
+        coachDevBonus,
         leagueAvgOvr,
         leagueCeilingOvr,
       });

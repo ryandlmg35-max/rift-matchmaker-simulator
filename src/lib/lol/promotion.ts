@@ -27,6 +27,11 @@ import {
   promoteAcademyProspectForRole,
   runHiddenAcademySplit,
 } from "./academy";
+import {
+  coachDevelopmentBonus,
+  evolveTeamCoach,
+  runCoachOffseasonMarket,
+} from "./coaches";
 import { collectRetiredIgns, runAutonomousMarket, type ExternalLeagueUpdate } from "./transfers";
 
 /** Prioridade de "decisão final" de um confronto (reset > grande final > última). */
@@ -1386,6 +1391,7 @@ export function buildNextSplitWithGlobalMarket(
       isSerieB: division === 2,
       isSurvivalUrgency,
       madePlayoffs,
+      coachDevelopmentBonus: isLoLAcademyEnabled ? coachDevelopmentBonus(t.headCoach) : 0,
       peekAcademyOvr: isLoLAcademyEnabled
         ? (role: Team["roster"] extends (infer P)[] | undefined ? P extends { role: infer R } ? R : never : never) => {
             const cands = (workingAcademy ?? []).filter((p) => p.role === role);
@@ -1526,10 +1532,27 @@ export function buildNextSplitWithGlobalMarket(
       nextBudget = Math.min(budgetCap, baseCur + quotaGain + winBonus + playoffBonus);
     }
 
+    let nextHeadCoach = t.headCoach;
+    if (isLoLAcademyEnabled) {
+      const coachEvo = evolveTeamCoach(t, {
+        splitLabel: nextLabel,
+        region: t.region || c.region,
+        winRate: rec ? rec.winRate : null,
+        champion: t.id === championId,
+        madePlayoffs,
+        relegated: relegatedIds.has(t.id),
+        leagueAvgOvr,
+      });
+      nextHeadCoach = coachEvo.coach;
+      if (coachEvo.news) retirementNews.push(coachEvo.news);
+    }
+
     return {
       ...t,
       roster: evolved.roster,
       academyRoster: isLoLAcademyEnabled ? workingAcademy : t.academyRoster,
+      coach: isLoLAcademyEnabled && nextHeadCoach ? nextHeadCoach.name : t.coach,
+      headCoach: isLoLAcademyEnabled ? nextHeadCoach : t.headCoach,
       players: t.players ? evolved.roster.filter((p) => !p.sub).map((p) => p.ign) : t.players,
       budget: nextBudget,
       synergy: synergyForNewSplit(t.synergy, true),
@@ -1539,6 +1562,19 @@ export function buildNextSplitWithGlobalMarket(
 
   teamA = teamA.map((t) => evolveTeam(t, 1));
   if (teamB) teamB = teamB.map((t) => evolveTeam(t, 2));
+
+  if (isLoLAcademyEnabled) {
+    const coachMktA = runCoachOffseasonMarket({
+      teams: teamA,
+      records: recordsA,
+      region: c.region,
+      splitLabel: nextLabel,
+      controlledClubName: career?.controlledClub?.teamName,
+      leagueAvgOvr,
+    });
+    teamA = coachMktA.teams;
+    retirementNews.push(...coachMktA.news);
+  }
 
   const mergedRetiredPlayers = [...newRetiredRecords, ...(c.retiredPlayers ?? [])].slice(0, 400);
 
@@ -1863,10 +1899,27 @@ export function processCompletedSplitOffseason(
       });
     }
 
+    let nextHeadCoach = t.headCoach;
+    if (isLoLAcademyEnabled) {
+      const coachEvo = evolveTeamCoach(t, {
+        splitLabel: nextLabel,
+        region: t.region || c.region,
+        winRate: rec ? rec.winRate : null,
+        champion: division === 1 && t.id === championId,
+        madePlayoffs,
+        relegated: false,
+        leagueAvgOvr,
+      });
+      nextHeadCoach = coachEvo.coach;
+      if (coachEvo.news) retirementNews.push(coachEvo.news);
+    }
+
     return {
       ...t,
       roster: evolved.roster,
       academyRoster: isLoLAcademyEnabled ? workingAcademy : t.academyRoster,
+      coach: isLoLAcademyEnabled && nextHeadCoach ? nextHeadCoach.name : t.coach,
+      headCoach: isLoLAcademyEnabled ? nextHeadCoach : t.headCoach,
       players: t.players ? evolved.roster.filter((p) => !p.sub).map((p) => p.ign) : t.players,
       synergy: synergyForNewSplit(t.synergy, true),
       culture: updateCulture(t.culture, ctx),
