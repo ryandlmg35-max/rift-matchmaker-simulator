@@ -390,6 +390,16 @@ function Index() {
                   <Crown className="h-3.5 w-3.5 text-[#e5bf52]" /> GOATs
                 </Link>
               ) : null}
+              {!isCs2 ? (
+                <Link
+                  to="/ranking"
+                  search={{ game: "lol", tab: "ballon" }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4af37]/45 bg-[#201a0e] px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#e5bf52] transition-colors hover:border-[#f5d56e] hover:bg-[#2c2312]"
+                  title="Cerimônia anual Bola de Ouro e Ranking histórico do Melhor Jogador do Mundo"
+                >
+                  <Trophy className="h-3.5 w-3.5 text-[#f5d56e]" /> Bola de Ouro
+                </Link>
+              ) : null}
               <Button
                 variant="outline"
                 disabled={!hydrated}

@@ -9,20 +9,22 @@ import { RegionalPowerChart } from "@/components/lol/regional-power-chart";
 import { TeamProfileDrawer } from "@/components/lol/team-profile-drawer";
 import { Button } from "@/components/ui/button";
 import { LolGoatsView } from "@/components/lol/lol-goats-view";
+import { BallonDorRankingView } from "@/components/lol/ballon-dor-ranking-view";
+import { detectLatestCompletedYear } from "@/lib/lol/ballon-dor";
 import { computeHeadToHead } from "@/lib/lol/h2h";
 import { computeGoldenRoads } from "@/lib/lol/golden-road";
 import { OFFICIAL_REGION_LOGOS } from "@/lib/lol/official-logos";
 import { CountryFlag } from "@/components/lol/country-flag";
 import { buildTeamFlagLookup, resolveTeamFlag } from "@/lib/lol/team-flag";
 
-type Search = { game?: "lol" | "cs2"; tab?: "hall" | "goats" };
+type Search = { game?: "lol" | "cs2"; tab?: "hall" | "goats" | "ballon" };
 
 export const Route = createFileRoute("/ranking")({
   head: () => ({ meta: [{"title": "Hall da Fama e Ranking — LOL Esports"}, {"name": "description", "content": "Consulte o prestígio de clubes, títulos e desempenho das regiões no simulador."}, {"property": "og:title", "content": "Hall da Fama e Ranking — LOL Esports"}, {"property": "og:description", "content": "Consulte o prestígio de clubes, títulos e desempenho das regiões no simulador."}, {"property": "og:type", "content": "website"}, {"name": "twitter:card", "content": "summary_large_image"}] }),
   component: RankingPage,
   validateSearch: (s: Record<string, unknown>): Search => ({
     game: s.game === "cs2" ? "cs2" : "lol",
-    tab: s.tab === "goats" ? "goats" : "hall",
+    tab: s.tab === "goats" ? "goats" : s.tab === "ballon" ? "ballon" : "hall",
   }),
 });
 
@@ -30,7 +32,14 @@ function RankingPage() {
   const { game = "lol", tab = "hall" } = Route.useSearch();
   const navigate = Route.useNavigate();
   const activeTab = game === "lol" ? tab : "hall";
-  const { career, championships, hydrated, resetCareer } = useStore();
+  const {
+    career,
+    championships,
+    hydrated,
+    resetCareer,
+    openBallonDorGala,
+    triggerBallonDorCeremony,
+  } = useStore();
 
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetScope, setResetScope] = useState<"game" | "all">("game");
@@ -276,6 +285,18 @@ function RankingPage() {
             >
               <Crown className="h-4 w-4" /> GOATs (Lendas Históricas)
             </Button>
+            <Button
+              variant="ghost"
+              type="button"
+              onClick={() => void navigate({ search: { game, tab: "ballon" } })}
+              className={`flex items-center gap-2 border px-4 py-2 font-display text-xs uppercase tracking-[0.2em] transition-all ${
+                activeTab === "ballon"
+                  ? "border-[#e5bf52] bg-gradient-to-r from-[#f5d56e] via-[#d4af37] to-[#b28922] text-[#0b0e14] font-bold shadow-[0_0_16px_rgba(212,175,55,0.3)]"
+                  : "border-[#d4af37]/35 bg-[#1b160d]/70 text-[#e5bf52] hover:border-[#e5bf52] hover:bg-[#261e11]"
+              }`}
+            >
+              <Medal className="h-4 w-4" /> Bola de Ouro (Melhor do Mundo)
+            </Button>
           </div>
         ) : null}
 
@@ -284,6 +305,17 @@ function RankingPage() {
             career={career}
             championships={championships}
             onSelectTeam={setSelectedProfileTeam}
+          />
+        ) : activeTab === "ballon" ? (
+          <BallonDorRankingView
+            history={career.ballonDorHistory ?? []}
+            championships={championships}
+            career={career}
+            latestAvailableYear={detectLatestCompletedYear(championships, career)}
+            onWatchGala={openBallonDorGala}
+            onTriggerCeremony={(year) => {
+              triggerBallonDorCeremony(year, { force: true, openModal: true });
+            }}
           />
         ) : (
           <>

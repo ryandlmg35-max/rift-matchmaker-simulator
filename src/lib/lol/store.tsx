@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import type {
+  BallonDorEdition,
   CareerLedger,
   CareerTeam,
   Championship,
@@ -125,6 +126,11 @@ import {
   recalibrateZeroedClubRankingV3,
 } from "./club-ranking";
 import { classifyLoLIntlTournament, extractSeasonYear, playerGoatKey } from "./goats";
+import {
+  computeBallonDorEdition,
+  detectLatestCompletedYear,
+  isYearEndFinalChampionship,
+} from "./ballon-dor";
 import {
   advanceChampionshipWithGlobalMarket,
   buildFranchisePromotionMatches,
@@ -1435,6 +1441,14 @@ interface StoreCtx {
   /** Comunicado oficial pendente na tela quando a Riot Global age sozinha. */
   pendingRiotAnnouncement: RiotDecree | null;
   dismissRiotAnnouncement: () => void;
+  /** Cerimônia Bola de Ouro atualmente aberta na tela (evento de fim de ano do LoL). */
+  activeBallonDorGala: BallonDorEdition | null;
+  openBallonDorGala: (edition: BallonDorEdition) => void;
+  closeBallonDorGala: () => void;
+  triggerBallonDorCeremony: (
+    year?: string,
+    opts?: { force?: boolean; openModal?: boolean },
+  ) => BallonDorEdition | null;
   exportChampionship: (id: string) => string;
   importChampionship: (json: string) => { ok: boolean; error?: string };
   saveChampionToHistory: (
@@ -2341,12 +2355,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** Recuperação automática de cota: só tenta comprimir 1x por episódio. */
   const storageRecoveryRef = useRef(false);
   const careerRecoveryRef = useRef(false);
+  const [activeBallonDorGala, setActiveBallonDorGala] = useState<BallonDorEdition | null>(null);
+  const ballonDorTimerRef = useRef<number | null>(null);
+  const scheduleYearEndBallonDorRef = useRef<(year: string) => void>(() => {});
   useEffect(() => {
     championshipsRef.current = championships;
   }, [championships]);
   useEffect(() => {
     careerRef.current = career;
   }, [career]);
+  useEffect(() => {
+    return () => {
+      if (ballonDorTimerRef.current != null) {
+        window.clearTimeout(ballonDorTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     installSaveStorage();
@@ -3002,6 +3026,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                   }
                   return next;
                 });
+                if (isYearEndFinalChampionship(champ)) {
+                  const seasonYr = extractSeasonYear(label, champ.name);
+                  scheduleYearEndBallonDorRef.current(seasonYr);
+                }
               }
             }
           }
@@ -3334,6 +3362,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                         "runnerup",
                         runnerUp.name,
                       );
+                    }
+                    if (isYearEndFinalChampionship(champ)) {
+                      const seasonYr = extractSeasonYear(label, champ.name);
+                      scheduleYearEndBallonDorRef.current(seasonYr);
                     }
                   }
                 }
@@ -5492,6 +5524,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             logo: entry.teamLogo,
           });
         });
+        if (isYearEndFinalChampionship(targetChamp)) {
+          const seasonYr = extractSeasonYear(effectiveLabel, targetChamp.name);
+          scheduleYearEndBallonDorRef.current(seasonYr);
+        }
       }
 
       setChampionships((prev) =>
@@ -5533,7 +5569,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               ...(prev.intlHistory ?? {}),
               [targetGame]: [],
             },
-            ...(targetGame === "lol" ? { intlPlayers: {} } : {}),
+            ...(targetGame === "lol" ? { intlPlayers: {}, ballonDorHistory: [] } : {}),
             seen: {},
           };
         }
@@ -5561,6 +5597,85 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
+
+  const openBallonDorGala = useCallback((edition: BallonDorEdition) => {
+    setActiveBallonDorGala(edition);
+  }, []);
+
+  const closeBallonDorGala = useCallback(() => {
+    setActiveBallonDorGala(null);
+  }, []);
+
+  const triggerBallonDorCeremony = useCallback(
+    (year?: string, opts?: { force?: boolean; openModal?: boolean }): BallonDorEdition | null => {
+      const targetYear =
+        year?.trim() ||
+        detectLatestCompletedYear(championshipsRef.current, careerRef.current) ||
+        "2026";
+      const existingHistory = careerRef.current.ballonDorHistory ?? [];
+      const existing = existingHistory.find(
+        (e) => e.game === "lol" && e.year === targetYear,
+      );
+      if (existing && !opts?.force) {
+        if (opts?.openModal !== false) setActiveBallonDorGala(existing);
+        return existing;
+      }
+
+      const historyWithoutTarget = existingHistory.filter(
+        (e) => !(e.game === "lol" && e.year === targetYear),
+      );
+      const edition = computeBallonDorEdition({
+        year: targetYear,
+        championships: championshipsRef.current,
+        career: careerRef.current,
+        existingHistory: historyWithoutTarget,
+      });
+      if (!edition) {
+        toast.info("Ainda não há dados suficientes de ligas LoL para realizar a Bola de Ouro.");
+        return null;
+      }
+
+      setCareer((prev) => {
+        const prevHist = prev.ballonDorHistory ?? [];
+        const filtered = prevHist.filter(
+          (e) => !(e.game === "lol" && e.year === edition.year),
+        );
+        const nextHistory = [edition, ...filtered]
+          .sort((a, b) => b.year.localeCompare(a.year))
+          .slice(0, 100);
+        return {
+          ...prev,
+          ballonDorHistory: nextHistory,
+        };
+      });
+
+      if (opts?.openModal !== false) {
+        setActiveBallonDorGala(edition);
+      }
+      return edition;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    scheduleYearEndBallonDorRef.current = (year: string) => {
+      const alreadyDone = (careerRef.current.ballonDorHistory ?? []).some(
+        (e) => e.game === "lol" && e.year === year,
+      );
+      if (alreadyDone) return;
+      if (ballonDorTimerRef.current != null) {
+        window.clearTimeout(ballonDorTimerRef.current);
+      }
+      ballonDorTimerRef.current = window.setTimeout(() => {
+        ballonDorTimerRef.current = null;
+        const stillNotDone = !(careerRef.current.ballonDorHistory ?? []).some(
+          (e) => e.game === "lol" && e.year === year,
+        );
+        if (!stillNotDone) return;
+        triggerBallonDorCeremony(year, { force: false, openModal: true });
+      }, 850);
+    };
+  }, [triggerBallonDorCeremony]);
 
   // ---------- SIMULAÇÃO AO VIVO DE GRUPOS (TODAS AS LIGAS LOCAIS RODADA POR RODADA) ----------
   const [liveLocalSim, setLiveLocalSim] = useState<LiveLocalSimState>({
@@ -7142,6 +7257,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       applyRiotDecree,
       pendingRiotAnnouncement,
       dismissRiotAnnouncement,
+      activeBallonDorGala,
+      openBallonDorGala,
+      closeBallonDorGala,
+      triggerBallonDorCeremony,
       runGlobalTransferWindow: runGlobalTransferWindowCallback,
       exportChampionship: (id) => {
         const c = championships.find((x) => x.id === id);
@@ -7234,6 +7353,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       applyRiotDecree,
       pendingRiotAnnouncement,
       dismissRiotAnnouncement,
+      activeBallonDorGala,
+      openBallonDorGala,
+      closeBallonDorGala,
+      triggerBallonDorCeremony,
       runGlobalTransferWindowCallback,
       saveChampionToHistory,
       resetCareer,

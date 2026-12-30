@@ -11,12 +11,13 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { StoreProvider } from "../lib/lol/store";
+import { StoreProvider, useStore } from "../lib/lol/store";
 import { Toaster } from "../components/ui/sonner";
 import { AccountButton } from "../components/cloud/account-button";
 import { AiSettingsButton } from "../components/lol/ai-settings-button";
 import { LiveLocalSimHud } from "../components/lol/live-local-sim-hud";
 import { RiotDecreePopup } from "../components/lol/riot-decree-popup";
+import { BallonDorGalaModal } from "../components/lol/ballon-dor-gala-modal";
 
 function NotFoundComponent() {
   return (
@@ -151,6 +152,22 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+function BallonDorGalaHost() {
+  const { activeBallonDorGala, closeBallonDorGala, career } = useStore();
+  const router = useRouter();
+  if (!activeBallonDorGala) return null;
+  return (
+    <BallonDorGalaModal
+      edition={activeBallonDorGala}
+      history={career.ballonDorHistory ?? []}
+      onClose={closeBallonDorGala}
+      onOpenRanking={() => {
+        void router.navigate({ to: "/ranking", search: { game: "lol", tab: "ballon" } });
+      }}
+    />
+  );
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
@@ -165,6 +182,7 @@ function RootComponent() {
         <AccountButton />
         <LiveLocalSimHud />
         <RiotDecreePopup />
+        <BallonDorGalaHost />
         <AiSettingsButton />
       </StoreProvider>
     </QueryClientProvider>

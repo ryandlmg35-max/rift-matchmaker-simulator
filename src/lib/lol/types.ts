@@ -633,6 +633,114 @@ export interface CareerLedger {
   promotionHistory?: PromotionRecord[];
   /** Versão do modelo de pontuação do Power Ranking de clubes (2 = dinâmico 1x local / 3x intl com decaimento). */
   rankingModelVersion?: number;
+  /** Histórico permanente das Cerimônias Bola de Ouro (LoL). */
+  ballonDorHistory?: BallonDorEdition[];
+}
+
+/** Indicado ou vencedor de uma categoria individual (Jogador) na Cerimônia Bola de Ouro. */
+export interface BallonDorPlayerNominee {
+  ign: string;
+  real?: string;
+  role: PlayerRole;
+  country?: string;
+  age?: number;
+  teamName: string;
+  teamTag?: string;
+  teamLogo?: string;
+  region?: string;
+  overall: number;
+  /** Pontuação total consolidada na temporada (títulos, MVPs, winrate, finais, OVR). */
+  score: number;
+  /** Percentual de votos simulado no painel de jurados (0–100). */
+  voteSharePct: number;
+  stats: {
+    worldsTitles: number;
+    msiTitles: number;
+    intercontinentalTitles: number;
+    minorIntlTitles: number;
+    domesticTitles: number;
+    mvps: number;
+    intlMvps: number;
+    playoffMvps: number;
+    wins: number;
+    losses: number;
+    goldenRoad?: boolean;
+  };
+  /** Destaque editorial explicando por que merece o prêmio. */
+  highlight: string;
+  /** Discurso de agradecimento temático quando vence o troféu. */
+  speech?: string;
+}
+
+/** Indicado ou vencedor da categoria Melhor Time do Ano. */
+export interface BallonDorTeamNominee {
+  teamName: string;
+  teamTag?: string;
+  teamLogo?: string;
+  region?: string;
+  score: number;
+  voteSharePct: number;
+  rosterIgns: string[];
+  stats: {
+    worldsTitles: number;
+    msiTitles: number;
+    intercontinentalTitles: number;
+    minorIntlTitles: number;
+    domesticTitles: number;
+    wins: number;
+    losses: number;
+    winRatePct: number;
+    goldenRoad?: boolean;
+  };
+  highlight: string;
+}
+
+/** Indicado ou vencedor da categoria Melhor Liga do Ano. */
+export interface BallonDorLeagueNominee {
+  region: string;
+  leagueName: string;
+  logo?: string;
+  score: number;
+  voteSharePct: number;
+  stats: {
+    intlTitles: number;
+    worldsTitle: boolean;
+    msiTitle: boolean;
+    intlFinals: number;
+    intlWinRatePct: number;
+    topTeamName?: string;
+    activeTeams: number;
+  };
+  highlight: string;
+}
+
+/** Edição anual completa da Cerimônia Bola de Ouro (salva no histórico permanente). */
+export interface BallonDorEdition {
+  id: string;
+  year: string;
+  game: GameId;
+  hostCity: string;
+  hostCountry: string;
+  createdAt: string;
+  bestLeague: {
+    winner: BallonDorLeagueNominee;
+    nominees: BallonDorLeagueNominee[];
+  };
+  bestTeam: {
+    winner: BallonDorTeamNominee;
+    nominees: BallonDorTeamNominee[];
+  };
+  bestByRole: Record<
+    PlayerRole,
+    {
+      winner: BallonDorPlayerNominee;
+      nominees: BallonDorPlayerNominee[];
+    }
+  >;
+  worldBestPlayer: {
+    winner: BallonDorPlayerNominee;
+    nominees: BallonDorPlayerNominee[];
+  };
 }
 
 export interface RetiredPlayerRecord {
