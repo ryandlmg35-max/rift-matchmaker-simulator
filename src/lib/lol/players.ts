@@ -15,6 +15,41 @@ export function hashStr(s: string): number {
 
 export const clampAttr = (v: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));
 
+/** Teto máximo global de atributos e OVR de um jogador. */
+export const MAX_PLAYER_OVR = 420;
+
+export function clampPlayerAttr(v: number): number {
+  return Math.max(1, Math.min(MAX_PLAYER_OVR, Math.round(v)));
+}
+
+export function capPlayerToMaxOvr(p: Player): Player {
+  const a = p.attrs;
+  const over =
+    a.mechanics > MAX_PLAYER_OVR ||
+    a.gameIq > MAX_PLAYER_OVR ||
+    a.clutch > MAX_PLAYER_OVR ||
+    (a.consistency != null && a.consistency > MAX_PLAYER_OVR) ||
+    (a.aggression != null && a.aggression > MAX_PLAYER_OVR) ||
+    (a.adaptability != null && a.adaptability > MAX_PLAYER_OVR) ||
+    (a.intlExperience != null && a.intlExperience > MAX_PLAYER_OVR) ||
+    (a.mentality != null && a.mentality > MAX_PLAYER_OVR);
+  if (!over) return p;
+  return {
+    ...p,
+    attrs: {
+      ...a,
+      mechanics: clampPlayerAttr(a.mechanics),
+      gameIq: clampPlayerAttr(a.gameIq),
+      clutch: clampPlayerAttr(a.clutch),
+      consistency: a.consistency != null ? clampPlayerAttr(a.consistency) : a.consistency,
+      aggression: a.aggression != null ? clampPlayerAttr(a.aggression) : a.aggression,
+      adaptability: a.adaptability != null ? clampPlayerAttr(a.adaptability) : a.adaptability,
+      intlExperience: a.intlExperience != null ? clampPlayerAttr(a.intlExperience) : a.intlExperience,
+      mentality: a.mentality != null ? clampPlayerAttr(a.mentality) : a.mentality,
+    },
+  };
+}
+
 /**
  * ID ESTÁVEL de jogador derivado (banco real / sintético / legado).
  *
@@ -599,19 +634,22 @@ export function iqAgeMultiplier(age?: number): number {
   return 1; // veterano segura o jogo mesmo com a mão mais lenta
 }
 
-/** Overall efetivo de um jogador (curvas de idade e todos os 8 atributos ponderados, sem teto). */
+/** Overall efetivo de um jogador (curvas de idade e todos os 8 atributos ponderados, teto máximo 420). */
 export function playerOverall(p: Player): number {
   const res = getResolvedAttrs(p.attrs, p.ign, p.role, p.country, p.age);
-  const m = res.mechanics * mechanicsAgeMultiplier(p.age);
-  const i = res.gameIq * iqAgeMultiplier(p.age);
-  return Math.max(
-    0,
-    0.30 * m +
-      0.25 * i +
-      0.15 * res.clutch +
-      0.10 * res.consistency +
-      0.10 * res.mentality +
-      0.10 * res.adaptability,
+  const m = Math.min(MAX_PLAYER_OVR, res.mechanics) * mechanicsAgeMultiplier(p.age);
+  const i = Math.min(MAX_PLAYER_OVR, res.gameIq) * iqAgeMultiplier(p.age);
+  return Math.min(
+    MAX_PLAYER_OVR,
+    Math.max(
+      0,
+      0.30 * m +
+        0.25 * i +
+        0.15 * Math.min(MAX_PLAYER_OVR, res.clutch) +
+        0.10 * Math.min(MAX_PLAYER_OVR, res.consistency) +
+        0.10 * Math.min(MAX_PLAYER_OVR, res.mentality) +
+        0.10 * Math.min(MAX_PLAYER_OVR, res.adaptability),
+    ),
   );
 }
 
@@ -1154,14 +1192,14 @@ export function evolveRoster(
       ...p,
       age,
       attrs: {
-        mechanics: Math.max(1, Math.round(mechanics)),
-        gameIq: Math.max(1, Math.round(gameIq)),
-        clutch: Math.max(1, Math.round(clutch)),
-        consistency: Math.max(1, Math.round(consistency)),
-        aggression: Math.max(1, Math.round(aggression)),
-        adaptability: Math.max(1, Math.round(adaptability)),
-        intlExperience: Math.max(1, Math.round(intlExperience)),
-        mentality: Math.max(1, Math.round(mentality)),
+        mechanics: clampPlayerAttr(mechanics),
+        gameIq: clampPlayerAttr(gameIq),
+        clutch: clampPlayerAttr(clutch),
+        consistency: clampPlayerAttr(consistency),
+        aggression: clampPlayerAttr(aggression),
+        adaptability: clampPlayerAttr(adaptability),
+        intlExperience: clampPlayerAttr(intlExperience),
+        mentality: clampPlayerAttr(mentality),
       },
     };
 
@@ -1454,14 +1492,14 @@ export function applyPlayerDeltas(
     return {
       ...p,
       attrs: {
-        mechanics: Math.max(1, Math.round(base.mechanics + (d.mechanics ?? 0))),
-        gameIq: Math.max(1, Math.round(base.gameIq + (d.gameIq ?? 0))),
-        clutch: Math.max(1, Math.round(base.clutch + (d.clutch ?? 0))),
-        consistency: Math.max(1, Math.round(base.consistency + (d.consistency ?? 0))),
-        aggression: Math.max(1, Math.round(base.aggression + (d.aggression ?? 0))),
-        adaptability: Math.max(1, Math.round(base.adaptability + (d.adaptability ?? 0))),
-        intlExperience: Math.max(1, Math.round(base.intlExperience + (d.intlExperience ?? 0))),
-        mentality: Math.max(1, Math.round(base.mentality + (d.mentality ?? 0))),
+        mechanics: clampPlayerAttr(base.mechanics + (d.mechanics ?? 0)),
+        gameIq: clampPlayerAttr(base.gameIq + (d.gameIq ?? 0)),
+        clutch: clampPlayerAttr(base.clutch + (d.clutch ?? 0)),
+        consistency: clampPlayerAttr(base.consistency + (d.consistency ?? 0)),
+        aggression: clampPlayerAttr(base.aggression + (d.aggression ?? 0)),
+        adaptability: clampPlayerAttr(base.adaptability + (d.adaptability ?? 0)),
+        intlExperience: clampPlayerAttr(base.intlExperience + (d.intlExperience ?? 0)),
+        mentality: clampPlayerAttr(base.mentality + (d.mentality ?? 0)),
       },
     };
   });

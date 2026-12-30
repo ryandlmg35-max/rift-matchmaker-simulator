@@ -1,6 +1,6 @@
 import type { CareerLedger, Championship, GameId, Player, PlayerRole, Team, TransferNews } from "./types";
 import { uid } from "./generate";
-import { ensureRoster, generateAcademyRookie, getResolvedAttrs, pickStarters, playerOverall } from "./players";
+import { clampPlayerAttr, ensureRoster, generateAcademyRookie, getResolvedAttrs, pickStarters, playerOverall } from "./players";
 import { getOfficialRegionRanking, normalizeRegion } from "./international";
 import {
   checkPlayerHardBlockers,
@@ -2113,13 +2113,13 @@ export function runAutonomousMarket(params: {
               age: 19 + (i % 6),
               attrs: {
                 ...prospect.attrs,
-                mechanics: Math.round(prospect.attrs.mechanics + delta),
-                gameIq: Math.round(prospect.attrs.gameIq + delta),
-                clutch: Math.round(prospect.attrs.clutch + delta),
-                consistency: Math.round((prospect.attrs.consistency ?? 74) + delta),
-                adaptability: Math.round((prospect.attrs.adaptability ?? 74) + delta),
-                mentality: Math.round((prospect.attrs.mentality ?? 74) + delta),
-                intlExperience: Math.round((prospect.attrs.intlExperience ?? 55) + delta * 0.7),
+                mechanics: clampPlayerAttr(prospect.attrs.mechanics + delta),
+                gameIq: clampPlayerAttr(prospect.attrs.gameIq + delta),
+                clutch: clampPlayerAttr(prospect.attrs.clutch + delta),
+                consistency: clampPlayerAttr((prospect.attrs.consistency ?? 74) + delta),
+                adaptability: clampPlayerAttr((prospect.attrs.adaptability ?? 74) + delta),
+                mentality: clampPlayerAttr((prospect.attrs.mentality ?? 74) + delta),
+                intlExperience: clampPlayerAttr((prospect.attrs.intlExperience ?? 55) + delta * 0.7),
               },
             }
           : prospect;
@@ -2585,12 +2585,12 @@ export function runMidSplitMarketTick(params: {
               age: 20 + (i % 5),
               attrs: {
                 ...p.attrs,
-                mechanics: Math.round(p.attrs.mechanics + delta),
-                gameIq: Math.round(p.attrs.gameIq + delta),
-                clutch: Math.round(p.attrs.clutch + delta),
-                consistency: Math.round((p.attrs.consistency ?? 74) + delta),
-                adaptability: Math.round((p.attrs.adaptability ?? 74) + delta),
-                mentality: Math.round((p.attrs.mentality ?? 74) + delta),
+                mechanics: clampPlayerAttr(p.attrs.mechanics + delta),
+                gameIq: clampPlayerAttr(p.attrs.gameIq + delta),
+                clutch: clampPlayerAttr(p.attrs.clutch + delta),
+                consistency: clampPlayerAttr((p.attrs.consistency ?? 74) + delta),
+                adaptability: clampPlayerAttr((p.attrs.adaptability ?? 74) + delta),
+                mentality: clampPlayerAttr((p.attrs.mentality ?? 74) + delta),
               },
             }
           : p;

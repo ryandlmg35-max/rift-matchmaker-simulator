@@ -6,6 +6,7 @@ import {
   pickStarters,
   effectiveRating,
   clampAttr,
+  clampPlayerAttr,
   hashStr,
   evolveRoster,
   shouldPlayerRetire,
@@ -1362,8 +1363,8 @@ export function resolveCareerSquadEvent(
       if (effects.youngOvrBoost && effects.youngOvrBoost > 0) {
         nextP.attrs = {
           ...p.attrs,
-          mechanics: Math.round(p.attrs.mechanics + effects.youngOvrBoost),
-          gameIq: Math.round(p.attrs.gameIq + effects.youngOvrBoost),
+          mechanics: clampPlayerAttr(p.attrs.mechanics + effects.youngOvrBoost),
+          gameIq: clampPlayerAttr(p.attrs.gameIq + effects.youngOvrBoost),
         };
         nextP.overall = Math.round(playerOverall(nextP));
       }
@@ -4190,8 +4191,8 @@ export function startNextCareerSplit(state: ManagerCareerState): ManagerCareerSt
           ...nextPlayer,
           attrs: {
             ...nextPlayer.attrs,
-            mechanics: Math.max(1, Math.round(nextPlayer.attrs.mechanics + 1)),
-            gameIq: Math.max(1, Math.round(nextPlayer.attrs.gameIq + 1)),
+            mechanics: clampPlayerAttr(nextPlayer.attrs.mechanics + 1),
+            gameIq: clampPlayerAttr(nextPlayer.attrs.gameIq + 1),
           },
         };
         nextPlayer.overall = Math.round(playerOverall(nextPlayer));

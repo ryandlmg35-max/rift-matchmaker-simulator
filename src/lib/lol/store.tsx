@@ -108,6 +108,8 @@ import {
 } from "./momentum";
 import {
   applyPlayerDeltas,
+  capPlayerToMaxOvr,
+  clampPlayerAttr,
   effectiveRating,
   ensureRoster,
   generateAcademyRookie,
@@ -1471,15 +1473,36 @@ const Ctx = createContext<StoreCtx | null>(null);
  * campeonatos salvos antes do recurso existir.
  */
 function ensureTeamRosters(c: Championship): Championship {
+  const capList = (list?: Player[]): Player[] | undefined => {
+    if (!list) return list;
+    let changed = false;
+    const mapped = list.map((p) => {
+      const capped = capPlayerToMaxOvr(p);
+      if (capped !== p) changed = true;
+      return capped;
+    });
+    return changed ? mapped : list;
+  };
   const fix = (t: Team): Team => {
-    if (t.manualRoster) return { ...t, game: c.game ?? "lol" };
+    if (t.manualRoster) {
+      return {
+        ...t,
+        game: c.game ?? "lol",
+        roster: capList(t.roster),
+        academyRoster: capList(t.academyRoster),
+      };
+    }
     if (c.game === "cs2") {
-      return { ...t, game: "cs2", roster: t.roster?.length ? t.roster : getCs2TeamRoster(t.name, t.tag) ?? ensureRoster(t) };
+      return { ...t, game: "cs2", roster: capList(t.roster?.length ? t.roster : getCs2TeamRoster(t.name, t.tag) ?? ensureRoster(t)) };
     }
     if (t.roster && t.roster.length > 0 && !isGenericRoster(t.roster, t.name, t.tag)) {
-      return t;
+      const nextR = capList(t.roster);
+      const nextA = capList(t.academyRoster);
+      return nextR !== t.roster || nextA !== t.academyRoster
+        ? { ...t, roster: nextR, academyRoster: nextA }
+        : t;
     }
-    return { ...t, roster: ensureRoster(t) };
+    return { ...t, roster: capList(ensureRoster(t)), academyRoster: capList(t.academyRoster) };
   };
   return {
     ...c,
@@ -1752,10 +1775,10 @@ function applyWorldCupFinalClubBonus(
         ...p,
         attrs: {
           ...p.attrs,
-          mechanics: Math.max(1, Math.round(p.attrs.mechanics + 1)),
-          clutch: Math.max(1, Math.round(p.attrs.clutch + 2)),
-          mentality: Math.max(1, Math.round((p.attrs.mentality ?? 65) + 1)),
-          intlExperience: Math.max(1, Math.round((p.attrs.intlExperience ?? 50) + 2)),
+          mechanics: clampPlayerAttr(p.attrs.mechanics + 1),
+          clutch: clampPlayerAttr(p.attrs.clutch + 2),
+          mentality: clampPlayerAttr((p.attrs.mentality ?? 65) + 1),
+          intlExperience: clampPlayerAttr((p.attrs.intlExperience ?? 50) + 2),
         },
       };
     }
@@ -1764,8 +1787,8 @@ function applyWorldCupFinalClubBonus(
         ...p,
         attrs: {
           ...p.attrs,
-          clutch: Math.max(1, Math.round(p.attrs.clutch + 1)),
-          intlExperience: Math.max(1, Math.round((p.attrs.intlExperience ?? 50) + 1)),
+          clutch: clampPlayerAttr(p.attrs.clutch + 1),
+          intlExperience: clampPlayerAttr((p.attrs.intlExperience ?? 50) + 1),
         },
       };
     }
@@ -6255,12 +6278,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               ...freeStar,
               attrs: {
                 ...freeStar.attrs,
-                mechanics: Math.round(freeStar.attrs.mechanics + boost),
-                gameIq: Math.round(freeStar.attrs.gameIq + boost),
-                clutch: Math.round(freeStar.attrs.clutch + boost),
-                consistency: Math.round((freeStar.attrs.consistency ?? 70) + boost),
-                adaptability: Math.round((freeStar.attrs.adaptability ?? 70) + boost),
-                mentality: Math.round((freeStar.attrs.mentality ?? 70) + boost),
+                mechanics: clampPlayerAttr(freeStar.attrs.mechanics + boost),
+                gameIq: clampPlayerAttr(freeStar.attrs.gameIq + boost),
+                clutch: clampPlayerAttr(freeStar.attrs.clutch + boost),
+                consistency: clampPlayerAttr((freeStar.attrs.consistency ?? 70) + boost),
+                adaptability: clampPlayerAttr((freeStar.attrs.adaptability ?? 70) + boost),
+                mentality: clampPlayerAttr((freeStar.attrs.mentality ?? 70) + boost),
               },
             }
           : freeStar;

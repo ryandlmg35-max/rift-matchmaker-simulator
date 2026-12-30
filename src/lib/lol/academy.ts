@@ -1,7 +1,9 @@
 import type { Player, PlayerAttrs, PlayerRole, Team } from "./types";
 import {
+  clampPlayerAttr,
   getResolvedAttrs,
   hashStr,
+  MAX_PLAYER_OVR,
   pickAuthenticProNick,
   pickStarters,
   playerId,
@@ -29,19 +31,19 @@ function pickAcademyTier(seed: number): NonNullable<Player["academyTier"]> {
 }
 
 function buildAcademyAttrs(overall: number, seed: number, role: PlayerRole): PlayerAttrs {
-  const ovr = Math.max(55, Math.round(overall));
+  const ovr = Math.min(MAX_PLAYER_OVR, Math.max(55, Math.round(overall)));
   const jitter = (shift: number, span = 7) => ((seed >> shift) % span) - Math.floor(span / 2);
   const mechBias = role === "adc" || role === "mid" ? 3 : role === "support" ? -3 : 0;
   const iqBias = role === "support" || role === "jungle" ? 3 : 0;
   return {
-    mechanics: Math.max(40, ovr + mechBias + jitter(0, 7)),
-    gameIq: Math.max(40, ovr + iqBias + jitter(3, 7)),
-    clutch: Math.max(40, ovr - 2 + jitter(6, 9)),
-    consistency: Math.max(40, ovr - 3 + jitter(9, 7)),
-    aggression: Math.max(40, ovr + 1 + jitter(12, 9)),
-    adaptability: Math.max(40, ovr + jitter(15, 7)),
-    intlExperience: Math.max(15, Math.round(ovr * 0.42) + ((seed >> 18) % 10)),
-    mentality: Math.max(40, ovr - 2 + jitter(21, 7)),
+    mechanics: Math.max(40, clampPlayerAttr(ovr + mechBias + jitter(0, 7))),
+    gameIq: Math.max(40, clampPlayerAttr(ovr + iqBias + jitter(3, 7))),
+    clutch: Math.max(40, clampPlayerAttr(ovr - 2 + jitter(6, 9))),
+    consistency: Math.max(40, clampPlayerAttr(ovr - 3 + jitter(9, 7))),
+    aggression: Math.max(40, clampPlayerAttr(ovr + 1 + jitter(12, 9))),
+    adaptability: Math.max(40, clampPlayerAttr(ovr + jitter(15, 7))),
+    intlExperience: Math.max(15, clampPlayerAttr(Math.round(ovr * 0.42) + ((seed >> 18) % 10))),
+    mentality: Math.max(40, clampPlayerAttr(ovr - 2 + jitter(21, 7))),
   };
 }
 
@@ -86,8 +88,9 @@ export function createAcademyProspect(params: {
   const preGrownOvr = Math.round(baseEntryOvr + splits * tierPerSplit * eraScale);
 
   const attrs = buildAcademyAttrs(preGrownOvr, h, params.role);
-  const potCeiling = Math.round(
-    eraRef * (tier === "prodigy" ? 1.16 : tier === "gem" ? 1.07 : 0.99),
+  const potCeiling = Math.min(
+    MAX_PLAYER_OVR,
+    Math.round(eraRef * (tier === "prodigy" ? 1.16 : tier === "gem" ? 1.07 : 0.99)),
   );
 
   return {
@@ -97,7 +100,7 @@ export function createAcademyProspect(params: {
     country,
     age,
     attrs,
-    pot: Math.max(preGrownOvr + 6, potCeiling),
+    pot: Math.min(MAX_PLAYER_OVR, Math.max(preGrownOvr + 6, potCeiling)),
     sub: false,
     custom: false,
     academySplits: splits,
@@ -237,14 +240,14 @@ function evolveAcademyProspect(params: {
   const intlGain = Math.max(1, Math.round((tier === "prodigy" ? 3 : tier === "gem" ? 2 : 1) * eraScale));
 
   const nextAttrs: PlayerAttrs = {
-    mechanics: Math.max(1, Math.round(cur.mechanics + mechGain)),
-    gameIq: Math.max(1, Math.round(cur.gameIq + iqGain)),
-    clutch: Math.max(1, Math.round(cur.clutch + clutchGain)),
-    consistency: Math.max(1, Math.round(cur.consistency + consGain)),
-    aggression: Math.max(1, Math.round(cur.aggression + Math.max(1, Math.round(baseStep * 0.5)))),
-    adaptability: Math.max(1, Math.round(cur.adaptability + adaptGain)),
-    intlExperience: Math.max(1, Math.round(cur.intlExperience + intlGain)),
-    mentality: Math.max(1, Math.round(cur.mentality + mentGain)),
+    mechanics: clampPlayerAttr(cur.mechanics + mechGain),
+    gameIq: clampPlayerAttr(cur.gameIq + iqGain),
+    clutch: clampPlayerAttr(cur.clutch + clutchGain),
+    consistency: clampPlayerAttr(cur.consistency + consGain),
+    aggression: clampPlayerAttr(cur.aggression + Math.max(1, Math.round(baseStep * 0.5))),
+    adaptability: clampPlayerAttr(cur.adaptability + adaptGain),
+    intlExperience: clampPlayerAttr(cur.intlExperience + intlGain),
+    mentality: clampPlayerAttr(cur.mentality + mentGain),
   };
 
   return {
