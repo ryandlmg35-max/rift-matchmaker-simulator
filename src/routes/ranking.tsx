@@ -16,6 +16,7 @@ import { computeGoldenRoads } from "@/lib/lol/golden-road";
 import { OFFICIAL_REGION_LOGOS } from "@/lib/lol/official-logos";
 import { CountryFlag } from "@/components/lol/country-flag";
 import { buildTeamFlagLookup, resolveTeamFlag } from "@/lib/lol/team-flag";
+import { isHallOfFameChampionshipVisible } from "@/lib/lol/home-championships";
 
 type Search = { game?: "lol" | "cs2"; tab?: "hall" | "goats" | "ballon" };
 
@@ -131,6 +132,12 @@ function RankingPage() {
       continue;
     }
     const champKey = canonicalTournamentName(t.champName);
+    if (
+      !isHallOfFameChampionshipVisible({ name: t.champName, game }) ||
+      !isHallOfFameChampionshipVisible({ name: champKey, game })
+    ) {
+      continue;
+    }
     const arr = podium.get(champKey) || [];
     arr.push({ label: t.label, teamName: t.teamName, teamTag: t.teamTag, teamLogo: t.teamLogo });
     podium.set(champKey, arr);
