@@ -117,6 +117,9 @@ function getChampionshipBannerStyle(
     if (/intercontinental/.test(n)) {
       return "linear-gradient(125deg, #382358 0%, #1c1630 58%, #111520 100%)";
     }
+    if (/demacia/.test(n)) {
+      return "linear-gradient(125deg, #1d4ed8 0%, #172554 58%, #111520 100%)";
+    }
     if (/major|iem|blast|esl/.test(n)) {
       return "linear-gradient(125deg, #1c3a5e 0%, #132034 58%, #111520 100%)";
     }
@@ -323,7 +326,7 @@ function Index() {
     if (c.internationalLevel === "none" || c.isInternational === false) return false;
     return (
       /internacional|international|global|world|mundial/i.test(c.region ?? "") ||
-      /worlds|msi|first stand|copa intercontinental|rift rivals|esports world cup|ewc|major|iem|blast|esl pro league|pgl/i.test(
+      /worlds|msi|first stand|copa intercontinental|demacia|rift rivals|esports world cup|ewc|major|iem|blast|esl pro league|pgl/i.test(
         c.name ?? "",
       )
     );

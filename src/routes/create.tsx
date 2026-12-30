@@ -57,10 +57,13 @@ import { ImportFromRanking } from "@/components/lol/import-from-ranking";
 import { ChampionshipLogoPicker } from "@/components/lol/championship-logo-picker";
 import {
   ANNUAL_CIRCUIT,
+  buildDemaciaCupPhases,
   buildIntercontinentalPhases,
   buildThreeStageSwissPhases,
+  isDemaciaCupChampName,
   isIntercontinentalChampName,
   isThreeStageSwissFormat,
+  pickDemaciaCupTeams,
   pickInternationalTeams,
 } from "@/lib/lol/circuit";
 import { buildWorldCupNationalTeams } from "@/lib/lol/world-cup";
@@ -499,6 +502,13 @@ function CreatePage() {
 
     // Campeonatos de 3 Stages Suíços (ex.: Rift Masters, CS2 Major, ou 3 fases suíças manuais):
     // divide automaticamente pelo Ranking Global (#17–#32 no Stage 1, #9–#16 aguardando no Stage 2,
+    // Demacia Cup: identifica e puxa automaticamente os piores times de cada liga (se não adicionados manualmente) e monta Grupos + Playoffs MD5
+    if (isDemaciaCupChampName(name)) {
+      const effectivePool =
+        poolTeams.length >= 2 ? poolTeams : pickDemaciaCupTeams(championships, career).teams;
+      return { teams: effectivePool, phases: buildDemaciaCupPhases(effectivePool) };
+    }
+
     // Copa Intercontinental: monta diretamente os 3 Playoffs Continentais (Américas, Ásia, Europa) + Mundial de 6 Times!
     if (isIntercontinentalChampName(name) && poolTeams.length >= 4) {
       return { teams: poolTeams, phases: buildIntercontinentalPhases(poolTeams, career) };
@@ -923,6 +933,67 @@ function CreatePage() {
                     title="Abertura da temporada: Suíço compacto 2V/2D em Bo3 + Final Four em Chave Dupla Bo5"
                   >
                     ⚡ First Stand (Kickoff)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyTemplate(
+                        {
+                          name: "Demacia Cup",
+                          region: "Internacional",
+                          logo: OFFICIAL_REGION_LOGOS.DemaciaCup,
+                          accentColor: "#2563eb",
+                          internationalLevel: "minor",
+                        },
+                        [
+                          {
+                            id: uid(),
+                            name: "Fase de Grupos",
+                            kind: "groups",
+                            config: {
+                              kind: "groups",
+                              groupCount: 4,
+                              qualifiersPerGroup: 2,
+                              bestOf: 3,
+                              doubleRoundRobin: false,
+                            },
+                          },
+                          {
+                            id: uid(),
+                            name: "Playoffs (Mata-Mata)",
+                            kind: "bracket",
+                            config: {
+                              kind: "bracket",
+                              slots: 8,
+                              type: "single",
+                              defaultBestOf: 5,
+                              finalBestOf: 5,
+                              bracketReset: false,
+                              mode: "auto",
+                            },
+                          },
+                        ],
+                      );
+                      const { teams: autoWorst, breakdown } = pickDemaciaCupTeams(
+                        championships,
+                        career,
+                      );
+                      if (autoWorst.length > 0) {
+                        setTeamsA(autoWorst);
+                        const summary = breakdown
+                          .filter((b) => b.pulled.length > 0)
+                          .map((b) => `#${b.rank} ${b.region}: ${b.pulled.length}`)
+                          .join(" · ");
+                        toast.success(
+                          `🛡️ Demacia Cup carregada com os ${autoWorst.length} piores times dos splits (${summary})!`,
+                        );
+                      }
+                    }}
+                    className="border-2 border-blue-400/80 bg-black/50 px-3 py-1.5 text-xs font-bold uppercase tracking-widest text-blue-300 hover:bg-blue-500/20 transition-all shadow-[2px_2px_0_0_rgba(59,130,246,0.6)]"
+                    title="Identifica e puxa automaticamente os piores times do split de cada liga, seguindo o Hall da Fama (#1: 5 · #2: 4 · #3: 3 · #4: 2 · #5: 1 · #6: 1)"
+                  >
+                    🛡️ Demacia Cup (Piores dos Splits)
                   </button>
 
                   <button

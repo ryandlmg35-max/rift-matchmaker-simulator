@@ -430,6 +430,11 @@ export function canonicalTournamentName(rawName?: string | null): string {
     return "First Stand Tournament";
   }
 
+  // Demacia Cup
+  if (lower.includes("demacia")) {
+    return "Demacia Cup";
+  }
+
   // Rift Rivals
   if (lower.includes("rift rivals") || lower.includes("rift-rivals")) {
     return "Rift Rivals: Batalha Continental";

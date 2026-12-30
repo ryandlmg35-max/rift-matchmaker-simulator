@@ -50,10 +50,13 @@ import worldsArena from "@/assets/worlds-arena.jpg.asset.json";
 import msiArena from "@/assets/msi-arena.jpg.asset.json";
 import { OffseasonMarketDialog } from "@/components/lol/offseason-market";
 import { TitleFavoritesPanel } from "@/components/lol/title-favorites-panel";
+import { ChampionshipRankingPanel } from "@/components/lol/championship-ranking-panel";
 import { LeagueMediaHub } from "@/components/lol/league-media-hub";
 import { CblolConferencesModal } from "@/components/lol/cblol-conferences-modal";
 import {
+  getDemaciaCupRegionQuotas,
   isCopaGlobalChampName,
+  isDemaciaCupChampName,
   isIntercontinentalChampName,
   isThreeStageSwissFormat,
 } from "@/lib/lol/circuit";
@@ -130,11 +133,13 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     advanceInternationalEdition,
     seedCopaGlobalFromRanking,
     seedIntercontinentalFromChampions,
+    seedDemaciaCupFromWorstTeams,
   } = useStore();
   const isIntl = championship ? isInternationalChamp(championship) : false;
   const [activePhaseId, setActivePhaseId] = useState<string | null>(null);
   const [showTeamsTab, setShowTeamsTab] = useState(false);
   const [showFavoritesTab, setShowFavoritesTab] = useState(false);
+  const [showRankingTab, setShowRankingTab] = useState(false);
   const [showMediaTab, setShowMediaTab] = useState(false);
   const [showConferencesModal, setShowConferencesModal] = useState(false);
   const [groupRoundByKey, setGroupRoundByKey] = useState<Record<string, number | "all">>({});
@@ -1014,11 +1019,12 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                 onClick={() => {
                   setShowTeamsTab(false);
                   setShowFavoritesTab(false);
+                  setShowRankingTab(false);
                   setShowMediaTab(false);
                   setActivePhaseId(p.id);
                 }}
                 className={`rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
-                  !showTeamsTab && !showFavoritesTab && !showMediaTab && p.id === currentPhaseId
+                  !showTeamsTab && !showFavoritesTab && !showRankingTab && !showMediaTab && p.id === currentPhaseId
                     ? "bg-primary text-primary-foreground"
                     : "border border-border bg-muted/30 text-muted-foreground hover:bg-muted/60"
                 }`}
@@ -1037,6 +1043,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
               onClick={() => {
                 setShowTeamsTab(true);
                 setShowFavoritesTab(false);
+                setShowRankingTab(false);
                 setShowMediaTab(false);
               }}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
@@ -1052,6 +1059,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
               type="button"
               onClick={() => {
                 setShowFavoritesTab(true);
+                setShowRankingTab(false);
                 setShowTeamsTab(false);
                 setShowMediaTab(false);
               }}
@@ -1067,8 +1075,26 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
             <button
               type="button"
               onClick={() => {
+                setShowRankingTab(true);
+                setShowFavoritesTab(false);
+                setShowTeamsTab(false);
+                setShowMediaTab(false);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
+                showRankingTab
+                  ? "bg-sky-400 text-ink shadow-[0_0_14px_rgba(56,189,248,0.35)]"
+                  : "border border-sky-400/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20"
+              }`}
+            >
+              <Medal className="h-3.5 w-3.5" />
+              Ranking
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 setShowMediaTab(true);
                 setShowFavoritesTab(false);
+                setShowRankingTab(false);
                 setShowTeamsTab(false);
               }}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors ${
@@ -1144,6 +1170,13 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
             teams={poolTeams}
             phases={poolPhases}
             careerTable={career[championship.game ?? "lol"]}
+            onSelectTeam={(t) => setSelectedTeamProfile(t)}
+          />
+        ) : showRankingTab ? (
+          <ChampionshipRankingPanel
+            championship={championship}
+            teams={poolTeams}
+            phases={poolPhases}
             onSelectTeam={(t) => setSelectedTeamProfile(t)}
           />
         ) : showTeamsTab ? (
@@ -1434,6 +1467,41 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                 }
               }}
             />
+
+            {isDemaciaCupChampName(championship.name) &&
+            !championship.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId))) ? (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-400/50 bg-blue-950/30 px-4 py-3">
+                <div className="space-y-1">
+                  <div className="font-display text-base font-bold uppercase tracking-wider text-blue-300">
+                    🛡️ Demacia Cup · Piores dos Splits (Vagas pelo Hall da Fama)
+                  </div>
+                  <p className="text-[11px] font-mono text-blue-200/80">
+                    Identifica e puxa automaticamente os piores times do split de cada liga local, da melhor região do Hall da Fama até a pior:{" "}
+                    {getDemaciaCupRegionQuotas(career)
+                      .map((q) => `#${q.rank} ${q.region}: ${q.quota}`)
+                      .join(" · ")}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = seedDemaciaCupFromWorstTeams(championship.id);
+                    if (res.count > 0) {
+                      toast.success(
+                        `🛡️ Demacia Cup atualizada com os ${res.count} piores times dos splits (${res.summary})!`,
+                      );
+                    } else {
+                      toast.error("Nenhuma liga local encontrada para puxar os piores times.");
+                    }
+                  }}
+                  className="rounded-lg border border-blue-400 bg-blue-500/20 px-4 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-blue-200 transition-colors hover:bg-blue-500/35"
+                >
+                  {championship.teams.length > 0
+                    ? "Atualizar Piores dos Splits (Auto)"
+                    : "Puxar Piores dos Splits (Auto)"}
+                </button>
+              </div>
+            ) : null}
 
             {isIntercontinentalChampName(championship.name) &&
             !championship.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId))) ? (

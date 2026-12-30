@@ -11,7 +11,11 @@ import {
   getOfficialRegionRanking,
   normalizeRegion,
 } from "@/lib/lol/international";
-import { getChampionshipRegionNorm } from "@/lib/lol/circuit";
+import {
+  getChampionshipRegionNorm,
+  getDemaciaCupSlotsByRank,
+  isDemaciaCupChampName,
+} from "@/lib/lol/circuit";
 
 function getTargetCountFor(
   targetName: string | undefined,
@@ -19,8 +23,22 @@ function getTargetCountFor(
   isTop2: boolean,
   slotInfo?: { worlds?: number; msi?: number },
   msiBonusRegion?: string,
-): { to: number; label: string; tagBadge: string; isDynamic: boolean } {
+  regionRank?: number,
+): { to: number; label: string; tagBadge: string; isDynamic: boolean; pickFromBottom?: boolean } {
   const target = (targetName ?? "").toLowerCase();
+
+  // 0. Demacia Cup: Piores times do split de cada liga, seguindo o Hall da Fama (#1: 5 → #6: 1)
+  if (isDemaciaCupChampName(targetName)) {
+    const rank = regionRank && regionRank > 0 ? regionRank : 6;
+    const to = getDemaciaCupSlotsByRank(rank);
+    return {
+      to,
+      label: `${to} vaga(s) — ${to === 1 ? "Pior time (lanterna)" : `${to} piores times`} do split da ${region} (#${rank} no Hall da Fama)`,
+      tagBadge: `DEMACIA CUP: ${to} PIOR${to > 1 ? "ES" : ""} (#${rank} HOF)`,
+      isDynamic: true,
+      pickFromBottom: true,
+    };
+  }
 
   // 1. First Stand: Apenas o Campeão (1º lugar)
   if (target.includes("first stand") || target.includes("kickoff")) {
@@ -275,8 +293,9 @@ export function ImportLeagueTeams({
       isTop2Region,
       slotTable.get(sourceRegion),
       msiBonus?.region,
+      sourceRank?.rank,
     );
-  }, [currentChampName, sourceRegion, isTop2Region, slotTable, msiBonus]);
+  }, [currentChampName, sourceRegion, isTop2Region, slotTable, msiBonus, sourceRank]);
 
   const changeSource = (id: string) => {
     setSourceId(id);
@@ -292,14 +311,27 @@ export function ImportLeagueTeams({
         top2,
         slotTable.get(reg),
         msiBonus?.region,
+        rankEntry?.rank,
       );
-      setFrom(1);
-      setTo(info.to);
       const r = seriesRanking(s.phases, s.teams, [
         ...(s.serieB?.teams ?? []),
         ...(s.formerTeams ?? []),
       ]);
-      setPicked(Object.fromEntries(r.map((team, i) => [team.id, i < info.to && !isPresent(team)])));
+      if (info.pickFromBottom) {
+        const bottomStart = Math.max(1, r.length - info.to + 1);
+        const bottomEnd = Math.max(1, r.length);
+        setFrom(bottomStart);
+        setTo(bottomEnd);
+        setPicked(
+          Object.fromEntries(
+            r.map((team, i) => [team.id, i + 1 >= bottomStart && i + 1 <= bottomEnd && !isPresent(team)]),
+          ),
+        );
+      } else {
+        setFrom(1);
+        setTo(info.to);
+        setPicked(Object.fromEntries(r.map((team, i) => [team.id, i < info.to && !isPresent(team)])));
+      }
     } else {
       setFrom(1);
       setTo(4);
@@ -309,8 +341,6 @@ export function ImportLeagueTeams({
 
   const changeDivision = (d: 1 | 2) => {
     setSourceDivision(d);
-    setFrom(1);
-    setTo(targetInfo.to);
     if (source) {
       const phases = d === 2 ? (source.serieB?.phases ?? []) : source.phases;
       const teams = d === 2 ? (source.serieB?.teams ?? []) : source.teams;
@@ -319,7 +349,21 @@ export function ImportLeagueTeams({
         ...(source.serieB?.teams ?? []),
         ...(source.formerTeams ?? []),
       ]);
-      setPicked(Object.fromEntries(r.map((team, i) => [team.id, i < targetInfo.to && !isPresent(team)])));
+      if (targetInfo.pickFromBottom) {
+        const bottomStart = Math.max(1, r.length - targetInfo.to + 1);
+        const bottomEnd = Math.max(1, r.length);
+        setFrom(bottomStart);
+        setTo(bottomEnd);
+        setPicked(
+          Object.fromEntries(
+            r.map((team, i) => [team.id, i + 1 >= bottomStart && i + 1 <= bottomEnd && !isPresent(team)]),
+          ),
+        );
+      } else {
+        setFrom(1);
+        setTo(targetInfo.to);
+        setPicked(Object.fromEntries(r.map((team, i) => [team.id, i < targetInfo.to && !isPresent(team)])));
+      }
     }
   };
 
@@ -497,11 +541,15 @@ export function ImportLeagueTeams({
                     {/* Botão principal de Classificados baseado no campeonato de destino */}
                     <button
                       type="button"
-                      onClick={() => applyRange(1, targetInfo.to)}
+                      onClick={() =>
+                        targetInfo.pickFromBottom
+                          ? applyRange(Math.max(1, ranking.length - targetInfo.to + 1), Math.max(1, ranking.length))
+                          : applyRange(1, targetInfo.to)
+                      }
                       className="border-2 border-yellow-400 bg-yellow-400/20 px-2.5 py-1 text-[11px] font-bold uppercase tracking-widest text-yellow-300 hover:bg-yellow-400 hover:text-ink transition-all shadow-sm"
                       title={`Puxar exatamente os classificados recomendados (${targetInfo.label})`}
                     >
-                      Classificados ({targetInfo.to})
+                      {targetInfo.pickFromBottom ? `Piores (${targetInfo.to})` : `Classificados (${targetInfo.to})`}
                     </button>
                     {targetInfo.to !== 1 && (
                       <button

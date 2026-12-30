@@ -652,7 +652,7 @@ function RankingPage() {
                 const visibleWinners = isExpanded ? winners : winners.slice(0, LIMIT);
                 const hasMore = winners.length > LIMIT;
                 const isIntlPodium =
-                  /worlds|mundial|msi|mid.?season|first stand|intercontinental|supercopa|rift rivals|global masters|desafiantes|major|iem|esl|blast/i.test(
+                  /worlds|mundial|msi|mid.?season|first stand|intercontinental|demacia|supercopa|rift rivals|global masters|desafiantes|major|iem|esl|blast/i.test(
                     champName,
                   );
 

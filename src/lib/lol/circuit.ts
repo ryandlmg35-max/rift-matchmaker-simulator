@@ -4,9 +4,11 @@ import type {
   Championship,
   DraftPhase,
   GameId,
+  GroupsConfig,
   InternationalLevel,
   Phase,
   PhaseConfig,
+  PlayoffsConfig,
   Team,
 } from "./types";
 import {
@@ -540,7 +542,334 @@ export const ANNUAL_CIRCUIT: CircuitEventDef[] = [
       },
     ],
   },
+  {
+    id: "demacia-cup",
+    name: "Demacia Cup",
+    shortName: "Demacia Cup",
+    month: 11, // Novembro (Copa de Redenção dos Piores dos Splits)
+    level: "minor",
+    accentColor: "#2563eb",
+    logo: OFFICIAL_REGION_LOGOS.DemaciaCup,
+    category: "minor",
+    cycle: 3,
+    qualifiesFrom: "Piores do Split de cada liga · Vagas pelo Hall da Fama (#1: 5 · #2: 4 · #3: 3 · #4: 2 · #5: 1 · #6: 1)",
+    description:
+      "Torneio internacional que identifica e puxa automaticamente os piores times do split de cada liga local. A distribuição de vagas segue o Hall da Fama das regiões: da melhor região (#1 com 5 vagas) até a pior (#6 com 1 vaga), totalizando 16 equipes em Fase de Grupos (4 grupos de 4) + Playoffs MD5.",
+    formatSummary: "Fase de Grupos (4×4 Bo3 · Top 2 avançam) → Playoffs (8 Times · MD5)",
+    matchPatterns: ["demacia cup", "demacia"],
+    suggestedTeamCount: 16,
+    buildPhases: () => [
+      {
+        name: "Fase de Grupos",
+        kind: "groups",
+        config: {
+          kind: "groups",
+          groupCount: 4,
+          qualifiersPerGroup: 2,
+          bestOf: 3,
+          doubleRoundRobin: false,
+        },
+      },
+      {
+        name: "Playoffs (Mata-Mata)",
+        kind: "bracket",
+        config: {
+          kind: "bracket",
+          slots: 8,
+          type: "single",
+          defaultBestOf: 5,
+          finalBestOf: 5,
+          bracketReset: false,
+          mode: "auto",
+        },
+      },
+    ],
+  },
 ];
+
+export function isDemaciaCupChampName(name?: string | null): boolean {
+  return /\bdemacia(\s+cup)?\b/i.test(name ?? "");
+}
+
+/**
+ * Escala oficial de vagas da Demacia Cup seguindo o ranking do Hall da Fama:
+ * Da melhor região (#1) até a pior (#6), quem está mais alto no Hall da Fama
+ * recebe mais vagas para seus piores times do split (5 + 4 + 3 + 2 + 1 + 1 = 16).
+ */
+export function getDemaciaCupSlotsByRank(rank: number): number {
+  if (rank <= 1) return 5;
+  if (rank === 2) return 4;
+  if (rank === 3) return 3;
+  if (rank === 4) return 2;
+  return 1;
+}
+
+export interface DemaciaCupRegionQuota {
+  region: string;
+  rank: number;
+  quota: number;
+}
+
+export function getDemaciaCupRegionQuotas(career?: CareerLedger): DemaciaCupRegionQuota[] {
+  const official = getOfficialRegionRanking(career, "lol");
+  if (official.length === 0) {
+    return ["LCK", "LPL", "LEC", "LCS", "CBLOL", "LCP"].map((region, idx) => ({
+      region,
+      rank: idx + 1,
+      quota: getDemaciaCupSlotsByRank(idx + 1),
+    }));
+  }
+  return official.map((entry) => ({
+    region: entry.region,
+    rank: entry.rank,
+    quota: getDemaciaCupSlotsByRank(entry.rank),
+  }));
+}
+
+/**
+ * Ordena os times ATIVOS de uma liga local do PIOR ao MELHOR no split atual.
+ * - Usa `seriesRanking` como base (campeão/playoffs ficam no topo, eliminados na fase de grupos/conferências ficam embaixo).
+ * - Para times que não foram aos playoffs, desempata por vitórias, derrotas e saldo de mapas na fase regular.
+ * - Se o split ainda não teve partidas jogadas, usa o menor nível (pontos no ranking / força do elenco) como fallback.
+ */
+export function rankLeagueTeamsWorstFirst(
+  league: Championship,
+  career?: CareerLedger,
+): Team[] {
+  const activeTeams = league.teams ?? [];
+  if (activeTeams.length === 0) return [];
+
+  const hasAnyPlayed = league.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId)));
+  const careerTable = career?.lol ?? {};
+
+  if (!hasAnyPlayed) {
+    return [...activeTeams].sort((a, b) => {
+      const ca = careerTable[a.name.trim().toLowerCase()];
+      const cb = careerTable[b.name.trim().toLowerCase()];
+      const pa = ca?.points ?? 0;
+      const pb = cb?.points ?? 0;
+      if (pa !== pb) return pa - pb;
+      const sa = rosterStrength(a.roster) ?? 60;
+      const sb = rosterStrength(b.roster) ?? 60;
+      if (sa !== sb) return sa - sb;
+      return a.name.localeCompare(b.name);
+    });
+  }
+
+  const activeById = new Map(activeTeams.map((t) => [t.id, t]));
+  const rankedBestFirst = seriesRanking(league.phases, activeTeams, [
+    ...(league.serieB?.teams ?? []),
+    ...(league.formerTeams ?? []),
+  ]).filter((t) => activeById.has(t.id));
+
+  // Garante que qualquer time ativo não listado por algum motivo também entre
+  const seenIds = new Set(rankedBestFirst.map((t) => t.id));
+  for (const t of activeTeams) {
+    if (!seenIds.has(t.id)) {
+      rankedBestFirst.push(t);
+      seenIds.add(t.id);
+    }
+  }
+
+  // Identifica times que entraram no mata-mata final (esses sempre ficam acima dos eliminados na fase regular)
+  const finalPhase = [...league.phases].reverse().find((p) => p.kind === "bracket");
+  const playoffIds = new Set<string>();
+  if (finalPhase) {
+    for (const m of finalPhase.matches) {
+      if (m.teamAId) playoffIds.add(m.teamAId);
+      if (m.teamBId) playoffIds.add(m.teamBId);
+    }
+  }
+
+  // Retrospecto exato (V, D e saldo de mapas) da fase regular para desempatar com precisão quem foi pior
+  const groupsPhase = [...league.phases]
+    .reverse()
+    .find(
+      (p) =>
+        p.kind === "groups" &&
+        (p.config as { format?: string }).format !== "gsl" &&
+        (p.groups?.length ?? 0) > 0,
+    );
+  const scanMatches = groupsPhase ? groupsPhase.matches : league.phases.flatMap((p) => p.matches);
+  const rec = new Map<string, { w: number; l: number; mapDiff: number }>();
+  const ensureRec = (id: string) => {
+    let r = rec.get(id);
+    if (!r) {
+      r = { w: 0, l: 0, mapDiff: 0 };
+      rec.set(id, r);
+    }
+    return r;
+  };
+  for (const m of scanMatches) {
+    if (!m.winnerId || !m.teamAId || !m.teamBId || m.bye) continue;
+    const ra = ensureRec(m.teamAId);
+    const rb = ensureRec(m.teamBId);
+    const sA = m.scoreA ?? (m.winnerId === m.teamAId ? 1 : 0);
+    const sB = m.scoreB ?? (m.winnerId === m.teamBId ? 1 : 0);
+    if (m.winnerId === m.teamAId) {
+      ra.w += 1;
+      rb.l += 1;
+    } else {
+      rb.w += 1;
+      ra.l += 1;
+    }
+    ra.mapDiff += sA - sB;
+    rb.mapDiff += sB - sA;
+  }
+
+  const playoffRanked = rankedBestFirst.filter((t) => playoffIds.has(t.id));
+  const nonPlayoffRanked = rankedBestFirst
+    .filter((t) => !playoffIds.has(t.id))
+    .sort((a, b) => {
+      const ra = rec.get(a.id) ?? { w: 0, l: 0, mapDiff: 0 };
+      const rb = rec.get(b.id) ?? { w: 0, l: 0, mapDiff: 0 };
+      // Melhor primeiro: mais vitórias, menos derrotas, maior saldo de mapas
+      if (rb.w !== ra.w) return rb.w - ra.w;
+      if (ra.l !== rb.l) return ra.l - rb.l;
+      if (rb.mapDiff !== ra.mapDiff) return rb.mapDiff - ra.mapDiff;
+      const sa = rosterStrength(a.roster) ?? 60;
+      const sb = rosterStrength(b.roster) ?? 60;
+      return sb - sa;
+    });
+
+  // Inverte para PIOR primeiro (lanterna no índice 0)
+  return [...playoffRanked, ...nonPlayoffRanked].reverse();
+}
+
+export interface DemaciaCupRegionBreakdown {
+  region: string;
+  rank: number;
+  quota: number;
+  leagueName: string;
+  pulled: Team[];
+}
+
+/**
+ * Identifica automaticamente os piores times do split de cada liga local LoL
+ * seguindo o Hall da Fama das regiões (da melhor região com mais vagas até a pior).
+ */
+export function pickDemaciaCupTeams(
+  allChampionships: Championship[],
+  career?: CareerLedger,
+): { teams: Team[]; breakdown: DemaciaCupRegionBreakdown[] } {
+  const isWorldCup = (name?: string) =>
+    /copa do mundo|world cup|seleções|selecoes/i.test(name ?? "");
+  const isIntl = (c: Championship) =>
+    c.isInternational === true ||
+    c.internationalLevel === "major" ||
+    c.internationalLevel === "minor" ||
+    /internacional|international|global|world|mundial/i.test(c.region ?? "") ||
+    /worlds|msi|first stand|copa intercontinental|demacia|rift rivals|supercopa|global masters|rift masters|desafiantes/i.test(
+      c.name ?? "",
+    );
+
+  // Seleciona a edição mais recente (com jogos se possível) de cada liga local LoL
+  const leagueByRegion = new Map<string, Championship>();
+  for (const c of allChampionships) {
+    if ((c.game ?? "lol") !== "lol") continue;
+    if (isIntl(c) || isWorldCup(c.name)) continue;
+    if (!c.teams || c.teams.length === 0) continue;
+    const reg = getChampionshipRegionNorm(c);
+    if (!reg || reg === "INTERNACIONAL") continue;
+    const existing = leagueByRegion.get(reg);
+    if (!existing) {
+      leagueByRegion.set(reg, c);
+      continue;
+    }
+    const existingPlayed = existing.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId)));
+    const currentPlayed = c.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId)));
+    if ((currentPlayed && !existingPlayed) || ((c.updatedAt ?? 0) > (existing.updatedAt ?? 0) && currentPlayed === existingPlayed)) {
+      leagueByRegion.set(reg, c);
+    }
+  }
+
+  const quotas = getDemaciaCupRegionQuotas(career);
+  const picked: Team[] = [];
+  const breakdown: DemaciaCupRegionBreakdown[] = [];
+  const seenNames = new Set<string>();
+
+  for (const q of quotas) {
+    const league = leagueByRegion.get(q.region);
+    if (!league) continue;
+    const worstFirst = rankLeagueTeamsWorstFirst(league, career);
+    const pulledForRegion: Team[] = [];
+    for (const t of worstFirst) {
+      if (pulledForRegion.length >= q.quota) break;
+      const key = t.name.trim().toLowerCase();
+      if (!key || seenNames.has(key)) continue;
+      seenNames.add(key);
+      pulledForRegion.push({
+        ...t,
+        id: uid(),
+        region: q.region,
+        logo: t.logo || getOfficialLogo(t.name, "lol"),
+      });
+    }
+    picked.push(...pulledForRegion);
+    breakdown.push({
+      region: q.region,
+      rank: q.rank,
+      quota: q.quota,
+      leagueName: league.name,
+      pulled: pulledForRegion,
+    });
+  }
+
+  return { teams: picked, breakdown };
+}
+
+/**
+ * Monta as fases oficiais da Demacia Cup (Fase de Grupos Bo3 → Playoffs MD5)
+ * adaptando automaticamente o número de grupos e vagas ao total de times puxados.
+ */
+export function buildDemaciaCupPhases(teams: Team[]): Phase[] {
+  const n = teams.length;
+  const groupCount = n >= 12 ? 4 : n >= 6 ? 2 : 1;
+  const advancePerGroup = n >= 6 ? 2 : Math.min(4, Math.max(2, Math.floor(n / 2) * 2 || 2));
+  const playoffSlots = n >= 12 ? 8 : n >= 6 ? 4 : Math.max(2, advancePerGroup);
+
+  const groupConfig: GroupsConfig = {
+    kind: "groups",
+    groupCount,
+    qualifiersPerGroup: advancePerGroup,
+    bestOf: 3,
+    doubleRoundRobin: false,
+  };
+  const playoffConfig: PlayoffsConfig = {
+    kind: "bracket",
+    slots: playoffSlots,
+    type: "single",
+    defaultBestOf: 5,
+    finalBestOf: 5,
+    bracketReset: false,
+    mode: "auto",
+  };
+
+  const teamIds = teams.map((t) => t.id);
+  const groups = teamIds.length >= 2 ? createGroupsForTeams(groupConfig, teamIds) : [];
+  const groupMatches = teamIds.length >= 2 ? buildPhaseMatches(groupConfig, teamIds, groups) : [];
+
+  return [
+    {
+      id: uid(),
+      name: "Fase de Grupos",
+      kind: "groups",
+      config: groupConfig,
+      groups,
+      matches: groupMatches,
+      seededTeamIds: teamIds,
+      advanceCount: groupCount * advancePerGroup,
+    },
+    {
+      id: uid(),
+      name: "Playoffs (Mata-Mata)",
+      kind: "bracket",
+      config: playoffConfig,
+      matches: [],
+      seededTeamIds: [],
+    },
+  ];
+}
 
 export function isIntercontinentalChampName(name?: string): boolean {
   return /copa intercontinental/i.test(name ?? "");
@@ -1421,6 +1750,10 @@ export function pickInternationalTeams(
       seenNames.add(t.name.toLowerCase().trim());
       picked.push(t);
     }
+  } else if (def.id === "demacia-cup") {
+    // 🛡️ DEMACIA CUP: Piores times do split de cada liga seguindo o Hall da Fama (#1: 5 → #6: 1)
+    const { teams: demaciaTeams } = pickDemaciaCupTeams(allChampionships, career);
+    return demaciaTeams;
   } else if (def.id === "worlds") {
     // 🏆 WORLDS: Vagas dinâmicas por região do Hall da Fama + bônus de +1 vaga ao campeão do MSI!
     const officialRanking = getOfficialRegionRanking(career, "lol");
@@ -1684,6 +2017,27 @@ export function buildChampionshipFromCircuitDef(
   const teams = pickInternationalTeams(existingChampionships, def, career);
   const fullName = `${def.name} ${year}`;
 
+  if (def.id === "demacia-cup") {
+    const venue = pickInternationalHost(fullName, "lol", `${year}`, career);
+    return {
+      id: uid(),
+      name: fullName,
+      game: "lol",
+      region: "Internacional",
+      season: `${year}`,
+      logo: def.logo,
+      accentColor: def.accentColor,
+      teams,
+      phases: buildDemaciaCupPhases(teams),
+      countsTowardsRanking: true,
+      internationalLevel: def.level,
+      isInternational: true,
+      scheduledMonth: def.month,
+      ...venue,
+      updatedAt: Date.now(),
+    };
+  }
+
   if (def.id === "global-open-64") {
     const venue = pickInternationalHost(fullName, "lol", `${year}`, career);
     return {
@@ -1926,13 +2280,33 @@ export function ensureDefaultLoLInternationalChampionships(
     );
 
     if (existingIdx >= 0) {
-      const cur = result[existingIdx];
+      let cur = result[existingIdx];
       if (careerHistory.length > 0) {
-        result[existingIdx] = {
+        cur = {
           ...cur,
           history: mergeHistoryLists(cur.history, careerHistory),
         };
       }
+      // Demacia Cup: se ainda estiver vazia e sem jogos disputados, puxa automaticamente os piores de cada liga
+      if (
+        def.id === "demacia-cup" &&
+        cur.teams.length === 0 &&
+        !cur.phases.some((p) => p.matches.some((m) => Boolean(m.winnerId)))
+      ) {
+        const { teams: autoPulled } = pickDemaciaCupTeams(result, career);
+        if (autoPulled.length >= 2) {
+          cur = {
+            ...cur,
+            teams: autoPulled,
+            phases: buildDemaciaCupPhases(autoPulled),
+            logo: cur.logo || def.logo,
+            accentColor: cur.accentColor || def.accentColor,
+            internationalLevel: cur.internationalLevel ?? def.level,
+            isInternational: true,
+          };
+        }
+      }
+      result[existingIdx] = cur;
       continue;
     }
 
@@ -1940,14 +2314,19 @@ export function ensureDefaultLoLInternationalChampionships(
 
     // Cria o torneio internacional oficial configurado, pronto para o usuário puxar os times
     const fullName = `${def.name} ${year}`;
-    const phases: Phase[] = def.buildPhases().map((p) => ({
-      id: uid(),
-      name: p.name,
-      kind: p.kind,
-      config: adaptPlayoffConfig(p.config, 0),
-      matches: [],
-      seededTeamIds: [],
-    }));
+    const autoDemaciaTeams =
+      def.id === "demacia-cup" ? pickDemaciaCupTeams(result, career).teams : [];
+    const phases: Phase[] =
+      def.id === "demacia-cup"
+        ? buildDemaciaCupPhases(autoDemaciaTeams)
+        : def.buildPhases().map((p) => ({
+            id: uid(),
+            name: p.name,
+            kind: p.kind,
+            config: adaptPlayoffConfig(p.config, 0),
+            matches: [],
+            seededTeamIds: [],
+          }));
     const venue = pickInternationalHost(fullName, "lol", `${year}`, career);
     const created: Championship = {
       id: uid(),
@@ -1957,7 +2336,7 @@ export function ensureDefaultLoLInternationalChampionships(
       season: `${year}`,
       logo: def.logo,
       accentColor: def.accentColor,
-      teams: [],
+      teams: autoDemaciaTeams,
       phases,
       countsTowardsRanking: def.id !== "world-cup",
       internationalLevel: def.level,
@@ -1965,7 +2344,10 @@ export function ensureDefaultLoLInternationalChampionships(
       scheduledMonth: def.month,
       history: careerHistory,
       ...venue,
-      updatedAt: def.id === "intercontinental" ? Date.now() + 1000 : Date.now() - lolChamps.length,
+      updatedAt:
+        def.id === "intercontinental" || def.id === "demacia-cup"
+          ? Date.now() + 1000
+          : Date.now() - lolChamps.length,
     };
     result.push(created);
   }

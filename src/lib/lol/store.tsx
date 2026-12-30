@@ -89,13 +89,16 @@ import {
   ANNUAL_CIRCUIT,
   advanceInternationalEdition,
   buildCopaGlobalClubCupPhases,
+  buildDemaciaCupPhases,
   buildIntercontinentalPhases,
   buildThreeStageSwissPhases,
   classifyIntercontinentalContinent,
   ensureDefaultLoLInternationalChampionships,
   isCopaGlobalChampName,
+  isDemaciaCupChampName,
   isIntercontinentalChampName,
   isThreeStageSwissFormat,
+  pickDemaciaCupTeams,
   pickInternationalTeams,
   populateIntercontinentalWorldPhase,
   resolveIntercontinentalRegion,
@@ -251,7 +254,7 @@ export function detectInternationalLevel(c: Championship): InternationalLevel {
   if (/worlds?|mundial|msi/i.test(name)) return "major";
   if (
     c.isInternational === true ||
-    /first\s*stand|kickoff|rift\s*rivals|supercopa|global\s*masters|desafiante/i.test(name) ||
+    /first\s*stand|kickoff|demacia|rift\s*rivals|supercopa|global\s*masters|desafiante/i.test(name) ||
     isInternationalChamp(c)
   ) {
     return "minor";
@@ -1429,6 +1432,8 @@ interface StoreCtx {
   seedCopaGlobalFromRanking: (championshipId: string) => number;
   /** Puxa os 6 campeões continentais (LCK, LPL, LCP, CBLOL, LCS, LEC) para a Copa Intercontinental. */
   seedIntercontinentalFromChampions: (championshipId: string) => number;
+  /** Identifica e puxa automaticamente os piores times do split de cada liga local para a Demacia Cup (seguindo vagas do Hall da Fama). */
+  seedDemaciaCupFromWorstTeams: (championshipId: string) => { count: number; summary: string };
   /** Converte o CBLOL para o formato de 2 Conferências (Norte × Sul), encerrando a Série B e o rebaixamento. */
   convertCblolToConferences: (championshipId: string, partnerTeamNames?: string[]) => void;
   /** Alterna um clube entre Equipe Parceira (200M/ano · vaga protegida) e Equipe Aberta. */
@@ -5464,7 +5469,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setChampionships((prev) => {
       const c = prev.find((x) => x.id === championshipId);
       if (!c) return prev;
-      const next = advanceInternationalEdition(c);
+      const nextBase = advanceInternationalEdition(c);
+      let next = nextBase;
+      if ((c.game ?? "lol") === "lol" && isDemaciaCupChampName(nextBase.name)) {
+        const { teams: demaciaTeams } = pickDemaciaCupTeams(prev, careerRef.current);
+        if (demaciaTeams.length >= 2) {
+          next = ensureTeamLogos(
+            ensureTeamRosters({
+              ...nextBase,
+              teams: demaciaTeams,
+              phases: buildDemaciaCupPhases(demaciaTeams),
+              internationalLevel: "minor",
+              isInternational: true,
+            }),
+          );
+        }
+      }
       ok = true;
       return prev.map((item) => (item.id === championshipId ? next : item));
     });
@@ -6149,6 +6169,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }),
       );
       return qualified.length;
+    },
+    [],
+  );
+
+  const seedDemaciaCupFromWorstTeams = useCallback<StoreCtx["seedDemaciaCupFromWorstTeams"]>(
+    (championshipId) => {
+      const { teams: worstTeams, breakdown } = pickDemaciaCupTeams(
+        championshipsRef.current,
+        careerRef.current,
+      );
+      if (worstTeams.length < 2) {
+        return { count: 0, summary: "" };
+      }
+      const nextPhases = buildDemaciaCupPhases(worstTeams);
+      setChampionships((prev) =>
+        prev.map((c) => {
+          if (c.id !== championshipId) return c;
+          return ensureTeamLogos(
+            ensureTeamRosters({
+              ...c,
+              teams: worstTeams,
+              phases: nextPhases,
+              internationalLevel: "minor",
+              isInternational: true,
+              scheduledMonth: c.scheduledMonth ?? 11,
+              updatedAt: Date.now(),
+            }),
+          );
+        }),
+      );
+      const summary = breakdown
+        .filter((b) => b.pulled.length > 0)
+        .map((b) => `#${b.rank} ${b.region} (${b.pulled.length})`)
+        .join(" · ");
+      return { count: worstTeams.length, summary };
     },
     [],
   );
@@ -7434,6 +7489,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       advanceInternationalEdition: advanceInternationalEditionCallback,
       seedCopaGlobalFromRanking,
       seedIntercontinentalFromChampions,
+      seedDemaciaCupFromWorstTeams,
       convertCblolToConferences,
       togglePartnerTeam,
       replaceNonPartnerWithGlobalApplicant,
@@ -7531,6 +7587,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       advanceInternationalEditionCallback,
       seedCopaGlobalFromRanking,
       seedIntercontinentalFromChampions,
+      seedDemaciaCupFromWorstTeams,
       convertCblolToConferences,
       togglePartnerTeam,
       replaceNonPartnerWithGlobalApplicant,
