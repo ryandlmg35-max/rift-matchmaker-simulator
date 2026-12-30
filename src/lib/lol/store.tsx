@@ -2171,7 +2171,8 @@ function patchChampionshipLogo(c: Championship): Championship {
   if (
     (detected?.id === "Major" ||
       detected?.id === "DemaciaCup" ||
-      detected?.id === "FirstStand") &&
+      detected?.id === "FirstStand" ||
+      detected?.id === "Intercontinental") &&
     c.logo !== detected.logo
   ) {
     return { ...c, logo: detected.logo };

@@ -806,7 +806,7 @@ function CreatePage() {
                         {
                           name: "Copa Intercontinental",
                           region: "Internacional",
-                          logo: OFFICIAL_REGION_LOGOS.SuperCup,
+                          logo: OFFICIAL_REGION_LOGOS.Intercontinental,
                           accentColor: "#f59e0b",
                           internationalLevel: "major",
                         },

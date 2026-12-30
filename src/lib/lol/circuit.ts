@@ -478,7 +478,7 @@ export const ANNUAL_CIRCUIT: CircuitEventDef[] = [
     month: 12, // Dezembro (Fechamento do ano pós-Worlds)
     level: "major",
     accentColor: "#f59e0b",
-    logo: OFFICIAL_REGION_LOGOS.SuperCup,
+    logo: OFFICIAL_REGION_LOGOS.Intercontinental,
     category: "major",
     cycle: 3,
     qualifiesFrom: "Playoffs Continentais: Américas (4) · Ásia (4) · Europa (4) → Mundial (6)",
