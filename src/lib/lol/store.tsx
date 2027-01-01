@@ -140,6 +140,7 @@ import {
 import {
   applyCoachMatchOutcome,
   capCoachToMaxOvr,
+  deduplicateChampionshipCoaches,
   ensureTeamCoach,
   generateCoach,
 } from "./coaches";
@@ -1503,10 +1504,19 @@ function ensureTeamRosters(c: Championship): Championship {
     });
     return changed ? mapped : list;
   };
+  const usedCoachNames = new Set<string>(
+    [...c.teams, ...(c.serieB?.teams ?? [])]
+      .map((t) => t.headCoach?.name?.trim().toLowerCase())
+      .filter((x): x is string => Boolean(x)),
+  );
   const fix = (t: Team): Team => {
     const isLoL = (c.game ?? "lol") === "lol";
     const resolveCoach = (baseTeam: Team): HeadCoach | undefined =>
-      isLoL ? (baseTeam.headCoach ? capCoachToMaxOvr(baseTeam.headCoach) : ensureTeamCoach(baseTeam, c.region)) : baseTeam.headCoach;
+      isLoL
+        ? baseTeam.headCoach
+          ? capCoachToMaxOvr(baseTeam.headCoach)
+          : ensureTeamCoach(baseTeam, c.region, usedCoachNames)
+        : baseTeam.headCoach;
     if (t.manualRoster) {
       const nextR = capList(t.roster);
       const nextA = capList(t.academyRoster);
@@ -2406,9 +2416,11 @@ function load(): Championship[] {
     try {
       const savedCareer = loadCareer();
       const controlledName = savedCareer.controlledClub?.teamName;
-      return sanitizeLegacyClonedRosters(migrated)
-        .map(deduplicateChampionshipRosters)
-        .map((c) => ensureCompleteChampionshipRosters(c, controlledName));
+      return deduplicateChampionshipCoaches(
+        sanitizeLegacyClonedRosters(migrated)
+          .map(deduplicateChampionshipRosters)
+          .map((c) => ensureCompleteChampionshipRosters(c, controlledName)),
+      );
     } catch {
       return migrated;
     }

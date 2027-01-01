@@ -175,26 +175,56 @@ const GENERATED_COACH_NAMES: Record<string, string[]> = {
   BR: [
     "RafaK", "Mendes", "Cavalcanti", "Borges", "Vianna", "Lacerda",
     "Tavares", "Ferreira", "Siqueira", "Pacheco", "Nogueira", "Kauan",
+    "Zekao", "Frota", "Bittencourt", "Almeida", "Rezende", "Peixoto",
+    "Duarte", "Ribeiro", "Barreto", "Campos", "Oliveira", "Soares",
+    "Montenegro", "Braga", "Moraes", "Sampaio", "Nunes", "Guedes",
+    "Valente", "Caldas", "Prado", "Rangel", "Azevedo", "Teixeira",
+    "Bastos", "Varela", "Queiroz", "Serrano", "Macedo", "Camargo",
   ],
   KR: [
     "Hoon", "Minjae", "Seung", "Jisoo", "Donghyun", "Kyu",
     "Taewoo", "Jaehoon", "Sangmin", "Hyunwoo", "Wook", "Jin",
+    "Sungho", "Youngmin", "Doyoon", "Seojun", "Jihoon", "Hyuk",
+    "Beomseok", "Kwangho", "Minseok", "Yoonho", "Jaewoo", "Taehyun",
+    "Gunwoo", "Seokjin", "Chulsoo", "Byungho", "Daehyun", "Eunho",
+    "Haneul", "Inseok", "Junhyuk", "Kyungmin", "Myungho", "Namsu",
+    "Sangwoo", "Sihyun", "Sungmin", "Woosung", "Yeongjae", "Yujin",
   ],
   CN: [
     "ChenWei", "LinFeng", "Zhou", "HaoRan", "Ming", "YuZe",
     "KaiWen", "Tian", "ZhiYuan", "BoWen", "Rui", "Song",
+    "JianGuo", "WeiMing", "HaoTian", "JunJie", "ZiHao", "Cheng",
+    "PengFei", "XiangYu", "YuHao", "JiaMing", "DongLiang", "WenTao",
+    "ShuHao", "Lei", "Qiang", "Nan", "Fan", "BinHao",
+    "YongHui", "Zhe", "Chao", "Heng", "Kun", "Luo",
+    "Mo", "Qian", "Shen", "Xuan", "Yan", "Zheng",
   ],
   EU: [
     "Soren", "Lukas", "Matteo", "Kacper", "Henrik", "Benoit",
     "Mikel", "Tomasz", "Viktor", "Anders", "Niels", "Clement",
+    "Jonas", "Florian", "Diogo", "Rasmus", "Emil", "Bastien",
+    "Sergio", "Jakub", "Patrik", "Simon", "Olivier", "Martin",
+    "Giacomo", "Tiago", "Alek", "Marek", "Damian", "Niklas",
+    "Kasper", "Thibault", "Lorenzo", "Stefan", "Javi", "Kilian",
+    "Arnaud", "Filip", "Bram", "Vasco", "Darius", "Sander",
   ],
   US: [
     "Cole", "Grant", "Hollis", "Trevor", "Blake", "Caleb",
     "Derek", "Nolan", "Reid", "Garrett", "Miles", "Bryce",
+    "Owen", "Kellan", "Wyatt", "Logan", "Gavin", "Tanner",
+    "Wesley", "Devon", "Carson", "Ethan", "Mason", "Parker",
+    "Hunter", "Colton", "Spencer", "Dylan", "Bret", "Cody",
+    "Aidan", "Chase", "Kyler", "Jared", "Brock", "Jace",
+    "Austin", "Liam", "Toby", "Gage", "Shane", "Drew",
   ],
   TW: [
     "WeiLin", "Kaito", "Renji", "Minh", "Huy", "YuChen",
     "Haruto", "Takumi", "Duc", "PoWei", "Kenji", "Tuan",
+    "ChihWei", "Khang", "Sora", "Daiki", "ChiaHao", "Long",
+    "Phuc", "Yuta", "Ryota", "TzuHao", "Nam", "Kiet",
+    "Shun", "Kenta", "MingHao", "HaoYu", "Quan", "Taro",
+    "KuanYu", "Viet", "Naoki", "Riku", "Yen", "Binh",
+    "Kazuki", "JunYu", "Thanh", "Hiro", "YuTing", "An",
   ],
 };
 
@@ -246,22 +276,42 @@ export function capCoachToMaxOvr(coach: HeadCoach): HeadCoach {
   };
 }
 
-function buildCoachAttrs(baseOvr: number, style: CoachStyleId, seed: number): HeadCoach["attrs"] {
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildCoachAttrs(baseOvr: number, style: CoachStyleId, seedKey: string): HeadCoach["attrs"] {
   const ovr = clampPlayerAttr(Math.max(NEW_PLAYER_BASE_OVR, baseOvr));
-  const jitter = (shift: number) => ((seed >> shift) % 7) - 3; // -3..+3
+  const jitter = (attr: string) => (hashStr(`coach-attr:${seedKey}:${attr}`) % 11) - 5; // -5..+5
   return {
-    draft: clampPlayerAttr(ovr + (style === "draft_genius" ? 5 : 0) + jitter(0)),
-    macro: clampPlayerAttr(ovr + (style === "macro_master" ? 5 : 0) + jitter(3)),
-    development: clampPlayerAttr(ovr + (style === "talent_developer" ? 6 : 0) + jitter(6)),
-    leadership: clampPlayerAttr(ovr + (style === "clutch_motivator" ? 5 : 0) + jitter(9)),
+    draft: clampPlayerAttr(ovr + (style === "draft_genius" ? 7 : 0) + jitter("draft")),
+    macro: clampPlayerAttr(ovr + (style === "macro_master" ? 7 : 0) + jitter("macro")),
+    development: clampPlayerAttr(ovr + (style === "talent_developer" ? 8 : 0) + jitter("dev")),
+    leadership: clampPlayerAttr(ovr + (style === "clutch_motivator" ? 7 : 0) + jitter("lead")),
   };
 }
 
+/**
+ * Busca o técnico real de um clube usando comparação exata de tag ou limites de palavra
+ * (evitando colisões de substring como "al" -> Imperial/Talon/Vitality ou "ig" -> Dignitas).
+ */
 function findRealCoachForTeam(teamName: string, teamTag?: string): RealCoachSeed | undefined {
   const n = teamName.trim().toLowerCase();
   const tag = (teamTag ?? "").trim().toLowerCase();
+  if (!n && !tag) return undefined;
+
   return REAL_HEAD_COACHES.find((c) =>
-    c.teamKeys.some((k) => n.includes(k) || (tag && tag === k)),
+    c.teamKeys.some((rawKey) => {
+      const k = rawKey.trim().toLowerCase();
+      if (!k) return false;
+      if (tag && tag === k) return true;
+      // Chaves curtas (<= 2 caracteres, ex.: "al", "ig", "ns", "th", "sk", "u") só casam com tag exata ou nome exato
+      if (k.length <= 2) return n === k;
+      // Demais chaves só casam por palavra inteira (ex.: "red" não casa com "Nongshim RedForce")
+      if (k === "red" && n.includes("redforce")) return false;
+      const re = new RegExp(`(?:^|[^a-z0-9])${escapeRegex(k)}(?:$|[^a-z0-9])`, "i");
+      return re.test(n);
+    }),
   );
 }
 
@@ -282,29 +332,50 @@ export function generateCoach(params: {
   teamName?: string;
 }): HeadCoach {
   const country = params.preferredCountry ?? coachCountryForRegion(params.region);
-  const h = hashStr(`gen-coach:${params.seedKey}:${params.teamName ?? ""}`);
-  const style = params.preferredStyle ?? ALL_STYLES[h % ALL_STYLES.length];
-  const age = params.preferredAge ?? 27 + ((h >> 4) % 12); // 27–38 anos
+  const fullSeed = `${params.seedKey}:${params.teamName ?? ""}:${country}`;
+  const hName = hashStr(`gen-coach-name:${fullSeed}`);
+  const hStyle = hashStr(`gen-coach-style:${fullSeed}`);
+  const hAge = hashStr(`gen-coach-age:${fullSeed}`);
+  const hOvr = hashStr(`gen-coach-ovr:${fullSeed}`);
+  const hContract = hashStr(`gen-coach-contract:${fullSeed}`);
+  const style = params.preferredStyle ?? ALL_STYLES[hStyle % ALL_STYLES.length];
+  const age = params.preferredAge ?? 27 + (hAge % 15); // 27–41 anos
 
   let chosenName = params.preferredName?.trim();
+  if (chosenName && params.usedNames?.has(chosenName.toLowerCase()) && !params.real) {
+    chosenName = undefined;
+  }
   if (!chosenName) {
     const pool = GENERATED_COACH_NAMES[country] ?? GENERATED_COACH_NAMES.BR;
-    for (let attempt = 0; attempt < pool.length * 2; attempt++) {
-      const base = pool[(h + attempt) % pool.length];
-      const candidate = attempt < pool.length ? base : `${base} ${["Jr", "Pro", "Sensei", "V"][attempt % 4]}`;
+    const allPools = Object.values(GENERATED_COACH_NAMES).flat();
+    for (let attempt = 0; attempt < pool.length; attempt++) {
+      const candidate = pool[(hName + attempt) % pool.length];
       if (!params.usedNames?.has(candidate.toLowerCase())) {
         chosenName = candidate;
         break;
       }
     }
-    if (!chosenName) chosenName = `Coach_${(h % 900) + 100}`;
+    if (!chosenName) {
+      for (let attempt = 0; attempt < allPools.length; attempt++) {
+        const candidate = allPools[(hName + attempt) % allPools.length];
+        if (!params.usedNames?.has(candidate.toLowerCase())) {
+          chosenName = candidate;
+          break;
+        }
+      }
+    }
+    if (!chosenName) {
+      let suffix = (hName % 89) + 11;
+      while (params.usedNames?.has(`coach_${suffix}`.toLowerCase())) suffix++;
+      chosenName = `${pool[hName % pool.length]}_${suffix}`;
+    }
   }
   params.usedNames?.add(chosenName.toLowerCase());
 
   const eraBase = Math.max(NEW_PLAYER_BASE_OVR, Math.round(params.baseOverall ?? NEW_PLAYER_BASE_OVR));
-  const jitterOvr = ((h >> 8) % 9) - 2; // -2..+6 (sempre >= 100)
+  const jitterOvr = (hOvr % 9) - 2; // -2..+6 (sempre >= 100)
   const targetOvr = clampPlayerAttr(Math.max(NEW_PLAYER_BASE_OVR, eraBase + jitterOvr));
-  const attrs = buildCoachAttrs(targetOvr, style, h);
+  const attrs = buildCoachAttrs(targetOvr, style, `${fullSeed}:${chosenName}`);
 
   return {
     id: coachId(`${chosenName}:${params.seedKey}`),
@@ -316,7 +387,7 @@ export function generateCoach(params: {
     titles: 0,
     wins: 0,
     losses: 0,
-    contractSplits: 2 + (h % 3),
+    contractSplits: 2 + (hContract % 3),
     salary: getCoachSalaryFromOvr(targetOvr),
     teamHistory: params.teamName ? [params.teamName] : [],
     real: params.real,
@@ -328,7 +399,11 @@ export function generateCoach(params: {
  * Em saves antigos (ex.: ano 2060 com elencos OVR 300+), calibra o coach inicial
  * ao patamar do elenco do clube para manter equilíbrio imediato.
  */
-export function ensureTeamCoach(team: Team, fallbackRegion?: string): HeadCoach {
+export function ensureTeamCoach(
+  team: Team,
+  fallbackRegion?: string,
+  usedNames?: Set<string>,
+): HeadCoach {
   if (team.headCoach) return capCoachToMaxOvr(team.headCoach);
 
   const starters = pickStarters(team.roster ?? []);
@@ -339,11 +414,12 @@ export function ensureTeamCoach(team: Team, fallbackRegion?: string): HeadCoach 
   const calibratedBase = Math.max(NEW_PLAYER_BASE_OVR, Math.round(rosterAvg));
 
   const realSeed = findRealCoachForTeam(team.name, team.tag);
-  if (realSeed) {
+  if (realSeed && !usedNames?.has(realSeed.name.toLowerCase())) {
     return generateCoach({
       region: team.region || fallbackRegion,
       seedKey: `real:${team.name}`,
       baseOverall: calibratedBase,
+      usedNames,
       preferredName: realSeed.name,
       preferredCountry: realSeed.country,
       preferredStyle: realSeed.style,
@@ -357,8 +433,124 @@ export function ensureTeamCoach(team: Team, fallbackRegion?: string): HeadCoach 
     region: team.region || fallbackRegion,
     seedKey: `team:${team.name}:${team.tag}`,
     baseOverall: calibratedBase,
+    usedNames,
     preferredName: team.coach?.trim() || undefined,
     teamName: team.name,
+  });
+}
+
+/**
+ * Higieniza saves antigos de LoL garantindo que CLUBES DIFERENTES nunca compartilhem
+ * o mesmo Head Coach (ex.: bug antigo de substring que dava `Tabe` para Imperial/Talon/Vitality
+ * e `Maokai` para Dignitas). Mantém o mesmo técnico para o mesmo clube entre liga local e internacionais.
+ */
+export function deduplicateChampionshipCoaches(championships: Championship[]): Championship[] {
+  const realOwnerByCoachName = new Map<string, string>();
+  for (const seed of REAL_HEAD_COACHES) {
+    realOwnerByCoachName.set(seed.name.trim().toLowerCase(), seed.teamKeys[0]);
+  }
+
+  // Primeiro: escolhe 1 técnico legítimo único por clube (priorizando donos reais)
+  const usedCoachNames = new Set<string>();
+  const coachByClub = new Map<string, HeadCoach>();
+
+  const clubCandidates: Array<{ clubKey: string; team: Team; region?: string }> = [];
+  const seenClubs = new Set<string>();
+  for (const c of championships) {
+    if ((c.game ?? "lol") !== "lol") continue;
+    for (const t of [...c.teams, ...(c.serieB?.teams ?? [])]) {
+      const clubKey = t.name.trim().toLowerCase();
+      if (!clubKey || seenClubs.has(clubKey)) continue;
+      seenClubs.add(clubKey);
+      clubCandidates.push({ clubKey, team: t, region: t.region || c.region });
+    }
+  }
+
+  // Ordena para que donos reais reivindiquem seus próprios coaches primeiro
+  clubCandidates.sort((a, b) => {
+    const ra = findRealCoachForTeam(a.team.name, a.team.tag) ? 0 : 1;
+    const rb = findRealCoachForTeam(b.team.name, b.team.tag) ? 0 : 1;
+    return ra - rb || a.clubKey.localeCompare(b.clubKey);
+  });
+
+  for (const { clubKey, team, region } of clubCandidates) {
+    const existing = team.headCoach ? capCoachToMaxOvr(team.headCoach) : null;
+    if (existing) {
+      const cNameKey = existing.name.trim().toLowerCase();
+      const matchedReal = findRealCoachForTeam(team.name, team.tag);
+      const isWrongRealClone =
+        realOwnerByCoachName.has(cNameKey) &&
+        (!matchedReal || matchedReal.name.trim().toLowerCase() !== cNameKey);
+
+      if (!usedCoachNames.has(cNameKey) && !isWrongRealClone) {
+        usedCoachNames.add(cNameKey);
+        coachByClub.set(clubKey, existing);
+        continue;
+      }
+    }
+
+    // Sem coach ou duplicado/clonado de outro clube: gera um técnico único calibrado ao elenco do clube
+    const starters = pickStarters(team.roster ?? []);
+    const rosterAvg =
+      starters.length > 0
+        ? starters.reduce((s, p) => s + playerOverall(p), 0) / starters.length
+        : existing
+          ? coachOverall(existing)
+          : NEW_PLAYER_BASE_OVR;
+    const calibratedBase = Math.max(NEW_PLAYER_BASE_OVR, Math.round(rosterAvg));
+
+    const realSeed = findRealCoachForTeam(team.name, team.tag);
+    const uniqueCoach =
+      realSeed && !usedCoachNames.has(realSeed.name.trim().toLowerCase())
+        ? generateCoach({
+            region,
+            seedKey: `real:${team.name}`,
+            baseOverall: calibratedBase,
+            usedNames: usedCoachNames,
+            preferredName: realSeed.name,
+            preferredCountry: realSeed.country,
+            preferredStyle: realSeed.style,
+            preferredAge: realSeed.age,
+            real: true,
+            teamName: team.name,
+          })
+        : generateCoach({
+            region,
+            seedKey: `dedup:${team.name}:${team.tag}:${usedCoachNames.size}`,
+            baseOverall: calibratedBase,
+            usedNames: usedCoachNames,
+            teamName: team.name,
+          });
+    coachByClub.set(clubKey, uniqueCoach);
+  }
+
+  // Aplica o mapa único de volta em todos os times de LoL (sem tocar em CS2!)
+  const applyFix = (t: Team): Team => {
+    const clubKey = t.name.trim().toLowerCase();
+    const resolved = coachByClub.get(clubKey);
+    if (!resolved) return t;
+    if (
+      t.headCoach &&
+      t.headCoach.id === resolved.id &&
+      t.headCoach.name === resolved.name &&
+      t.coach === resolved.name
+    ) {
+      return t;
+    }
+    return {
+      ...t,
+      coach: resolved.name,
+      headCoach: resolved,
+    };
+  };
+
+  return championships.map((c) => {
+    if ((c.game ?? "lol") !== "lol") return c;
+    return {
+      ...c,
+      teams: c.teams.map(applyFix),
+      serieB: c.serieB ? { ...c.serieB, teams: c.serieB.teams.map(applyFix) } : c.serieB,
+    };
   });
 }
 

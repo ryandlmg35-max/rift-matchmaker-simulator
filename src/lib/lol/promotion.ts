@@ -1382,6 +1382,11 @@ export function buildNextSplitWithGlobalMarket(
   const retirementNews: TransferNews[] = [];
   const newRetiredRecords: RetiredPlayerRecord[] = [];
 
+  const usedCoachNames = new Set<string>(
+    [...teamA, ...(teamB ?? [])]
+      .map((t) => t.headCoach?.name?.trim().toLowerCase())
+      .filter((x): x is string => Boolean(x)),
+  );
   const usedIgns = new Set<string>(
     collectRetiredIgns([c, ...(allChampionships ?? [])], (c.game ?? "lol") as GameId),
   );
@@ -1622,6 +1627,7 @@ export function buildNextSplitWithGlobalMarket(
         madePlayoffs,
         relegated: relegatedIds.has(t.id),
         leagueAvgOvr,
+        usedCoachNames,
       });
       nextHeadCoach = coachEvo.coach;
       if (coachEvo.news) retirementNews.push(coachEvo.news);
@@ -1795,6 +1801,11 @@ export function processCompletedSplitOffseason(
   const retirementNews: TransferNews[] = [];
   const newRetiredRecords: RetiredPlayerRecord[] = [];
 
+  const usedCoachNames = new Set<string>(
+    [...c.teams, ...(c.serieB?.teams ?? [])]
+      .map((t) => t.headCoach?.name?.trim().toLowerCase())
+      .filter((x): x is string => Boolean(x)),
+  );
   const usedIgns = new Set<string>(
     collectRetiredIgns([c, ...(allChampionships ?? [])], game),
   );
@@ -1989,6 +2000,7 @@ export function processCompletedSplitOffseason(
         madePlayoffs,
         relegated: false,
         leagueAvgOvr,
+        usedCoachNames,
       });
       nextHeadCoach = coachEvo.coach;
       if (coachEvo.news) retirementNews.push(coachEvo.news);

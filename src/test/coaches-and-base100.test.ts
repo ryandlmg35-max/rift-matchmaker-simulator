@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HeadCoach, Player, Team } from "@/lib/lol/types";
+import type { Championship, HeadCoach, Player, Team } from "@/lib/lol/types";
 import {
   effectiveRating,
   evolveRoster,
@@ -14,6 +14,7 @@ import {
   applyCoachMatchOutcome,
   coachDevelopmentBonus,
   coachOverall,
+  deduplicateChampionshipCoaches,
   ensureTeamCoach,
   evolveTeamCoach,
   generateCoach,
@@ -275,5 +276,75 @@ describe("Base-100 new players & Head Coach system (as impactful as a player)", 
     const gen = generateCoach({ region: "CBLOL", seedKey: "fair:1" });
     expect(coachOverall(gen)).toBeGreaterThanOrEqual(NEW_PLAYER_BASE_OVR);
     expect(coachOverall(gen)).toBeLessThanOrEqual(MAX_PLAYER_OVR);
+  });
+
+  it("evita colisões de substring em coaches reais e deduplica saves antigos preservando donos legítimos", () => {
+    const al = ensureTeamCoach({ id: "al", name: "Anyone's Legend", tag: "AL", region: "LPL", game: "lol" }, "LPL");
+    const imperial = ensureTeamCoach({ id: "imp", name: "Imperial Esports", tag: "IMP", region: "CBLOL", game: "lol" }, "CBLOL");
+    const talon = ensureTeamCoach({ id: "psg", name: "PSG Talon", tag: "PSG", region: "LCP", game: "lol" }, "LCP");
+    const vitality = ensureTeamCoach({ id: "vit", name: "Team Vitality", tag: "VIT", region: "LEC", game: "lol" }, "LEC");
+    const dignitas = ensureTeamCoach({ id: "dig", name: "Dignitas", tag: "DIG", region: "LCS", game: "lol" }, "LCS");
+    const nongshim = ensureTeamCoach({ id: "ns", name: "Nongshim RedForce", tag: "NS", region: "LCK", game: "lol" }, "LCK");
+
+    expect(al.name).toBe("Tabe");
+    expect(imperial.name).not.toBe("Tabe");
+    expect(talon.name).toBe("CorGi");
+    expect(vitality.name).toBe("Mac");
+    expect(dignitas.name).toBe("Rigby");
+    expect(nongshim.name).toBe("Chelly");
+
+    // Simula save antigo corrompido com o mesmo coach `Tabe` clonado em 3 clubes diferentes + CS2 intocado
+    const clonedTabe = makeCoach("Tabe", 220, "draft_genius", 34);
+    const champs: Championship[] = [
+      {
+        id: "lpl",
+        name: "LPL",
+        game: "lol",
+        region: "LPL",
+        teams: [
+          { id: "al1", name: "Anyone's Legend", tag: "AL", region: "LPL", game: "lol", headCoach: clonedTabe, coach: "Tabe" },
+        ],
+        phases: [],
+      },
+      {
+        id: "cblol",
+        name: "CBLOL",
+        game: "lol",
+        region: "CBLOL",
+        teams: [
+          { id: "imp1", name: "Imperial Esports", tag: "IMP", region: "CBLOL", game: "lol", headCoach: clonedTabe, coach: "Tabe" },
+          { id: "cor1", name: "Corinthians Esports", tag: "COR", region: "CBLOL", game: "lol", headCoach: clonedTabe, coach: "Tabe" },
+        ],
+        phases: [],
+      },
+      {
+        id: "cs2",
+        name: "CS2 Major",
+        game: "cs2",
+        region: "Internacional",
+        teams: [{ id: "cs1", name: "FURIA", tag: "FUR", region: "SA", game: "cs2", coach: "guerri" }],
+        phases: [],
+      },
+    ];
+
+    const cleaned = deduplicateChampionshipCoaches(champs);
+    const alAfter = cleaned[0].teams[0].headCoach!;
+    const impAfter = cleaned[1].teams[0].headCoach!;
+    const corAfter = cleaned[1].teams[1].headCoach!;
+    expect(alAfter.name).toBe("Tabe");
+    expect(new Set([alAfter.name, impAfter.name, corAfter.name]).size).toBe(3);
+    expect(cleaned[2].teams[0].coach).toBe("guerri");
+
+    // 30 clubes gerados no mesmo pool -> 30 nomes únicos e estilos variados
+    const used = new Set<string>();
+    const generated = Array.from({ length: 30 }, (_, i) =>
+      ensureTeamCoach(
+        { id: `g-${i}`, name: `Org Custom ${i}`, tag: `O${i}`, region: "CBLOL", game: "lol" },
+        "CBLOL",
+        used,
+      ),
+    );
+    expect(new Set(generated.map((c) => c.name.toLowerCase())).size).toBe(30);
+    expect(new Set(generated.map((c) => c.style)).size).toBeGreaterThanOrEqual(4);
   });
 });
