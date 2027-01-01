@@ -1286,12 +1286,12 @@ export function TeamProfileDrawer({
     return 0;
   });
 
-  // Estatísticas calculadas
+  // Estatísticas calculadas (CareerTeam usa wins/losses/played; fallback para campos legados matchesWon/matchesLost)
   const rating = careerEntry?.rating ?? 50;
   const points = careerEntry?.points ?? 0;
-  const matchesWon = careerEntry?.matchesWon ?? 0;
-  const matchesLost = careerEntry?.matchesLost ?? 0;
-  const totalMatches = matchesWon + matchesLost;
+  const matchesWon = careerEntry?.wins ?? careerEntry?.matchesWon ?? 0;
+  const matchesLost = careerEntry?.losses ?? careerEntry?.matchesLost ?? 0;
+  const totalMatches = Math.max(careerEntry?.played ?? 0, matchesWon + matchesLost);
   const winRate = totalMatches > 0 ? Math.round((matchesWon / totalMatches) * 100) : 0;
 
   // Momentum no campeonato atual
