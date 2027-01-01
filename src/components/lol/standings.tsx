@@ -5,19 +5,19 @@ import { rankGroupStandings, type StandingsRow } from "@/lib/lol/generate";
 import { rosterStrength } from "@/lib/lol/players";
 import { isFranchiseTeam } from "@/lib/lol/promotion";
 import { computeGoldenRoads } from "@/lib/lol/golden-road";
+import { evaluateGroupMathematicalStatus } from "@/lib/lol/championship-standings";
 import { useStore } from "@/lib/lol/store";
 import { TeamLogo } from "./team-logo";
 import { TeamRosterInline } from "./team-roster-inline";
 
-function computeStandings(phase: Phase, group: Group): StandingsRow[] {
+function getGroupMatches(phase: Phase, group: Group) {
   const teamSet = new Set(group.teamIds);
-  const groupMatches = phase.matches.filter(
+  return phase.matches.filter(
     (m) =>
       m.groupId === group.id ||
       (m.groupId === "cross-conference" &&
         ((m.teamAId && teamSet.has(m.teamAId)) || (m.teamBId && teamSet.has(m.teamBId)))),
   );
-  return rankGroupStandings(group.teamIds, groupMatches);
 }
 
 export const StandingsTable = memo(function StandingsTable({
@@ -52,7 +52,17 @@ export const StandingsTable = memo(function StandingsTable({
     () => computeGoldenRoads(championships, teams[0]?.game ?? "lol").byTeam,
     [championships, teams],
   );
-  const rows = useMemo(() => computeStandings(phase, group), [phase, group]);
+  const groupMatches = useMemo(() => getGroupMatches(phase, group), [phase, group]);
+  const rows = useMemo(
+    () => rankGroupStandings(group.teamIds, groupMatches),
+    [group.teamIds, groupMatches],
+  );
+  const mathStatus = useMemo(() => {
+    const isRoundRobin =
+      phase.config?.kind === "groups" && phase.config.format !== "gsl";
+    if (!isRoundRobin || qualifySlots <= 0 || qualifySlots >= rows.length) return null;
+    return evaluateGroupMathematicalStatus(group.teamIds, rows, groupMatches, qualifySlots);
+  }, [phase.config, qualifySlots, rows, group.teamIds, groupMatches]);
   const teamById = useMemo(() => Object.fromEntries(teams.map((t) => [t.id, t])), [teams]);
   const relegateSet = useMemo(() => new Set(relegateTeamIds ?? []), [relegateTeamIds]);
   // Quantas vagas de rebaixamento pertencem a este grupo:
@@ -125,6 +135,15 @@ export const StandingsTable = memo(function StandingsTable({
               const isExpanded = expandedTeamId === r.teamId;
               const isQualifyCutoffRow = showQualifyCutoff && i === qualifySlots - 1;
               const showRelegateHeaderBefore = firstRelegateIdx > 0 && i === firstRelegateIdx;
+              const explicitStatus = classification?.[r.teamId];
+              const isMathQualified =
+                !explicitStatus && !!mathStatus?.qualified.has(r.teamId);
+              const isMathEliminated =
+                !explicitStatus && !!mathStatus?.eliminated.has(r.teamId);
+              const remGames = mathStatus?.remainingByTeam.get(r.teamId) ?? 0;
+              const maxWins = mathStatus?.maxWinsByTeam.get(r.teamId) ?? r.w;
+              const showQualifiedBadge = explicitStatus === "qualified" || isMathQualified;
+              const showEliminatedBadge = explicitStatus === "eliminated" || isMathEliminated;
 
               return (
                 <Fragment key={r.teamId}>
@@ -147,10 +166,10 @@ export const StandingsTable = memo(function StandingsTable({
                     className={`group cursor-pointer border-t border-white/[0.045] transition-colors ${
                       inQualify
                         ? "bg-gradient-to-r from-[#241d11]/90 via-[#1a1610]/75 to-[#10131b]/70 hover:from-[#2f2616] hover:via-[#221d14] hover:to-[#161a25]"
-                        : inRelegate
+                        : inRelegate || showEliminatedBadge
                           ? "bg-gradient-to-r from-[#261116]/85 via-[#1a1014]/70 to-[#10131b]/70 hover:from-[#32151c]"
                           : "bg-[#0f131b] even:bg-[#121620] hover:bg-white/[0.045]"
-                    }`}
+                    } ${isMathEliminated && !inRelegate ? "opacity-80" : ""}`}
                   >
                     <td className="py-2.5 pl-2.5 pr-1">
                       <div className="flex items-center gap-2.5">
@@ -158,7 +177,7 @@ export const StandingsTable = memo(function StandingsTable({
                           className={`h-6 w-[3px] shrink-0 rounded-full ${
                             inQualify
                               ? "bg-gradient-to-b from-[#f3d26a] to-[#c4962b]"
-                              : inRelegate
+                              : inRelegate || showEliminatedBadge
                                 ? "bg-gradient-to-b from-rose-400 to-rose-600"
                                 : "bg-white/10"
                           }`}
@@ -167,7 +186,7 @@ export const StandingsTable = memo(function StandingsTable({
                           className={`font-display text-base font-bold tabular-nums ${
                             inQualify
                               ? "text-[#e5bf52]"
-                              : inRelegate
+                              : inRelegate || showEliminatedBadge
                                 ? "text-rose-400"
                                 : "text-slate-400"
                           }`}
@@ -218,13 +237,27 @@ export const StandingsTable = memo(function StandingsTable({
                               Tier 2
                             </span>
                           ) : null}
-                          {classification?.[r.teamId] === "qualified" ? (
-                            <span className="ml-1 shrink-0 rounded border border-emerald-500/50 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-emerald-300">
+                          {showQualifiedBadge ? (
+                            <span
+                              className="ml-1 shrink-0 rounded border border-emerald-500/50 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-emerald-300"
+                              title={
+                                isMathQualified && remGames > 0
+                                  ? `Classificado matematicamente para o Top ${qualifySlots} (faltam ${remGames} jogo${remGames === 1 ? "" : "s"})`
+                                  : `Classificado para o Top ${qualifySlots}`
+                              }
+                            >
                               Classificado
                             </span>
                           ) : null}
-                          {classification?.[r.teamId] === "eliminated" ? (
-                            <span className="ml-1 shrink-0 rounded border border-rose-500/50 bg-rose-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-rose-400">
+                          {showEliminatedBadge ? (
+                            <span
+                              className="ml-1 shrink-0 rounded border border-rose-500/50 bg-rose-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-rose-400"
+                              title={
+                                isMathEliminated && remGames > 0
+                                  ? `Eliminado matematicamente — máx. ${maxWins}V possível (faltam ${remGames} jogo${remGames === 1 ? "" : "s"})`
+                                  : "Eliminado da disputa pelo Top " + qualifySlots
+                              }
+                            >
                               Eliminado
                             </span>
                           ) : null}

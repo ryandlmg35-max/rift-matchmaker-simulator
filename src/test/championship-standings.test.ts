@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { computeChampionshipRanking } from "../lib/lol/championship-standings";
-import type { Phase, Team } from "../lib/lol/types";
+import {
+  computeChampionshipRanking,
+  evaluateGroupMathematicalStatus,
+} from "../lib/lol/championship-standings";
+import { rankGroupStandings } from "../lib/lol/generate";
+import type { Match, Phase, Team } from "../lib/lol/types";
 
 function makeTeams(count: number): Team[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -366,5 +370,119 @@ describe("computeChampionshipRanking", () => {
     expect(byId.get("t1")?.status).toBe("alive");
     expect(byId.get("t2")?.status).toBe("alive");
     expect(byId.get("t3")?.status).toBe("alive");
+  });
+
+  it("identifica eliminação e classificação matemática em conferência de 10 times faltando 4 rodadas (Top 5)", () => {
+    // Reproduz o cenário do Grupo B com 14 jogos disputados e 4 restantes (R15..R18):
+    // #1 13-1, #2 11-3, #3 10-4, #4 9-5, #5 8-6, #6 7-7, #7 7-7, #8 4-10, #9 1-13, #10 0-14
+    const teamIds = Array.from({ length: 10 }, (_, i) => `b${i + 1}`);
+    const wins = [13, 11, 10, 9, 8, 7, 7, 4, 1, 0];
+    const matches: Match[] = [];
+    let mid = 0;
+
+    // Cria 14 partidas decididas por time (em jogos cross-conference/fictícios) e 4 em aberto cada
+    for (let i = 0; i < 10; i++) {
+      for (let w = 0; w < wins[i]; w++) {
+        matches.push({
+          id: `w-${mid++}`,
+          groupId: "cross-conference",
+          teamAId: teamIds[i],
+          teamBId: `ext-${i}-${w}`,
+          winnerId: teamIds[i],
+          scoreA: 2,
+          scoreB: 0,
+          bestOf: 3,
+        });
+      }
+      for (let l = 0; l < 14 - wins[i]; l++) {
+        matches.push({
+          id: `l-${mid++}`,
+          groupId: "cross-conference",
+          teamAId: teamIds[i],
+          teamBId: `extl-${i}-${l}`,
+          winnerId: `extl-${i}-${l}`,
+          scoreA: 0,
+          scoreB: 2,
+          bestOf: 3,
+        });
+      }
+    }
+    // 4 rodadas restantes intra-grupo (20 jogos abertos) -> aciona caminho para grupos grandes (> 10)
+    const pairs: Array<[number, number]> = [
+      [0, 1], [2, 3], [4, 5], [6, 7], [8, 9],
+      [0, 2], [1, 3], [4, 6], [5, 8], [7, 9],
+      [0, 3], [1, 4], [2, 6], [5, 7], [8, 9],
+      [0, 9], [1, 8], [2, 7], [3, 6], [4, 5],
+    ];
+    for (const [a, b] of pairs) {
+      matches.push({
+        id: `open-${mid++}`,
+        groupId: "gb",
+        teamAId: teamIds[a],
+        teamBId: teamIds[b],
+        winnerId: null,
+        bestOf: 3,
+      });
+    }
+
+    const rows = rankGroupStandings(teamIds, matches);
+    const status = evaluateGroupMathematicalStatus(teamIds, rows, matches, 5);
+
+    // #9 (1-13, máx 5V) e #10 (0-14, máx 4V) são eliminados matematicamente
+    expect(status.eliminated.has("b9")).toBe(true);
+    expect(status.eliminated.has("b10")).toBe(true);
+    expect(status.maxWinsByTeam.get("b9")).toBe(5);
+    expect(status.maxWinsByTeam.get("b10")).toBe(4);
+    expect(status.remainingByTeam.get("b9")).toBe(4);
+    // #1 (13-1) já está matematicamente classificado
+    expect(status.qualified.has("b1")).toBe(true);
+    // #5 (8-6) e #6 (7-7) ainda seguem vivos
+    expect(status.eliminated.has("b5")).toBe(false);
+    expect(status.eliminated.has("b6")).toBe(false);
+  });
+
+  it("detecta eliminação em grupo grande por confronto direto entre dois rivais empatados em maxW", () => {
+    const teamIds = Array.from({ length: 10 }, (_, i) => `a${i + 1}`);
+    // Top 5: a1..a4 têm 10V (>8), a5 e a6 têm 8V (=maxW de a8) e jogam entre si!
+    // a8 tem 4V + 4 jogos = maxW 8 -> garantidamente 5 rivais terminam > 8 (a1..a4 + vencedor de a5×a6)!
+    const wins = [12, 11, 10, 10, 8, 8, 6, 4, 2, 0];
+    const matches: Match[] = [];
+    let mid = 0;
+    for (let i = 0; i < 10; i++) {
+      for (let w = 0; w < wins[i]; w++) {
+        matches.push({
+          id: `gw-${mid++}`,
+          groupId: "cross-conference",
+          teamAId: teamIds[i],
+          teamBId: `xw-${i}-${w}`,
+          winnerId: teamIds[i],
+          scoreA: 2,
+          scoreB: 0,
+          bestOf: 3,
+        });
+      }
+    }
+    const pairs: Array<[number, number]> = [
+      [4, 5], // a5 (8V) × a6 (8V) -> força um deles a 9V!
+      [0, 1], [2, 3], [6, 7], [8, 9],
+      [0, 2], [1, 3], [4, 6], [5, 8], [7, 9],
+      [0, 3], [1, 4], [2, 6], [5, 7], [8, 9],
+      [0, 9], [1, 8], [2, 7], [3, 6], [4, 8],
+    ];
+    for (const [a, b] of pairs) {
+      matches.push({
+        id: `go-${mid++}`,
+        groupId: "ga",
+        teamAId: teamIds[a],
+        teamBId: teamIds[b],
+        winnerId: null,
+        bestOf: 3,
+      });
+    }
+    // Completa exatamente 4 jogos abertos para a8 (id index 7)
+    const rows = rankGroupStandings(teamIds, matches);
+    const status = evaluateGroupMathematicalStatus(teamIds, rows, matches, 5);
+    expect(status.maxWinsByTeam.get("a8")).toBe(8);
+    expect(status.eliminated.has("a8")).toBe(true);
   });
 });

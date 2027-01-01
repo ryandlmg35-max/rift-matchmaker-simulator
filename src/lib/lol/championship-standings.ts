@@ -254,26 +254,39 @@ interface GroupTeamMeta {
   mathematicallyQualified: boolean;
 }
 
+export interface GroupMathematicalStatus {
+  groupComplete: boolean;
+  eliminated: Set<string>;
+  qualified: Set<string>;
+  remainingByTeam: Map<string, number>;
+  maxWinsByTeam: Map<string, number>;
+}
+
 /**
  * Avalia matematicamente, dentro de um grupo round-robin, quais times já estão
  * eliminados (não alcançam o Top Q em nenhum cenário restante) e quais já estão
  * garantidos no Top Q — inclusive quando o grupo acabou antes dos demais grupos
- * ou quando faltam rodadas mas o lanterna não alcança mais a zona de classificação.
+ * ou quando faltam rodadas mas o time não alcança mais a zona de classificação.
+ *
+ * Para grupos com confrontos inter-conferência (`cross-conference`), `groupMatches`
+ * inclui todas as partidas em que ao menos um time do grupo participa: os jogos
+ * abertos totais entram no cálculo real de `rem` / `maxWins`, e apenas jogos
+ * intra-grupo entram na prova de vitórias forçadas entre rivais.
  */
-function evaluateGroupMathematicalStatus(
+export function evaluateGroupMathematicalStatus(
   teamIds: string[],
   rows: StandingsRow[],
   groupMatches: Match[],
   qualifiersPerGroup: number,
-): {
-  groupComplete: boolean;
-  eliminated: Set<string>;
-  qualified: Set<string>;
-} {
+): GroupMathematicalStatus {
   const eliminated = new Set<string>();
   const qualified = new Set<string>();
+  const remainingByTeam = new Map<string, number>();
+  const maxWinsByTeam = new Map<string, number>();
   const n = teamIds.length;
-  if (n === 0) return { groupComplete: true, eliminated, qualified };
+  if (n === 0) {
+    return { groupComplete: true, eliminated, qualified, remainingByTeam, maxWinsByTeam };
+  }
 
   const q = Math.max(1, Math.min(n - 1, qualifiersPerGroup));
   const teamSet = new Set(teamIds);
@@ -281,39 +294,42 @@ function evaluateGroupMathematicalStatus(
     (m) => !m.winnerId && !m.bye && !!m.teamAId && !!m.teamBId,
   );
 
+  const winsByTeam = new Map<string, number>();
+  for (const id of teamIds) {
+    winsByTeam.set(id, 0);
+    remainingByTeam.set(id, 0);
+  }
+  for (const r of rows) winsByTeam.set(r.teamId, r.w);
+  for (const m of openMatches) {
+    if (m.teamAId && teamSet.has(m.teamAId)) {
+      remainingByTeam.set(m.teamAId, (remainingByTeam.get(m.teamAId) ?? 0) + 1);
+    }
+    if (m.teamBId && teamSet.has(m.teamBId)) {
+      remainingByTeam.set(m.teamBId, (remainingByTeam.get(m.teamBId) ?? 0) + 1);
+    }
+  }
+  for (const id of teamIds) {
+    maxWinsByTeam.set(id, (winsByTeam.get(id) ?? 0) + (remainingByTeam.get(id) ?? 0));
+  }
+
   // Se todas as partidas deste grupo já terminaram, a tabela final do grupo já decide
   if (openMatches.length === 0 && groupMatches.length > 0) {
     rows.forEach((row, idx) => {
       if (idx + 1 > q) eliminated.add(row.teamId);
       else qualified.add(row.teamId);
     });
-    return { groupComplete: true, eliminated, qualified };
+    return { groupComplete: true, eliminated, qualified, remainingByTeam, maxWinsByTeam };
   }
 
   // Sem jogos disputados ainda: ninguém está eliminado
   const hasPlayed = groupMatches.some((m) => !!m.winnerId && !m.bye);
   if (!hasPlayed) {
-    return { groupComplete: false, eliminated, qualified };
-  }
-
-  const winsByTeam = new Map<string, number>();
-  for (const r of rows) winsByTeam.set(r.teamId, r.w);
-
-  const openCountByTeam = new Map<string, number>();
-  for (const id of teamIds) openCountByTeam.set(id, 0);
-  for (const m of openMatches) {
-    if (m.teamAId && teamSet.has(m.teamAId)) {
-      openCountByTeam.set(m.teamAId, (openCountByTeam.get(m.teamAId) ?? 0) + 1);
-    }
-    if (m.teamBId && teamSet.has(m.teamBId)) {
-      openCountByTeam.set(m.teamBId, (openCountByTeam.get(m.teamBId) ?? 0) + 1);
-    }
+    return { groupComplete: false, eliminated, qualified, remainingByTeam, maxWinsByTeam };
   }
 
   for (const tid of teamIds) {
     const curW = winsByTeam.get(tid) ?? 0;
-    const rem = openCountByTeam.get(tid) ?? 0;
-    const maxW = curW + rem;
+    const maxW = maxWinsByTeam.get(tid) ?? curW;
     const others = teamIds.filter((id) => id !== tid);
 
     // Partidas abertas entre dois rivais do mesmo grupo (cada uma obriga +1V a um dos dois)
@@ -354,12 +370,31 @@ function evaluateGroupMathematicalStatus(
         eliminated.add(tid);
       }
     } else {
-      // Grupos grandes (ex.: conferências de 10 times): limite inferior exato em O(N)
-      let strictlyAhead = 0;
+      // Grupos grandes (ex.: conferências de 10 times):
+      // 1) Rivais que já possuem estritamente mais vitórias que o máximo possível de `tid`.
+      let forcedAhead = 0;
+      const tiedAtMax = new Set<string>();
       for (const o of others) {
-        if ((winsByTeam.get(o) ?? 0) > maxW) strictlyAhead++;
+        const ow = winsByTeam.get(o) ?? 0;
+        if (ow > maxW) forcedAhead++;
+        else if (ow === maxW) tiedAtMax.add(o);
       }
-      if (strictlyAhead >= q) {
+      // 2) Confrontos diretos disjuntos entre rivais empatados exatamente em `maxW`:
+      //    cada par (u, v) garante que pelo menos 1 deles sobe para `maxW + 1`.
+      if (forcedAhead < q && tiedAtMax.size >= 2) {
+        const used = new Set<string>();
+        for (const m of otherIntraOpen) {
+          const a = m.teamAId!;
+          const b = m.teamBId!;
+          if (tiedAtMax.has(a) && tiedAtMax.has(b) && !used.has(a) && !used.has(b)) {
+            used.add(a);
+            used.add(b);
+            forcedAhead++;
+            if (forcedAhead >= q) break;
+          }
+        }
+      }
+      if (forcedAhead >= q) {
         eliminated.add(tid);
       }
     }
@@ -368,7 +403,7 @@ function evaluateGroupMathematicalStatus(
     if (!eliminated.has(tid)) {
       let rivalsThatCanCatch = 0;
       for (const o of others) {
-        const oMaxW = (winsByTeam.get(o) ?? 0) + (openCountByTeam.get(o) ?? 0);
+        const oMaxW = maxWinsByTeam.get(o) ?? 0;
         if (oMaxW >= curW) rivalsThatCanCatch++;
       }
       if (rivalsThatCanCatch < q) {
@@ -377,7 +412,7 @@ function evaluateGroupMathematicalStatus(
     }
   }
 
-  return { groupComplete: false, eliminated, qualified };
+  return { groupComplete: false, eliminated, qualified, remainingByTeam, maxWinsByTeam };
 }
 
 /**
