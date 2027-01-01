@@ -134,6 +134,7 @@ import {
   recalibrateZeroedClubRankingV3,
 } from "./club-ranking";
 import { classifyLoLIntlTournament, extractSeasonYear, playerGoatKey } from "./goats";
+import { computeChampionshipRanking } from "./championship-standings";
 import {
   computeBallonDorEdition,
   detectLatestCompletedYear,
@@ -424,17 +425,28 @@ function upsertIntlPlayerRecord(
  * de zerar ou avançar de temporada (mantém até 12 splits para a janela de 4 splits do CBLOL).
  */
 function appendSplitHistorySnapshot(c: Championship): Championship["splitHistory"] {
-  const splitRecords: Record<string, { w: number; l: number }> = {};
-  const teamNameById = new Map<string, string>();
+  const splitRecords: Record<
+    string,
+    {
+      w: number;
+      l: number;
+      pos?: number;
+      posRange?: string | null;
+      stage?: string;
+      total?: number;
+      gameDiff?: number;
+    }
+  > = {};
+  const teamById = new Map<string, Team>();
   for (const t of [...c.teams, ...(c.formerTeams ?? []), ...(c.serieB?.teams ?? [])]) {
-    teamNameById.set(t.id, t.name.trim().toLowerCase());
+    if (!teamById.has(t.id)) teamById.set(t.id, t);
   }
   for (const p of c.phases) {
     for (const m of p.matches) {
       if (!m.winnerId || !m.teamAId || !m.teamBId || m.bye) continue;
-      const wName = teamNameById.get(m.winnerId);
+      const wName = teamById.get(m.winnerId)?.name.trim().toLowerCase();
       const loserId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
-      const lName = teamNameById.get(loserId);
+      const lName = teamById.get(loserId)?.name.trim().toLowerCase();
       if (wName) {
         splitRecords[wName] = splitRecords[wName] ?? { w: 0, l: 0 };
         splitRecords[wName].w += 1;
@@ -446,6 +458,26 @@ function appendSplitHistorySnapshot(c: Championship): Championship["splitHistory
     }
   }
   if (Object.keys(splitRecords).length === 0) return c.splitHistory;
+
+  // Anexa colocação exata e saldo de mapas calculados pelo ranking oficial do campeonato
+  const rankedParticipants = new Map<string, Team>();
+  for (const t of c.teams) rankedParticipants.set(t.id, t);
+  for (const ft of c.formerTeams ?? []) {
+    if (!rankedParticipants.has(ft.id)) rankedParticipants.set(ft.id, ft);
+  }
+  const ranked = computeChampionshipRanking(Array.from(rankedParticipants.values()), c.phases);
+  const totalTeams = ranked.length;
+  for (const entry of ranked) {
+    const k = entry.team.name.trim().toLowerCase();
+    const row = splitRecords[k];
+    if (!row) continue;
+    row.pos = entry.position;
+    row.posRange = entry.positionRange;
+    row.stage = entry.stageDetail;
+    row.total = totalTeams;
+    row.gameDiff = entry.gameDiff;
+  }
+
   const splitLabel = c.season || `Split ${(c.history?.length ?? 0) + 1}`;
   const prevHistory = c.splitHistory ?? [];
   return [
@@ -455,7 +487,7 @@ function appendSplitHistorySnapshot(c: Championship): Championship["splitHistory
       records: splitRecords,
     },
     ...prevHistory,
-  ].slice(0, 12);
+  ].slice(0, 20);
 }
 
 export function creditMatch(

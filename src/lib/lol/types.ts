@@ -866,11 +866,22 @@ export interface Championship {
   conferencesEnabled?: boolean;
   /** Nomes normalizados das Equipes Parceiras (recebem 200M/mês e não perdem a vaga) */
   partnerTeamNames?: string[];
-  /** Histórico dos últimos splits (V-D por nome de time normalizado) para janela de avaliação de 4 splits */
+  /** Histórico dos últimos splits (V-D e colocação por nome de time normalizado) para janela de 4 splits e estatísticas do clube */
   splitHistory?: Array<{
     splitLabel: string;
     savedAt: string;
-    records: Record<string, { w: number; l: number }>;
+    records: Record<
+      string,
+      {
+        w: number;
+        l: number;
+        pos?: number;
+        posRange?: string | null;
+        stage?: string;
+        total?: number;
+        gameDiff?: number;
+      }
+    >;
   }>;
   /** Sistema de momentum: forma por time (id do time → estado). */
   momentum?: Record<string, MomentumState>;

@@ -28,6 +28,10 @@ import { PlayerAvatar } from "./player-avatar";
 import { PlayerProfileDrawer } from "./player-profile-drawer";
 import { appendPlayerTeamHistory, ensureRoster, pickStarters, playerOverall, rosterStrength } from "@/lib/lol/players";
 import {
+  buildTeamChampionshipPerformances,
+  summarizeTeamChampionships,
+} from "@/lib/lol/team-championship-history";
+import {
   COACH_STYLE_META,
   coachOverall,
   ensureTeamCoach,
@@ -111,6 +115,8 @@ export function TeamProfileDrawer({
   } = useStore();
   const effectiveChampionships = allChampionships && allChampionships.length > 0 ? allChampionships : storeChampionships;
   const [activeTab, setActiveTab] = useState<"trophies" | "roster" | "stats" | "history">("trophies");
+  const [statsSubTab, setStatsSubTab] = useState<"overview" | "championships">("overview");
+  const [champFilter, setChampFilter] = useState<"all" | "intl" | "local" | "serieB">("all");
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
   const [manageMode, setManageMode] = useState(false);
   const [showClubLedger, setShowClubLedger] = useState(false);
@@ -1314,6 +1320,34 @@ export function TeamProfileDrawer({
       ),
     [liveTeam, activeGame, career, storeCareer, championship, effectiveChampionships],
   );
+
+  // Desempenho detalhado do time em todos os campeonatos disputados (colocação + V-D)
+  const teamChampPerformances = useMemo(
+    () =>
+      buildTeamChampionshipPerformances({
+        team: liveTeam,
+        game: activeGame,
+        championships: allPool,
+        career: career ?? storeCareer,
+      }),
+    [liveTeam, activeGame, championship, effectiveChampionships, career, storeCareer],
+  );
+
+  const teamChampSummary = useMemo(
+    () => summarizeTeamChampionships(teamChampPerformances),
+    [teamChampPerformances],
+  );
+
+  const hasIntlChamps = teamChampPerformances.some((e) => e.isInternational);
+  const hasLocalChamps = teamChampPerformances.some((e) => e.division === "serieA");
+  const hasSerieBChamps = teamChampPerformances.some((e) => e.division === "serieB");
+
+  const filteredChampPerformances = useMemo(() => {
+    if (champFilter === "intl") return teamChampPerformances.filter((e) => e.isInternational);
+    if (champFilter === "local") return teamChampPerformances.filter((e) => e.division === "serieA");
+    if (champFilter === "serieB") return teamChampPerformances.filter((e) => e.division === "serieB");
+    return teamChampPerformances;
+  }, [teamChampPerformances, champFilter]);
 
   // Lista de todos os clubes da Série B disponíveis para receber doação do clube controlado
   const serieBTargets = useMemo(() => {
@@ -2759,90 +2793,332 @@ export function TeamProfileDrawer({
           {/* TAB 3: ESTATÍSTICAS */}
           {activeTab === "stats" && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-xl border border-border/60 bg-card/40 p-4">
-                  <span className="text-xs font-semibold uppercase text-muted-foreground">
-                    Pontos no Hall da Fama
-                  </span>
-                  <span className="mt-1 block font-display text-3xl font-extrabold text-gold">
-                    {points}
-                  </span>
-                </div>
-                <div className="rounded-xl border border-border/60 bg-card/40 p-4">
-                  <span className="text-xs font-semibold uppercase text-muted-foreground">
-                    Aproveitamento Geral
-                  </span>
-                  <span className="mt-1 block font-display text-3xl font-extrabold text-foreground">
-                    {winRate}%
-                  </span>
-                </div>
+              {/* Sub-abas dentro de Estatísticas */}
+              <div className="flex items-center gap-1.5 rounded-xl border border-border/60 bg-card/40 p-1">
+                <button
+                  type="button"
+                  onClick={() => setStatsSubTab("overview")}
+                  className={`flex-1 rounded-lg px-3 py-2 text-[11px] font-bold uppercase tracking-wider transition-colors ${
+                    statsSubTab === "overview"
+                      ? "bg-gold/15 text-gold border border-gold/40"
+                      : "text-muted-foreground hover:text-foreground border border-transparent"
+                  }`}
+                >
+                  Resumo Geral
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatsSubTab("championships")}
+                  className={`flex-1 rounded-lg px-3 py-2 text-[11px] font-bold uppercase tracking-wider transition-colors ${
+                    statsSubTab === "championships"
+                      ? "bg-gold/15 text-gold border border-gold/40"
+                      : "text-muted-foreground hover:text-foreground border border-transparent"
+                  }`}
+                >
+                  Campeonatos ({teamChampPerformances.length})
+                </button>
               </div>
 
-              <div className="rounded-xl border border-border/60 bg-card/40 p-4 space-y-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Registros Históricos
-                </h4>
-                <div className="flex justify-between text-xs py-1.5 border-b border-border/40">
-                  <span className="text-muted-foreground">Partidas Oficiais Jogadas</span>
-                  <span className="font-bold text-foreground">{totalMatches}</span>
-                </div>
-                <div className="flex justify-between text-xs py-1.5 border-b border-border/40">
-                  <span className="text-muted-foreground">Vitórias Registradas</span>
-                  <span className="font-bold text-emerald-400">{matchesWon}</span>
-                </div>
-                <div className="flex justify-between text-xs py-1.5">
-                  <span className="text-muted-foreground">Derrotas Registradas</span>
-                  <span className="font-bold text-blood">{matchesLost}</span>
-                </div>
-                {divisionMovements.promotions > 0 ? (
-                  <div className="flex justify-between text-xs py-1.5 border-t border-border/40">
-                    <span className="text-muted-foreground">Acessos à Série A (Subiu)</span>
-                    <span className="font-bold text-emerald-400">
-                      {divisionMovements.promotions}x
-                    </span>
+              {statsSubTab === "overview" ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-border/60 bg-card/40 p-4">
+                      <span className="text-xs font-semibold uppercase text-muted-foreground">
+                        Pontos no Hall da Fama
+                      </span>
+                      <span className="mt-1 block font-display text-3xl font-extrabold text-gold">
+                        {points}
+                      </span>
+                    </div>
+                    <div className="rounded-xl border border-border/60 bg-card/40 p-4">
+                      <span className="text-xs font-semibold uppercase text-muted-foreground">
+                        Aproveitamento Geral
+                      </span>
+                      <span className="mt-1 block font-display text-3xl font-extrabold text-foreground">
+                        {winRate}%
+                      </span>
+                    </div>
                   </div>
-                ) : null}
-                {divisionMovements.relegations > 0 ? (
-                  <div className="flex justify-between text-xs py-1.5 border-t border-border/40">
-                    <span className="text-muted-foreground">Rebaixamentos (Caiu)</span>
-                    <span className="font-bold text-rose-400">
-                      {divisionMovements.relegations}x
-                    </span>
-                  </div>
-                ) : null}
-              </div>
 
-              {divisionMovements.events.length > 0 ? (
-                <div className="rounded-xl border border-border/60 bg-card/40 p-4 space-y-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Histórico de Divisão
-                  </h4>
-                  <div className="space-y-1.5">
-                    {divisionMovements.events.map((ev) => (
-                      <div
-                        key={ev.id}
-                        className="flex items-center justify-between text-xs py-1 border-b border-border/30 last:border-b-0"
-                      >
-                        <span
-                          className={`inline-flex items-center gap-1.5 font-semibold ${
-                            ev.kind === "promoted" ? "text-emerald-400" : "text-rose-400"
-                          }`}
-                        >
-                          {ev.kind === "promoted" ? (
-                            <ArrowUp className="h-3.5 w-3.5" />
-                          ) : (
-                            <ArrowDown className="h-3.5 w-3.5" />
-                          )}
-                          {ev.kind === "promoted" ? "Subiu para a Série A" : "Caiu para a Série B"}
-                        </span>
-                        <span className="font-mono text-[11px] text-muted-foreground">
-                          {ev.champName} · {ev.splitLabel}
+                  <div className="rounded-xl border border-border/60 bg-card/40 p-4 space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Registros Históricos
+                    </h4>
+                    <div className="flex justify-between text-xs py-1.5 border-b border-border/40">
+                      <span className="text-muted-foreground">Partidas Oficiais Jogadas</span>
+                      <span className="font-bold text-foreground">{totalMatches}</span>
+                    </div>
+                    <div className="flex justify-between text-xs py-1.5 border-b border-border/40">
+                      <span className="text-muted-foreground">Vitórias Registradas</span>
+                      <span className="font-bold text-emerald-400">{matchesWon}</span>
+                    </div>
+                    <div className="flex justify-between text-xs py-1.5">
+                      <span className="text-muted-foreground">Derrotas Registradas</span>
+                      <span className="font-bold text-blood">{matchesLost}</span>
+                    </div>
+                    {divisionMovements.promotions > 0 ? (
+                      <div className="flex justify-between text-xs py-1.5 border-t border-border/40">
+                        <span className="text-muted-foreground">Acessos à Série A (Subiu)</span>
+                        <span className="font-bold text-emerald-400">
+                          {divisionMovements.promotions}x
                         </span>
                       </div>
-                    ))}
+                    ) : null}
+                    {divisionMovements.relegations > 0 ? (
+                      <div className="flex justify-between text-xs py-1.5 border-t border-border/40">
+                        <span className="text-muted-foreground">Rebaixamentos (Caiu)</span>
+                        <span className="font-bold text-rose-400">
+                          {divisionMovements.relegations}x
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
+
+                  {divisionMovements.events.length > 0 ? (
+                    <div className="rounded-xl border border-border/60 bg-card/40 p-4 space-y-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        Histórico de Divisão
+                      </h4>
+                      <div className="space-y-1.5">
+                        {divisionMovements.events.map((ev) => (
+                          <div
+                            key={ev.id}
+                            className="flex items-center justify-between text-xs py-1 border-b border-border/30 last:border-b-0"
+                          >
+                            <span
+                              className={`inline-flex items-center gap-1.5 font-semibold ${
+                                ev.kind === "promoted" ? "text-emerald-400" : "text-rose-400"
+                              }`}
+                            >
+                              {ev.kind === "promoted" ? (
+                                <ArrowUp className="h-3.5 w-3.5" />
+                              ) : (
+                                <ArrowDown className="h-3.5 w-3.5" />
+                              )}
+                              {ev.kind === "promoted" ? "Subiu para a Série A" : "Caiu para a Série B"}
+                            </span>
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                              {ev.champName} · {ev.splitLabel}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <div className="space-y-4">
+                  {/* Resumo compacto de todas as campanhas */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="rounded-xl border border-border/60 bg-card/40 p-3">
+                      <span className="block text-[10px] font-bold uppercase text-muted-foreground">
+                        Disputados
+                      </span>
+                      <span className="mt-0.5 block font-display text-2xl font-extrabold text-foreground">
+                        {teamChampSummary.played}
+                      </span>
+                    </div>
+                    <div className="rounded-xl border border-gold/30 bg-gold/5 p-3">
+                      <span className="block text-[10px] font-bold uppercase text-gold/80">
+                        Títulos
+                      </span>
+                      <span className="mt-0.5 block font-display text-2xl font-extrabold text-gold">
+                        {teamChampSummary.titles}
+                      </span>
+                    </div>
+                    <div className="rounded-xl border border-border/60 bg-card/40 p-3">
+                      <span className="block text-[10px] font-bold uppercase text-muted-foreground">
+                        Melhor Pos.
+                      </span>
+                      <span className="mt-0.5 block font-display text-2xl font-extrabold text-foreground">
+                        {teamChampSummary.bestPositionLabel}
+                      </span>
+                    </div>
+                    <div className="rounded-xl border border-border/60 bg-card/40 p-3">
+                      <span className="block text-[10px] font-bold uppercase text-muted-foreground">
+                        V–D Total
+                      </span>
+                      <span className="mt-0.5 block font-mono text-sm font-extrabold text-foreground leading-tight pt-1">
+                        <span className="text-emerald-400">{teamChampSummary.totalWins}V</span>
+                        {" - "}
+                        <span className="text-rose-400">{teamChampSummary.totalLosses}D</span>
+                      </span>
+                      <span className="block text-[10px] font-mono text-muted-foreground">
+                        {teamChampSummary.totalWins + teamChampSummary.totalLosses > 0
+                          ? `${teamChampSummary.winRate}% aprov.`
+                          : "—"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Filtros rápidos */}
+                  {Number(hasIntlChamps) + Number(hasLocalChamps) + Number(hasSerieBChamps) > 1 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { id: "all", label: `Todos (${teamChampPerformances.length})`, show: true },
+                          {
+                            id: "intl",
+                            label: "Internacionais",
+                            show: hasIntlChamps,
+                          },
+                          {
+                            id: "local",
+                            label: "Ligas Locais",
+                            show: hasLocalChamps,
+                          },
+                          {
+                            id: "serieB",
+                            label: "Série B",
+                            show: hasSerieBChamps,
+                          },
+                        ] as const
+                      )
+                        .filter((f) => f.show)
+                        .map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setChampFilter(f.id)}
+                            className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider border transition-colors ${
+                              champFilter === f.id
+                                ? "border-gold/50 bg-gold/15 text-gold"
+                                : "border-border/60 bg-card/30 text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                    </div>
+                  ) : null}
+
+                  {/* Lista de campeonatos */}
+                  {filteredChampPerformances.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-border/60 bg-card/20 p-6 text-center text-xs text-muted-foreground">
+                      Nenhuma campanha registrada neste filtro ainda. Assim que o time disputar partidas oficiais, a colocação e o saldo de vitórias/derrotas aparecerão aqui.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {filteredChampPerformances.map((entry) => {
+                        const isChamp = entry.status === "champion";
+                        const isRunnerUp = entry.status === "runnerUp";
+                        const isAlive = entry.isOngoing;
+                        const borderClass = isChamp
+                          ? "border-gold/50 bg-gold/5"
+                          : isRunnerUp
+                            ? "border-slate-400/40 bg-slate-500/5"
+                            : isAlive
+                              ? "border-emerald-500/35 bg-emerald-500/5"
+                              : "border-border/60 bg-card/40";
+                        const posBadgeClass = isChamp
+                          ? "bg-gold/20 text-gold border-gold/50"
+                          : isRunnerUp
+                            ? "bg-slate-400/15 text-slate-200 border-slate-400/40"
+                            : entry.position === 3
+                              ? "bg-amber-700/20 text-amber-300 border-amber-600/40"
+                              : isAlive
+                                ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                                : "bg-muted/40 text-muted-foreground border-border/60";
+                        const hasRecord = entry.wins !== null && entry.losses !== null;
+                        return (
+                          <div
+                            key={entry.key}
+                            className={`rounded-xl border p-3 flex items-center gap-3 ${borderClass}`}
+                          >
+                            {/* Posição */}
+                            <div
+                              className={`shrink-0 min-w-[54px] rounded-lg border px-2 py-1.5 text-center ${posBadgeClass}`}
+                            >
+                              <div className="font-display text-base font-extrabold leading-none">
+                                {entry.positionLabel}
+                              </div>
+                              {entry.totalTeams ? (
+                                <div className="mt-0.5 text-[9px] font-mono opacity-80">
+                                  de {entry.totalTeams}
+                                </div>
+                              ) : null}
+                            </div>
+
+                            {/* Nome + split + fase */}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                {entry.champLogo ? (
+                                  <img
+                                    src={entry.champLogo}
+                                    alt={entry.champName}
+                                    className="h-4 w-4 shrink-0 rounded object-contain bg-black/40"
+                                  />
+                                ) : null}
+                                <span className="truncate text-xs font-extrabold text-foreground">
+                                  {entry.champName}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-muted-foreground">
+                                <span className="font-mono">{entry.splitLabel}</span>
+                                <span>·</span>
+                                <span
+                                  className={
+                                    isChamp
+                                      ? "font-bold text-gold"
+                                      : isAlive
+                                        ? "font-semibold text-emerald-400"
+                                        : "font-medium"
+                                  }
+                                >
+                                  {isAlive ? `Em andamento · ${entry.stageDetail}` : entry.stageDetail}
+                                </span>
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-1">
+                                {entry.isInternational ? (
+                                  <span className="rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-300">
+                                    Internacional
+                                  </span>
+                                ) : entry.division === "serieB" ? (
+                                  <span className="rounded bg-rose-500/15 border border-rose-500/30 px-1.5 py-0.5 text-[9px] font-bold uppercase text-rose-300">
+                                    Série B
+                                  </span>
+                                ) : (
+                                  <span className="rounded bg-muted/40 border border-border/50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-muted-foreground">
+                                    Liga Local
+                                  </span>
+                                )}
+                                {entry.source === "title" ? (
+                                  <span className="rounded bg-gold/10 border border-gold/25 px-1.5 py-0.5 text-[9px] font-semibold text-gold/90">
+                                    Hall da Fama
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            {/* Vitórias / Derrotas */}
+                            <div className="shrink-0 text-right">
+                              {hasRecord ? (
+                                <>
+                                  <div className="font-mono text-xs font-extrabold whitespace-nowrap">
+                                    <span className="text-emerald-400">{entry.wins}V</span>
+                                    <span className="text-muted-foreground mx-0.5">-</span>
+                                    <span className="text-rose-400">{entry.losses}D</span>
+                                  </div>
+                                  <div className="mt-0.5 font-mono text-[10px] text-muted-foreground whitespace-nowrap">
+                                    {entry.winRate !== null ? `${entry.winRate}%` : "—"}
+                                    {entry.gameDiff !== null
+                                      ? ` · ${entry.gameDiff > 0 ? `+${entry.gameDiff}` : entry.gameDiff}`
+                                      : ""}
+                                  </div>
+                                </>
+                              ) : (
+                                <span className="font-mono text-[11px] text-muted-foreground">
+                                  —
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              ) : null}
+              )}
             </div>
           )}
         </div>
