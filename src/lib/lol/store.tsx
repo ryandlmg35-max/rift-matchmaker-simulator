@@ -1503,6 +1503,8 @@ interface StoreCtx {
   seedDemaciaCupFromWorstTeams: (championshipId: string) => { count: number; summary: string };
   /** Converte o CBLOL para o formato de 2 Conferências (Norte × Sul), encerrando a Série B e o rebaixamento. */
   convertCblolToConferences: (championshipId: string, partnerTeamNames?: string[]) => void;
+  /** Encerra o modo de Conferências mantendo todos os times, elencos e partidas intactos. */
+  disableConferences: (championshipId: string) => void;
   /** Alterna um clube entre Equipe Parceira (200M/ano · vaga protegida) e Equipe Aberta. */
   togglePartnerTeam: (championshipId: string, teamName: string) => void;
   /** Substitui uma Equipe Aberta (não-parceira) por qualquer clube do mundo (naturalizado brasileiro com mín. 3 BR). */
@@ -6591,6 +6593,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const disableConferences = useCallback<StoreCtx["disableConferences"]>(
+    (championshipId) => {
+      setChampionships((prev) =>
+        prev.map((c) => {
+          if (c.id !== championshipId) return c;
+          const nextTeams = c.teams.map((t) => ({
+            ...t,
+            isPartner: false,
+          }));
+          const nextPhases = c.phases.map((p) => {
+            if (/conferências|conferencias/i.test(p.name)) {
+              return {
+                ...p,
+                name: p.kind === "bracket" ? "Playoffs" : "Fase de Grupos",
+              };
+            }
+            return p;
+          });
+          return {
+            ...c,
+            teams: nextTeams,
+            phases: nextPhases,
+            conferencesEnabled: false,
+            partnerTeamNames: undefined,
+            updatedAt: Date.now(),
+          };
+        }),
+      );
+      toast.success("Conferências encerradas!", {
+        description:
+          "Todos os times, elencos, histórico e partidas foram mantidos. Use 'Editar' se quiser ajustar os grupos ou a quantidade de times.",
+        duration: 6000,
+      });
+    },
+    [],
+  );
+
   const togglePartnerTeam = useCallback<StoreCtx["togglePartnerTeam"]>(
     (championshipId, teamName) => {
       const targetKey = teamName.trim().toLowerCase();
@@ -7813,6 +7852,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       seedIntercontinentalFromChampions,
       seedDemaciaCupFromWorstTeams,
       convertCblolToConferences,
+      disableConferences,
       togglePartnerTeam,
       inviteBrazilianGuestsToLcs,
       replaceNonPartnerWithGlobalApplicant,
@@ -7912,6 +7952,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       seedIntercontinentalFromChampions,
       seedDemaciaCupFromWorstTeams,
       convertCblolToConferences,
+      disableConferences,
       togglePartnerTeam,
       inviteBrazilianGuestsToLcs,
       replaceNonPartnerWithGlobalApplicant,

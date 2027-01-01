@@ -49,6 +49,7 @@ export function CblolConferencesModal({
     championships,
     career,
     convertCblolToConferences,
+    disableConferences,
     togglePartnerTeam,
     replaceNonPartnerWithGlobalApplicant,
     redrawGroups,
@@ -478,6 +479,23 @@ export function CblolConferencesModal({
                       </button>
                     );
                   })()}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        !window.confirm(
+                          `Encerrar o modo de Conferências em ${championship.name}? Todos os times, elencos, histórico e partidas serão mantidos.`,
+                        )
+                      ) {
+                        return;
+                      }
+                      disableConferences(championship.id);
+                      onClose();
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-500/10 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-rose-300 transition hover:bg-rose-500/20"
+                  >
+                    <XCircle className="h-3.5 w-3.5" /> Encerrar Conferências
+                  </button>
                 </div>
               </div>
 
