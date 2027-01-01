@@ -441,20 +441,40 @@ function appendSplitHistorySnapshot(c: Championship): Championship["splitHistory
   for (const t of [...c.teams, ...(c.formerTeams ?? []), ...(c.serieB?.teams ?? [])]) {
     if (!teamById.has(t.id)) teamById.set(t.id, t);
   }
+  const archivedMatches: NonNullable<Championship["splitHistory"]>[number]["matches"] = [];
   for (const p of c.phases) {
+    if (p.skipped) continue;
     for (const m of p.matches) {
       if (!m.winnerId || !m.teamAId || !m.teamBId || m.bye) continue;
-      const wName = teamById.get(m.winnerId)?.name.trim().toLowerCase();
-      const loserId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
-      const lName = teamById.get(loserId)?.name.trim().toLowerCase();
-      if (wName) {
-        splitRecords[wName] = splitRecords[wName] ?? { w: 0, l: 0 };
-        splitRecords[wName].w += 1;
+      const tA = teamById.get(m.teamAId);
+      const tB = teamById.get(m.teamBId);
+      const wName = tA?.name.trim().toLowerCase();
+      const lId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
+      const lName = teamById.get(lId)?.name.trim().toLowerCase();
+      const winTeamName = teamById.get(m.winnerId)?.name.trim().toLowerCase();
+      if (winTeamName) {
+        splitRecords[winTeamName] = splitRecords[winTeamName] ?? { w: 0, l: 0 };
+        splitRecords[winTeamName].w += 1;
       }
       if (lName) {
         splitRecords[lName] = splitRecords[lName] ?? { w: 0, l: 0 };
         splitRecords[lName].l += 1;
       }
+      if (tA && tB) {
+        const winIsA = m.winnerId === m.teamAId;
+        archivedMatches.push({
+          phase: p.name,
+          round: m.round,
+          bestOf: m.bestOf,
+          teamA: tA.name,
+          teamB: tB.name,
+          scoreA: typeof m.scoreA === "number" ? m.scoreA : winIsA ? 1 : 0,
+          scoreB: typeof m.scoreB === "number" ? m.scoreB : winIsA ? 0 : 1,
+          winner: winIsA ? "A" : "B",
+          ...(m.mvp?.playerName ? { mvp: m.mvp.playerName } : {}),
+        });
+      }
+      void wName;
     }
   }
   if (Object.keys(splitRecords).length === 0) return c.splitHistory;
@@ -480,14 +500,21 @@ function appendSplitHistorySnapshot(c: Championship): Championship["splitHistory
 
   const splitLabel = c.season || `Split ${(c.history?.length ?? 0) + 1}`;
   const prevHistory = c.splitHistory ?? [];
-  return [
+  const nextList = [
     {
       splitLabel,
       savedAt: new Date().toISOString(),
       records: splitRecords,
+      ...(archivedMatches.length > 0 ? { matches: archivedMatches } : {}),
     },
     ...prevHistory,
   ].slice(0, 20);
+  // Mantém a lista de confrontos apenas nos 4 splits mais recentes para economizar cota do navegador
+  return nextList.map((entry, idx) => {
+    if (idx < 4 || !entry.matches) return entry;
+    const { matches: _dropMatches, ...light } = entry;
+    return light;
+  });
 }
 
 export function creditMatch(

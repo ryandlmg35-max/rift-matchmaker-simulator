@@ -834,6 +834,18 @@ export interface ScrimLogEntry {
   quality?: "high" | "medium" | "low";
 }
 
+export interface ArchivedSplitMatch {
+  phase: string;
+  round?: number;
+  bestOf?: BestOf;
+  teamA: string;
+  teamB: string;
+  scoreA: number;
+  scoreB: number;
+  winner: "A" | "B";
+  mvp?: string;
+}
+
 export interface Championship {
   id: string;
   name: string;
@@ -882,6 +894,8 @@ export interface Championship {
         gameDiff?: number;
       }
     >;
+    /** Confrontos disputados no split (mantidos apenas nos 4 splits mais recentes para economizar armazenamento). */
+    matches?: ArchivedSplitMatch[];
   }>;
   /** Sistema de momentum: forma por time (id do time → estado). */
   momentum?: Record<string, MomentumState>;

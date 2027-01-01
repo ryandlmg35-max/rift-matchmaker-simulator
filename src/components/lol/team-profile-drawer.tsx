@@ -31,6 +31,7 @@ import {
   buildTeamChampionshipPerformances,
   summarizeTeamChampionships,
 } from "@/lib/lol/team-championship-history";
+import { buildTeamCompetitionHistory } from "@/lib/lol/team-match-history";
 import {
   COACH_STYLE_META,
   coachOverall,
@@ -117,6 +118,10 @@ export function TeamProfileDrawer({
   const [activeTab, setActiveTab] = useState<"trophies" | "roster" | "stats" | "history">("trophies");
   const [statsSubTab, setStatsSubTab] = useState<"overview" | "championships">("overview");
   const [champFilter, setChampFilter] = useState<"all" | "intl" | "local" | "serieB">("all");
+  const [historyCompKey, setHistoryCompKey] = useState<string>("");
+  const [historyMatchFilter, setHistoryMatchFilter] = useState<
+    "all" | "played" | "upcoming" | "win" | "loss"
+  >("all");
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
   const [manageMode, setManageMode] = useState(false);
   const [showClubLedger, setShowClubLedger] = useState(false);
@@ -1349,6 +1354,38 @@ export function TeamProfileDrawer({
     return teamChampPerformances;
   }, [teamChampPerformances, champFilter]);
 
+  // Histórico de confrontos por competição (atuais, agendados e splits antigos arquivados)
+  const competitionGroups = useMemo(
+    () =>
+      buildTeamCompetitionHistory({
+        team: liveTeam,
+        game: activeGame,
+        championships: allPool,
+        currentChampionshipId: championship?.id,
+      }),
+    [liveTeam, activeGame, championship, effectiveChampionships],
+  );
+
+  const selectedCompetition = useMemo(() => {
+    if (competitionGroups.length === 0) return null;
+    if (historyCompKey) {
+      const found = competitionGroups.find((g) => g.key === historyCompKey);
+      if (found) return found;
+    }
+    return competitionGroups[0];
+  }, [competitionGroups, historyCompKey]);
+
+  const filteredHistoryMatches = useMemo(() => {
+    if (!selectedCompetition) return [];
+    return selectedCompetition.matches.filter((m) => {
+      if (historyMatchFilter === "played") return m.outcome === "win" || m.outcome === "loss";
+      if (historyMatchFilter === "upcoming") return m.outcome === "upcoming";
+      if (historyMatchFilter === "win") return m.outcome === "win";
+      if (historyMatchFilter === "loss") return m.outcome === "loss";
+      return true;
+    });
+  }, [selectedCompetition, historyMatchFilter]);
+
   // Lista de todos os clubes da Série B disponíveis para receber doação do clube controlado
   const serieBTargets = useMemo(() => {
     if (!controlledClub || controlledClub.game !== activeGame) return [];
@@ -1461,22 +1498,22 @@ export function TeamProfileDrawer({
         </div>
 
         {/* Abas */}
-        <div className="flex border-b border-border bg-card/40 px-4 text-xs font-bold uppercase tracking-wider">
+        <div className="flex overflow-x-auto border-b border-border bg-card/40 px-3 text-xs font-bold uppercase tracking-wider">
           <button
             type="button"
             onClick={() => setActiveTab("trophies")}
-            className={`flex items-center gap-1.5 border-b-2 py-3 px-3 transition-colors ${
+            className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-3 px-3 transition-colors ${
               activeTab === "trophies"
                 ? "border-gold text-gold"
                 : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
-            <Trophy className="h-4 w-4" /> Sala de Troféus ({titleList.length})
+            <Trophy className="h-4 w-4" /> Troféus ({titleList.length})
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("roster")}
-            className={`flex items-center gap-1.5 border-b-2 py-3 px-3 transition-colors ${
+            className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-3 px-3 transition-colors ${
               activeTab === "roster"
                 ? "border-gold text-gold"
                 : "border-transparent text-muted-foreground hover:text-foreground"
@@ -1487,13 +1524,24 @@ export function TeamProfileDrawer({
           <button
             type="button"
             onClick={() => setActiveTab("stats")}
-            className={`flex items-center gap-1.5 border-b-2 py-3 px-3 transition-colors ${
+            className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-3 px-3 transition-colors ${
               activeTab === "stats"
                 ? "border-gold text-gold"
                 : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
             <Shield className="h-4 w-4" /> Estatísticas
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("history")}
+            className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-3 px-3 transition-colors ${
+              activeTab === "history"
+                ? "border-gold text-gold"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Calendar className="h-4 w-4" /> Histórico ({competitionGroups.length})
           </button>
         </div>
 
@@ -3118,6 +3166,261 @@ export function TeamProfileDrawer({
                     </div>
                   )}
                 </div>
+              )}
+            </div>
+          )}
+          {/* TAB 4: HISTÓRICO DE CONFRONTOS POR COMPETIÇÃO */}
+          {activeTab === "history" && (
+            <div className="space-y-4">
+              {competitionGroups.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border/60 bg-card/20 p-6 text-center text-xs text-muted-foreground">
+                  Nenhum confronto registrado ou agendado para {liveTeam.name} ainda. Assim que o time entrar em um campeonato, os jogos passados, atuais e futuros aparecerão aqui.
+                </div>
+              ) : (
+                <>
+                  {/* Seletor de competição */}
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="team-history-comp-select"
+                      className="block text-[10px] font-bold uppercase tracking-wider text-muted-foreground"
+                    >
+                      Escolher competição
+                    </label>
+                    <select
+                      id="team-history-comp-select"
+                      value={selectedCompetition?.key ?? ""}
+                      onChange={(e) => {
+                        setHistoryCompKey(e.target.value);
+                        setHistoryMatchFilter("all");
+                      }}
+                      className="w-full rounded-xl border border-border/70 bg-[#12141b] px-3 py-2.5 text-xs font-bold text-foreground focus:border-gold/60 focus:outline-none"
+                    >
+                      {competitionGroups.map((g) => (
+                        <option key={g.key} value={g.key}>
+                          {g.label}
+                          {g.archived ? " (Arquivado)" : ""} — {g.wins}V/{g.losses}D
+                          {g.upcoming > 0 ? ` · ${g.upcoming} agend.` : ""}
+                        </option>
+                      ))}
+                    </select>
+
+                    {/* Chips rápidos para alternar entre competições */}
+                    {competitionGroups.length > 1 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {competitionGroups.slice(0, 8).map((g) => {
+                          const active = selectedCompetition?.key === g.key;
+                          return (
+                            <button
+                              key={g.key}
+                              type="button"
+                              onClick={() => {
+                                setHistoryCompKey(g.key);
+                                setHistoryMatchFilter("all");
+                              }}
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold transition-colors ${
+                                active
+                                  ? "border-gold/60 bg-gold/15 text-gold"
+                                  : "border-border/60 bg-card/30 text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {g.champLogo ? (
+                                <img
+                                  src={g.champLogo}
+                                  alt={g.champName}
+                                  className="h-3.5 w-3.5 rounded object-contain"
+                                />
+                              ) : null}
+                              <span className="max-w-[140px] truncate">{g.champName}</span>
+                              <span className="font-mono opacity-75">{g.splitLabel}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {selectedCompetition ? (
+                    <>
+                      {/* Resumo da competição selecionada */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="rounded-xl border border-border/60 bg-card/40 p-3">
+                          <span className="block text-[10px] font-bold uppercase text-muted-foreground">
+                            Total
+                          </span>
+                          <span className="mt-0.5 block font-display text-2xl font-extrabold text-foreground">
+                            {selectedCompetition.total}
+                          </span>
+                        </div>
+                        <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/15 p-3">
+                          <span className="block text-[10px] font-bold uppercase text-emerald-300/80">
+                            Vitórias
+                          </span>
+                          <span className="mt-0.5 block font-display text-2xl font-extrabold text-emerald-400">
+                            {selectedCompetition.wins}
+                          </span>
+                        </div>
+                        <div className="rounded-xl border border-rose-500/30 bg-rose-950/15 p-3">
+                          <span className="block text-[10px] font-bold uppercase text-rose-300/80">
+                            Derrotas
+                          </span>
+                          <span className="mt-0.5 block font-display text-2xl font-extrabold text-rose-400">
+                            {selectedCompetition.losses}
+                          </span>
+                        </div>
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-950/15 p-3">
+                          <span className="block text-[10px] font-bold uppercase text-amber-300/80">
+                            Agendados
+                          </span>
+                          <span className="mt-0.5 block font-display text-2xl font-extrabold text-amber-300">
+                            {selectedCompetition.upcoming}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Filtros de confrontos */}
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { id: "all", label: `Todos (${selectedCompetition.total})` },
+                            {
+                              id: "played",
+                              label: `Disputados (${selectedCompetition.wins + selectedCompetition.losses})`,
+                            },
+                            { id: "upcoming", label: `Agendados (${selectedCompetition.upcoming})` },
+                            { id: "win", label: `Vitórias (${selectedCompetition.wins})` },
+                            { id: "loss", label: `Derrotas (${selectedCompetition.losses})` },
+                          ] as const
+                        ).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setHistoryMatchFilter(f.id)}
+                            className={`rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                              historyMatchFilter === f.id
+                                ? "border-gold/50 bg-gold/15 text-gold"
+                                : "border-border/60 bg-card/30 text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Lista de confrontos */}
+                      {filteredHistoryMatches.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-border/60 bg-card/20 p-5 text-center text-xs text-muted-foreground">
+                          Nenhum confronto neste filtro.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {filteredHistoryMatches.map((m) => {
+                            const isWin = m.outcome === "win";
+                            const isLoss = m.outcome === "loss";
+                            const rowCls = isWin
+                              ? "border-emerald-500/35 bg-emerald-950/15"
+                              : isLoss
+                                ? "border-rose-500/30 bg-rose-950/15"
+                                : "border-amber-500/30 bg-card/40";
+                            const badgeCls = isWin
+                              ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300"
+                              : isLoss
+                                ? "border-rose-500/45 bg-rose-500/15 text-rose-300"
+                                : "border-amber-500/40 bg-amber-500/15 text-amber-200";
+                            const badgeText = isWin
+                              ? "Vitória"
+                              : isLoss
+                                ? "Derrota"
+                                : m.isTbdOpponent
+                                  ? "A definir"
+                                  : "Agendado";
+                            return (
+                              <div
+                                key={m.id}
+                                className={`rounded-xl border p-3 space-y-2 ${rowCls}`}
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                                  <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+                                    <span className="font-bold uppercase text-foreground/85">
+                                      {m.phaseName}
+                                    </span>
+                                    <span>·</span>
+                                    <span className="font-mono">{m.roundLabel}</span>
+                                    {m.bestOf ? (
+                                      <span className="rounded bg-black/40 border border-border/50 px-1 py-0.5 font-mono text-[9px] uppercase">
+                                        MD{m.bestOf}
+                                      </span>
+                                    ) : null}
+                                    {m.archived ? (
+                                      <span className="rounded bg-gold/10 border border-gold/30 px-1 py-0.5 font-mono text-[9px] uppercase text-gold">
+                                        Antigo
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <span
+                                    className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-black uppercase ${badgeCls}`}
+                                  >
+                                    {badgeText}
+                                  </span>
+                                </div>
+
+                                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                                  {/* Meu time */}
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <TeamLogo team={liveTeam} size={22} />
+                                    <span className="truncate text-xs font-bold text-foreground">
+                                      {liveTeam.name}
+                                    </span>
+                                  </div>
+
+                                  {/* Placar */}
+                                  <div className="shrink-0 rounded-lg border border-border/60 bg-black/50 px-2.5 py-1 font-mono text-xs font-black tabular-nums">
+                                    {m.outcome === "upcoming" ? (
+                                      <span className="text-muted-foreground">VS</span>
+                                    ) : (
+                                      <>
+                                        <span className={isWin ? "text-emerald-400" : "text-foreground/80"}>
+                                          {m.teamScore}
+                                        </span>
+                                        <span className="mx-1 text-muted-foreground">×</span>
+                                        <span className={isLoss ? "text-rose-400" : "text-foreground/80"}>
+                                          {m.opponentScore}
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+
+                                  {/* Adversário */}
+                                  <div className="flex min-w-0 items-center justify-end gap-2">
+                                    <span
+                                      className={`truncate text-right text-xs font-bold ${
+                                        m.isTbdOpponent ? "text-muted-foreground italic" : "text-foreground"
+                                      }`}
+                                    >
+                                      {m.opponentName}
+                                    </span>
+                                    {m.opponentTeam ? (
+                                      <TeamLogo team={m.opponentTeam} size={22} />
+                                    ) : (
+                                      <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded bg-black/40 border border-border/50 font-mono text-[9px] text-muted-foreground">
+                                        ?
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {m.mvp ? (
+                                  <div className="text-[10px] font-mono text-gold/90">
+                                    ★ MVP: {m.mvp}
+                                  </div>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
+                  ) : null}
+                </>
               )}
             </div>
           )}
