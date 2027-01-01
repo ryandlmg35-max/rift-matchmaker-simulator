@@ -163,6 +163,10 @@ export interface Team {
   joinedAtSplitCount?: number;
   /** Projeto Academy oculto do clube (5 jovens nativos em desenvolvimento contínuo para substituir lendas). */
   academyRoster?: Player[];
+  /** Time convidado jogando temporariamente em outra liga apenas para manter atividade (ex.: times BR na LCS). */
+  guestInLeague?: boolean;
+  /** Código de país/região de origem do time convidado (ex.: "BR"). */
+  originRegion?: string;
 }
 
 export interface TransferNews {

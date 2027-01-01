@@ -1106,6 +1106,35 @@ export function generateCblolApplications(params: {
   pushCatalog(OTHER_ESPORTS_CATALOG);
   pushCatalog(SMALL_COMPANY_CATALOG);
 
+  // Times BR que estão jogando de favor na LCS para se manter em atividade continuam mandando pedido!
+  for (const other of championships) {
+    if (other.id === championship.id || (other.game ?? "lol") !== "lol") continue;
+    for (const gt of other.teams) {
+      if (!gt.guestInLeague) continue;
+      const isBrOrigin =
+        (gt.originRegion ?? "").trim().toUpperCase() === "BR" ||
+        normalizeRegion(gt.region ?? "", "lol") === "CBLOL";
+      if (!isBrOrigin) continue;
+      tryAdd({
+        key: orgStem(gt.name),
+        name: gt.name,
+        tag: gt.tag || gt.name.slice(0, 3).toUpperCase(),
+        tier: "br_academy",
+        originLabel: "Convidado BR na LCS",
+        color: gt.color || "#10b981",
+        logo: gt.logo || getOfficialLogo(gt.name, gt.tag),
+        roster: gt.roster,
+        reason:
+          "Clube brasileiro jogando atualmente de favor na LCS apenas para manter o elenco em atividade — mantém bandeira e jogadores BR e segue pedindo vaga definitiva no CBLOL!",
+        pitchSummary: "Elenco BR em ritmo de jogo · Ativo na LCS · Vaga definitiva no CBLOL",
+        startingBudgetK: Math.max(14_500, gt.budget ?? 14_500),
+        monthlyRevenueM: 8,
+        draftOvrBonus: 0,
+        startingCulture: Math.max(64, gt.culture ?? 64),
+      });
+    }
+  }
+
   // Ex-times BR da Série B / arquivados
   for (const ft of championship.formerTeams ?? []) {
     tryAdd({
@@ -1193,11 +1222,18 @@ export function generateCblolApplications(params: {
   for (const tier of tierOrder) {
     const sorted = byTier[tier]
       .slice()
-      .sort(
-        (a, b) =>
+      .sort((a, b) => {
+        // Prioriza times BR ativos de favor na LCS para que continuem pedindo vaga visivelmente todo split!
+        if (tier === "br_academy") {
+          const aGuest = a.originLabel === "Convidado BR na LCS" ? 1 : 0;
+          const bGuest = b.originLabel === "Convidado BR na LCS" ? 1 : 0;
+          if (aGuest !== bGuest) return bGuest - aGuest;
+        }
+        return (
           hashSeed(`${splitKey}|${tier}|${a.key}`) -
-          hashSeed(`${splitKey}|${tier}|${b.key}`),
-      );
+          hashSeed(`${splitKey}|${tier}|${b.key}`)
+        );
+      });
     for (const item of sorted.slice(0, quotas[tier])) {
       picked.push(item);
       pickedKeys.add(item.key);

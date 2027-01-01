@@ -8,6 +8,7 @@ import { computeGoldenRoads } from "@/lib/lol/golden-road";
 import { evaluateGroupMathematicalStatus } from "@/lib/lol/championship-standings";
 import { useStore } from "@/lib/lol/store";
 import { TeamLogo } from "./team-logo";
+import { CountryFlag } from "./country-flag";
 import { TeamRosterInline } from "./team-roster-inline";
 
 function getGroupMatches(phase: Phase, group: Group) {
@@ -202,7 +203,18 @@ export const StandingsTable = memo(function StandingsTable({
                           <TeamLogo team={t} size={26} />
                           <div className="flex min-w-0 flex-col leading-tight">
                             <span className="inline-flex items-center gap-1.5 truncate font-display text-sm font-bold uppercase tracking-[0.06em] text-slate-100 sm:text-[15px]">
+                              {t?.guestInLeague ? (
+                                <CountryFlag code={t.originRegion || "BR"} size="xs" />
+                              ) : null}
                               <span className="truncate">{t?.name}</span>
+                              {t?.guestInLeague ? (
+                                <span
+                                  title="Time brasileiro jogando de favor na LCS para manter o elenco em atividade — mantém bandeira/jogadores BR e continua pedindo vaga no CBLOL."
+                                  className="shrink-0 rounded border border-emerald-500/45 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-emerald-300"
+                                >
+                                  Convidado
+                                </span>
+                              ) : null}
                               {(() => {
                                 const gr = t?.name
                                   ? goldenRoadByTeam.get(t.name.trim().toLowerCase())

@@ -53,6 +53,7 @@ import { TitleFavoritesPanel } from "@/components/lol/title-favorites-panel";
 import { ChampionshipRankingPanel } from "@/components/lol/championship-ranking-panel";
 import { LeagueMediaHub } from "@/components/lol/league-media-hub";
 import { CblolConferencesModal } from "@/components/lol/cblol-conferences-modal";
+import { isLcsChampionship } from "@/lib/lol/lcs-br-guests";
 import {
   getDemaciaCupRegionQuotas,
   isCopaGlobalChampName,
@@ -123,6 +124,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     clearScrimLog,
     redrawSwiss,
     redrawGroups,
+    inviteBrazilianGuestsToLcs,
     championships,
     career,
     exportChampionship,
@@ -836,6 +838,28 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
               >
                 🏛️ {championship.conferencesEnabled ? "Conferências & Parceiras" : "Criar Conferências"}
               </button>
+            ) : null}
+            {!isIntl && isLcsChampionship(championship) && championship.teams.length < 12 ? (
+              <div className="inline-flex items-center gap-1 rounded-md border border-emerald-500/45 bg-emerald-500/10 p-0.5">
+                {championship.teams.length < 10 ? (
+                  <button
+                    type="button"
+                    onClick={() => inviteBrazilianGuestsToLcs(championship.id, 10)}
+                    title="Convidar times brasileiros fora do CBLOL para completar 10 equipes na LCS (mantêm bandeira e jogadores BR)."
+                    className="rounded px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-300 transition-colors hover:bg-emerald-500/20"
+                  >
+                    🇧🇷 BR → 10
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => inviteBrazilianGuestsToLcs(championship.id, 12)}
+                  title="Convidar times brasileiros fora do CBLOL para completar 12 equipes na LCS (mantêm bandeira e jogadores BR)."
+                  className="rounded px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-300 transition-colors hover:bg-emerald-500/20"
+                >
+                  🇧🇷 BR → 12
+                </button>
+              </div>
             ) : null}
             <button
               type="button"

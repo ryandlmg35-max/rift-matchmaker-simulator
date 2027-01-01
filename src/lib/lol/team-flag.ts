@@ -87,7 +87,8 @@ export function buildTeamFlagLookup(params: {
     for (const t of pool) {
       const k = t.name.trim().toLowerCase();
       if (!k) continue;
-      const teamFlag = resolveRegionToFlagCode(t.region) ?? champFlag;
+      const teamFlag =
+        resolveRegionToFlagCode(t.originRegion ?? t.region) ?? champFlag;
       if (!teamFlag) continue;
       if (isDomestic) {
         if (!domesticMap.has(k)) domesticMap.set(k, teamFlag);

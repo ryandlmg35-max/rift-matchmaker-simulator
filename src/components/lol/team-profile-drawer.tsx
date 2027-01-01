@@ -1451,8 +1451,13 @@ export function TeamProfileDrawer({
                   {team.tag}
                 </span>
               </div>
-              <div className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
-                {team.region ? (
+              <div className="mt-1 flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
+                {team.guestInLeague ? (
+                  <span className="inline-flex items-center gap-1.5 rounded border border-emerald-500/45 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-300">
+                    <CountryFlag code={team.originRegion || "BR"} size="xs" />
+                    Convidado BR · De favor na LCS
+                  </span>
+                ) : team.region ? (
                   <span className="flex items-center gap-1 font-semibold uppercase">
                     <Globe className="h-3.5 w-3.5" /> {team.region}
                   </span>

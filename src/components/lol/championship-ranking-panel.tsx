@@ -13,6 +13,7 @@ import {
   type SeasonTournamentId,
 } from "@/lib/lol/qualification-tracker";
 import { TeamLogo } from "./team-logo";
+import { CountryFlag } from "./country-flag";
 
 type FilterMode = "all" | "clinched" | "eliminated" | "alive";
 type SortDirection = "worst-first" | "best-first";
@@ -403,9 +404,20 @@ export function ChampionshipRankingPanel({
                   <TeamLogo team={entry.team} size={30} />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
+                      {entry.team.guestInLeague ? (
+                        <CountryFlag code={entry.team.originRegion || "BR"} size="xs" />
+                      ) : null}
                       <span className="truncate font-display text-sm font-bold uppercase text-bone">
                         {entry.team.name}
                       </span>
+                      {entry.team.guestInLeague ? (
+                        <span
+                          className="rounded border border-emerald-500/45 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-emerald-300"
+                          title="Time brasileiro jogando de favor na liga para manter atividade"
+                        >
+                          BR · Convidado
+                        </span>
+                      ) : null}
                       <span
                         className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${vis.badgeCls}`}
                       >

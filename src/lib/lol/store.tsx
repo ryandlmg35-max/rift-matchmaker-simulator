@@ -135,6 +135,7 @@ import {
 } from "./club-ranking";
 import { classifyLoLIntlTournament, extractSeasonYear, playerGoatKey } from "./goats";
 import { computeChampionshipRanking } from "./championship-standings";
+import { expandLcsWithBrazilianGuests, isLcsChampionship } from "./lcs-br-guests";
 import {
   computeBallonDorEdition,
   detectLatestCompletedYear,
@@ -1501,6 +1502,11 @@ interface StoreCtx {
   /** Alterna um clube entre Equipe Parceira (200M/ano · vaga protegida) e Equipe Aberta. */
   togglePartnerTeam: (championshipId: string, teamName: string) => void;
   /** Substitui uma Equipe Aberta (não-parceira) por qualquer clube do mundo (naturalizado brasileiro com mín. 3 BR). */
+  /** Expande a LCS para 10 ou 12 times convidando clubes brasileiros fora do CBLOL (mantêm bandeira/jogadores BR). */
+  inviteBrazilianGuestsToLcs: (
+    lcsChampionshipId: string,
+    targetTotal?: 10 | 12,
+  ) => { added: number; total: number; names: string[] };
   replaceNonPartnerWithGlobalApplicant: (
     championshipId: string,
     outTeamId: string,
@@ -6580,6 +6586,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const inviteBrazilianGuestsToLcs = useCallback<StoreCtx["inviteBrazilianGuestsToLcs"]>(
+    (lcsChampionshipId, targetTotal = 12) => {
+      const target = championshipsRef.current.find((c) => c.id === lcsChampionshipId);
+      if (!target || !isLcsChampionship(target)) {
+        return { added: 0, total: target?.teams.length ?? 0, names: [] };
+      }
+
+      const res = expandLcsWithBrazilianGuests({
+        lcsChamp: target,
+        allChampionships: championshipsRef.current,
+        career: careerRef.current,
+        targetTotal,
+      });
+
+      if (res.addedTeams.length === 0) {
+        toast.info("A LCS já atingiu o limite selecionado de equipes.");
+        return { added: 0, total: target.teams.length, names: [] };
+      }
+
+      setChampionships((prev) =>
+        prev.map((c) => (c.id === lcsChampionshipId ? res.updated : c)),
+      );
+
+      const names = res.addedTeams.map((t) => t.name);
+      toast.success(`🇧🇷 ${res.addedTeams.length} time(s) BR convidado(s) para a LCS!`, {
+        description: res.rebuiltSchedule
+          ? `Agora com ${res.updated.teams.length} times (${names.join(", ")}). Bandeira e jogadores BR mantidos · calendário atualizado!`
+          : `Agora com ${res.updated.teams.length} times (${names.join(", ")}). Bandeira e jogadores BR mantidos · entram no calendário no próximo split.`,
+        duration: 7500,
+      });
+      return { added: res.addedTeams.length, total: res.updated.teams.length, names };
+    },
+    [],
+  );
+
   const replaceNonPartnerWithGlobalApplicant = useCallback<
     StoreCtx["replaceNonPartnerWithGlobalApplicant"]
   >((championshipId, outTeamId, applicant) => {
@@ -6753,6 +6794,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       name: applicant.name.trim(),
       tag: applicant.tag.trim().toUpperCase(),
       region: champ.region || "CBLOL", // Torna-se oficialmente brasileira!
+      guestInLeague: false,
+      originRegion: undefined,
       logo: applicant.logo || getOfficialLogo(applicant.name, applicant.tag),
       color: applicant.color || outTeam.color,
       roster: mergedRoster,
@@ -6784,9 +6827,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const hadFinishedMatches = champ.phases[0]?.matches.some(
       (m) => !!m.winnerId && (m.teamAId === outTeamId || m.teamBId === outTeamId),
     );
+    const acceptedNameKey = applicant.name.trim().toLowerCase();
 
     setChampionships((prev) =>
       prev.map((c) => {
+        // Se o clube BR aceito estava jogando de favor na LCS, libera a vaga de convidado lá
+        // (arquivando em formerTeams para preservar histórico de partidas já disputadas na LCS).
+        if (c.id !== championshipId && isLcsChampionship(c)) {
+          const guestMatch = c.teams.find(
+            (t) => t.guestInLeague && t.name.trim().toLowerCase() === acceptedNameKey,
+          );
+          if (guestMatch) {
+            const nextFormer = [
+              ...(c.formerTeams ?? []).filter((ft) => ft.id !== guestMatch.id),
+              guestMatch,
+            ];
+            return {
+              ...c,
+              teams: c.teams.filter((t) => t.id !== guestMatch.id),
+              formerTeams: nextFormer,
+              updatedAt: Date.now(),
+            };
+          }
+        }
         if (c.id !== championshipId) return c;
         const nextPhases = c.phases.map((p, phaseIdx) => {
           let nextGroups = p.groups?.map((g) => ({
@@ -7717,6 +7780,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       seedDemaciaCupFromWorstTeams,
       convertCblolToConferences,
       togglePartnerTeam,
+      inviteBrazilianGuestsToLcs,
       replaceNonPartnerWithGlobalApplicant,
       applyRiotDecree,
       pendingRiotAnnouncement,
@@ -7815,6 +7879,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       seedDemaciaCupFromWorstTeams,
       convertCblolToConferences,
       togglePartnerTeam,
+      inviteBrazilianGuestsToLcs,
       replaceNonPartnerWithGlobalApplicant,
       applyRiotDecree,
       pendingRiotAnnouncement,
