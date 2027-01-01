@@ -537,6 +537,11 @@ export function computeQualificationStatuses(params: {
     if (target.selection === "worst") {
       // Demacia Cup: puxa os `quota` piores colocados da liga
       const cutoff = totalTeams - quota + 1;
+      const aliveTeamsCount = entries.filter((e) => e.status === "alive").length;
+      const clinchedWorstCount = entries.filter(
+        (e) => e.status === "eliminated" && parseBounds(e).minPos >= cutoff,
+      ).length;
+
       if (entry.status === "eliminated") {
         const { minPos, maxPos } = parseBounds(entry);
         if (minPos >= cutoff) {
@@ -555,7 +560,14 @@ export function computeQualificationStatuses(params: {
           });
           continue;
         }
+        result.set(id, {
+          state: "in_contention",
+          label: `Risco (${target.shortName})`,
+          detail: `Faixa ${minPos}º–${maxPos}º · corte ${cutoff}º`,
+        });
+        continue;
       }
+
       if (entry.status === "champion" || entry.status === "runnerUp") {
         if (entry.position < cutoff) {
           result.set(id, {
@@ -566,10 +578,28 @@ export function computeQualificationStatuses(params: {
           continue;
         }
       }
+
+      // Time ainda VIVO (ex.: nos playoffs!):
+      // Se já existem times suficientes abaixo dele OU sua pior colocação possível já é melhor que o corte,
+      // ele está 100% SALVO da Demacia Cup — nunca deve aparecer como "Em disputa"!
+      const bInfo = bracketInfo.get(id);
+      if (
+        (bInfo && bInfo.worstFinish < cutoff) ||
+        aliveTeamsCount < cutoff ||
+        clinchedWorstCount >= quota
+      ) {
+        result.set(id, {
+          state: "eliminated",
+          label: "Salvo",
+          detail: bInfo ? `Top ${bInfo.worstFinish} garantido (salvo)` : "Fora da zona da Demacia Cup",
+        });
+        continue;
+      }
+
       result.set(id, {
         state: "in_contention",
-        label: "Risco",
-        detail: "Em disputa",
+        label: `Risco (${target.shortName})`,
+        detail: bInfo ? `Risco (${target.shortName})` : `Em risco · corte ${cutoff}º`,
       });
       continue;
     }

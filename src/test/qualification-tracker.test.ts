@@ -191,6 +191,38 @@ describe("qualification-tracker", () => {
     expect(status3.get("mbz")?.state).toBe("in_contention");
   });
 
+  it("na Demacia Cup, times vivos nos playoffs (Top 10 de 20) ficam Salvos e NUNCA 'Em disputa'", () => {
+    const { teams: playoffTeams, phase } = makeScreenshotDoubleElimPhase();
+    const eliminatedTeams = Array.from({ length: 10 }, (_, i) =>
+      makeTeam(`elim-${i + 1}`, `Elim ${i + 1}`),
+    );
+    const all20 = [...playoffTeams, ...eliminatedTeams];
+    const entries = computeChampionshipRanking(all20, [phase]);
+
+    const statuses = computeQualificationStatuses({
+      entries,
+      phases: [phase],
+      target: {
+        id: "demacia-cup",
+        shortName: "Demacia Cup",
+        fullName: "Demacia Cup",
+        region: "CBLOL",
+        regionRank: 2,
+        slots: 4,
+        selection: "worst",
+        color: "blue",
+        completedThisYear: false,
+        isAutoSelected: true,
+      },
+    });
+
+    // Todos os 10 times vivos nos playoffs estão 100% salvos (nunca em disputa pela Demacia!)
+    for (const pt of playoffTeams) {
+      expect(statuses.get(pt.id)?.state).toBe("eliminated");
+      expect(statuses.get(pt.id)?.label).toBe("Salvo");
+    }
+  });
+
   it("isola CS2 (não exibe qualificação de LoL em liga de CS2)", () => {
     const csLeague: Championship = {
       id: "cs-1",

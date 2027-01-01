@@ -420,13 +420,13 @@ export function ChampionshipRankingPanel({
                             </span>
                           );
                         }
-                        if (q.state === "in_contention" && entry.status === "alive") {
+                        if (q.state === "in_contention") {
                           return (
                             <span
                               className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-amber-200/90"
                               title={q.detail}
                             >
-                              {q.detail}
+                              {q.label}
                             </span>
                           );
                         }
