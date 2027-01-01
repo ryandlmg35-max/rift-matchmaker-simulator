@@ -330,6 +330,40 @@ export function evaluateGroupMathematicalStatus(
     return { groupComplete: false, eliminated, qualified, remainingByTeam, maxWinsByTeam };
   }
 
+  // Mapeia confronto direto (H2H) já disputado e jogos ainda abertos entre pares
+  const h2hWins = new Map<string, number>();
+  const h2hOpen = new Map<string, number>();
+  const pairKey = (a: string, b: string) => `${a}|${b}`;
+  for (const m of groupMatches) {
+    if (m.bye || !m.teamAId || !m.teamBId) continue;
+    if (m.winnerId) {
+      const lId = m.winnerId === m.teamAId ? m.teamBId : m.teamAId;
+      const k = pairKey(m.winnerId, lId);
+      h2hWins.set(k, (h2hWins.get(k) ?? 0) + 1);
+    } else {
+      const kAB = pairKey(m.teamAId, m.teamBId);
+      const kBA = pairKey(m.teamBId, m.teamAId);
+      h2hOpen.set(kAB, (h2hOpen.get(kAB) ?? 0) + 1);
+      h2hOpen.set(kBA, (h2hOpen.get(kBA) ?? 0) + 1);
+    }
+  }
+
+  // Retorna true se `rivalId` já vence `tid` mesmo em empate no máximo possível de vitórias de `tid`
+  // (considerando que `tid` venceria eventuais confrontos restantes contra `rivalId`).
+  const isAheadEvenAtTie = (
+    rivalId: string,
+    tid: string,
+    rivalWins: number,
+    tidMaxWins: number,
+  ): boolean => {
+    if (rivalWins > tidMaxWins) return true;
+    if (rivalWins < tidMaxWins) return false;
+    const rivalH2H = h2hWins.get(pairKey(rivalId, tid)) ?? 0;
+    const tidBestH2H =
+      (h2hWins.get(pairKey(tid, rivalId)) ?? 0) + (h2hOpen.get(pairKey(tid, rivalId)) ?? 0);
+    return rivalH2H > tidBestH2H;
+  };
+
   for (const tid of teamIds) {
     const curW = winsByTeam.get(tid) ?? 0;
     const maxW = maxWinsByTeam.get(tid) ?? curW;
@@ -349,7 +383,7 @@ export function evaluateGroupMathematicalStatus(
     // --- 1. Eliminação matemática ---
     if (otherIntraOpen.length <= 10) {
       // Enumeração exata (<= 1024 estados): verifica se existe AO MENOS 1 combinação
-      // de resultados dos rivais em que < q rivais terminam estritamente acima de maxW.
+      // de resultados dos rivais em que < q rivais terminam à frente de `tid` (incluindo H2H garantido).
       let canSurvive = false;
       const totalStates = 1 << otherIntraOpen.length;
       for (let mask = 0; mask < totalStates; mask++) {
@@ -359,12 +393,12 @@ export function evaluateGroupMathematicalStatus(
           const wId = (mask & (1 << bit)) === 0 ? m.teamAId! : m.teamBId!;
           extra.set(wId, (extra.get(wId) ?? 0) + 1);
         }
-        let strictlyAhead = 0;
+        let forcedAhead = 0;
         for (const o of others) {
           const ow = (winsByTeam.get(o) ?? 0) + (extra.get(o) ?? 0);
-          if (ow > maxW) strictlyAhead++;
+          if (isAheadEvenAtTie(o, tid, ow, maxW)) forcedAhead++;
         }
-        if (strictlyAhead < q) {
+        if (forcedAhead < q) {
           canSurvive = true;
           break;
         }
@@ -374,12 +408,12 @@ export function evaluateGroupMathematicalStatus(
       }
     } else {
       // Grupos grandes (ex.: conferências de 10 times):
-      // 1) Rivais que já possuem estritamente mais vitórias que o máximo possível de `tid`.
+      // 1) Rivais que já possuem > maxW OU == maxW com H2H definitivo a favor sobre `tid`.
       let forcedAhead = 0;
       const tiedAtMax = new Set<string>();
       for (const o of others) {
         const ow = winsByTeam.get(o) ?? 0;
-        if (ow > maxW) forcedAhead++;
+        if (isAheadEvenAtTie(o, tid, ow, maxW)) forcedAhead++;
         else if (ow === maxW) tiedAtMax.add(o);
       }
       // 2) Confrontos diretos disjuntos entre rivais empatados exatamente em `maxW`:
@@ -407,7 +441,15 @@ export function evaluateGroupMathematicalStatus(
       let rivalsThatCanCatch = 0;
       for (const o of others) {
         const oMaxW = maxWinsByTeam.get(o) ?? 0;
-        if (oMaxW >= curW) rivalsThatCanCatch++;
+        if (oMaxW > curW) {
+          rivalsThatCanCatch++;
+        } else if (oMaxW === curW) {
+          // Se `tid` já garantiu o H2H mesmo se `o` vencer eventuais jogos restantes entre ambos, `o` não passa `tid`
+          const tidH2H = h2hWins.get(pairKey(tid, o)) ?? 0;
+          const oBestH2H =
+            (h2hWins.get(pairKey(o, tid)) ?? 0) + (h2hOpen.get(pairKey(o, tid)) ?? 0);
+          if (!(tidH2H > oBestH2H)) rivalsThatCanCatch++;
+        }
       }
       if (rivalsThatCanCatch < q) {
         qualified.add(tid);

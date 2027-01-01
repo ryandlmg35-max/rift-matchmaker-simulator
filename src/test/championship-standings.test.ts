@@ -485,4 +485,63 @@ describe("computeChampionshipRanking", () => {
     expect(status.maxWinsByTeam.get("a8")).toBe(8);
     expect(status.eliminated.has("a8")).toBe(true);
   });
+
+  it("elimina matematicamente quem só empata com o 5º colocado mas perdeu o confronto direto (H2H)", () => {
+    const teamIds = ["loud", "nerd", "faze", "mgs", "pain", "bd", "odk", "imp", "rbr", "oon"];
+    const wins = [13, 12, 11, 10, 9, 8, 7, 6, 3, 1];
+    const matches: Match[] = [];
+    let mid = 1;
+    // Registra o confronto direto já vencido pela PaiN sobre a Red Bull
+    matches.push({
+      id: `h2h-pain-rbr`,
+      groupId: "gb",
+      teamAId: "pain",
+      teamBId: "rbr",
+      winnerId: "pain",
+      scoreA: 2,
+      scoreB: 0,
+      bestOf: 3,
+    });
+    for (let i = 0; i < teamIds.length; i++) {
+      const already = i === 4 ? 1 : 0; // pain já tem 1 vitória acima
+      for (let w = already; w < wins[i]; w++) {
+        matches.push({
+          id: `hw-${mid++}`,
+          groupId: "cross-conference",
+          teamAId: teamIds[i],
+          teamBId: `ext-${i}-${w}`,
+          winnerId: teamIds[i],
+          scoreA: 2,
+          scoreB: 0,
+          bestOf: 3,
+        });
+      }
+    }
+    // Red Bull tem exatamente 6 jogos restantes (máximo 9V), nenhum contra a PaiN
+    for (let k = 0; k < 6; k++) {
+      matches.push({
+        id: `ho-rbr-${k}`,
+        groupId: "cross-conference",
+        teamAId: "rbr",
+        teamBId: `opp-${k}`,
+        winnerId: null,
+        bestOf: 3,
+      });
+    }
+    // E mais 11 jogos abertos entre os outros times (para testar tanto caminho >10 quanto <=10)
+    for (let k = 0; k < 11; k++) {
+      matches.push({
+        id: `ho-oth-${k}`,
+        groupId: "gb",
+        teamAId: teamIds[k % 4],
+        teamBId: teamIds[5 + (k % 3)],
+        winnerId: null,
+        bestOf: 3,
+      });
+    }
+    const rows = rankGroupStandings(teamIds, matches);
+    const status = evaluateGroupMathematicalStatus(teamIds, rows, matches, 5);
+    expect(status.maxWinsByTeam.get("rbr")).toBe(9);
+    expect(status.eliminated.has("rbr")).toBe(true);
+  });
 });
