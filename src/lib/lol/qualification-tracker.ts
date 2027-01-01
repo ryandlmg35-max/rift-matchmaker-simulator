@@ -538,13 +538,22 @@ export function computeQualificationStatuses(params: {
       // Demacia Cup: puxa os `quota` piores colocados da liga
       const cutoff = totalTeams - quota + 1;
       const aliveTeamsCount = entries.filter((e) => e.status === "alive").length;
-      const clinchedWorstCount = entries.filter(
-        (e) => e.status === "eliminated" && parseBounds(e).minPos >= cutoff,
-      ).length;
+      const clinchedWorstCount = entries.filter((e) => {
+        if (e.status !== "eliminated") return false;
+        const stillHasGroupGames = /elim\.\s*matem/i.test(e.stageDetail);
+        if (stillHasGroupGames) return parseBounds(e).minPos >= cutoff;
+        return e.position >= cutoff;
+      }).length;
 
       if (entry.status === "eliminated") {
         const { minPos, maxPos } = parseBounds(entry);
-        if (minPos >= cutoff) {
+        const stillHasGroupGames = /elim\.\s*matem/i.test(entry.stageDetail);
+        // Se a fase do eliminado já acabou (ex.: grupos encerrados e playoffs rolando),
+        // o critério de desempate entre faixas (ex.: 15º vs 16º) já é definitivo -> usa position >= cutoff!
+        const isDefiniteWorst = stillHasGroupGames
+          ? minPos >= cutoff
+          : entry.position >= cutoff;
+        if (isDefiniteWorst) {
           result.set(id, {
             state: "clinched",
             label: `→ ${target.shortName}`,
@@ -552,7 +561,7 @@ export function computeQualificationStatuses(params: {
           });
           continue;
         }
-        if (maxPos < cutoff) {
+        if (!stillHasGroupGames || maxPos < cutoff) {
           result.set(id, {
             state: "eliminated",
             label: "Salvo",

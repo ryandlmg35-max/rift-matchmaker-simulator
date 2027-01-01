@@ -221,6 +221,47 @@ describe("qualification-tracker", () => {
       expect(statuses.get(pt.id)?.state).toBe("eliminated");
       expect(statuses.get(pt.id)?.label).toBe("Salvo");
     }
+
+    // Com 5 vagas numa liga de 20 com grupos encerrados (faixa 15º–16º já desempatada),
+    // exatamente os 5 piores (16º–20º) ficam marcados como classificados para a Demacia Cup!
+    const synthetic20 = Array.from({ length: 20 }, (_, i) => {
+      const pos = i + 1;
+      const isElim = pos >= 11;
+      const pairMin = pos % 2 === 1 ? pos : pos - 1;
+      return {
+        team: makeTeam(`t-${pos}`, `Team ${pos}`),
+        position: pos,
+        positionRange: isElim ? `${pairMin}º–${pairMin + 1}º` : `Top 10`,
+        status: isElim ? ("eliminated" as const) : ("alive" as const),
+        stagePhaseName: isElim ? "Grupos" : "Playoffs",
+        stageDetail: isElim ? `${Math.ceil(pos / 2)}º em Grupo` : "Chave Inferior",
+        wins: 20 - pos,
+        losses: pos,
+        gameDiff: 10 - pos,
+        progressScore: 20 - pos,
+      };
+    });
+    const statuses5 = computeQualificationStatuses({
+      entries: synthetic20,
+      phases: [phase],
+      target: {
+        id: "demacia-cup",
+        shortName: "Demacia Cup",
+        fullName: "Demacia Cup",
+        region: "CBLOL",
+        regionRank: 1,
+        slots: 5,
+        selection: "worst",
+        color: "blue",
+        completedThisYear: false,
+        isAutoSelected: true,
+      },
+    });
+    const clinchedIds = synthetic20
+      .filter((e) => statuses5.get(e.team.id)?.state === "clinched")
+      .map((e) => e.position);
+    expect(clinchedIds).toEqual([16, 17, 18, 19, 20]);
+    expect(statuses5.get("t-15")?.state).toBe("eliminated");
   });
 
   it("isola CS2 (não exibe qualificação de LoL em liga de CS2)", () => {
