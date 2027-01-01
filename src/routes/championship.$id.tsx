@@ -1177,6 +1177,8 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
             championship={championship}
             teams={poolTeams}
             phases={poolPhases}
+            allChampionships={championships}
+            career={career}
             onSelectTeam={(t) => setSelectedTeamProfile(t)}
           />
         ) : showTeamsTab ? (

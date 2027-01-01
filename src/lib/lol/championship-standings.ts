@@ -199,6 +199,9 @@ function resolveBracketFinalDecision(phase: Phase): {
     return { championId: grandMatch.winnerId, runnerUpId, decidedMatch: grandMatch };
   }
 
+  // Em chave dupla (quando existe Grande Final), nunca tratar a Final Superior como final do torneio!
+  if (grandMatch) return null;
+
   // Eliminação simples: partida final (!nextMatchId e não lower/reset)
   const finalMatch = phase.matches
     .filter(

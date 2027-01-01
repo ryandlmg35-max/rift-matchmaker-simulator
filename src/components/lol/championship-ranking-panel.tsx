@@ -1,44 +1,123 @@
 import { useMemo, useState } from "react";
-import { ArrowDownUp, Crown, Medal, Skull, Swords, Trophy } from "lucide-react";
-import type { Championship, Phase, Team } from "@/lib/lol/types";
+import { ArrowDownUp, CheckCircle2, Crown, Globe, Medal, Skull, Sparkles, Swords, Trophy } from "lucide-react";
+import type { CareerLedger, Championship, Phase, Team } from "@/lib/lol/types";
 import {
   computeChampionshipRanking,
   type ChampionshipRankEntry,
 } from "@/lib/lol/championship-standings";
+import {
+  computeBracketWorstFinishMap,
+  computeQualificationStatuses,
+  detectLeagueQualificationContext,
+  type SeasonTournamentId,
+} from "@/lib/lol/qualification-tracker";
 import { TeamLogo } from "./team-logo";
 
-type FilterMode = "all" | "eliminated" | "alive";
+type FilterMode = "all" | "clinched" | "eliminated" | "alive";
 type SortDirection = "worst-first" | "best-first";
 
 export function ChampionshipRankingPanel({
   championship,
   teams,
   phases,
+  allChampionships = [],
+  career,
   onSelectTeam,
 }: {
   championship: Championship;
   teams: Team[];
   phases: Phase[];
+  allChampionships?: Championship[];
+  career?: CareerLedger;
   onSelectTeam?: (team: Team) => void;
 }) {
   const [direction, setDirection] = useState<SortDirection>("best-first");
   const [filter, setFilter] = useState<FilterMode>("all");
+  const [overrideTargetId, setOverrideTargetId] = useState<SeasonTournamentId | null>(null);
 
-  const entries = useMemo(
+  const rawEntries = useMemo(
     () => computeChampionshipRanking(teams, phases),
     [teams, phases],
   );
+
+  // Em playoffs de chave simples/dupla, ordena e rotula os vivos pela pior colocação garantida real
+  // (ex.: quem já está na Grande Final = Top 2, Final Lower = Top 3, Lower R4 = Top 6...)
+  const bracketInfo = useMemo(() => {
+    const activePhases = phases.filter((p) => !p.skipped);
+    const lastPhase = activePhases[activePhases.length - 1];
+    if (!lastPhase || lastPhase.kind !== "bracket") return null;
+    return computeBracketWorstFinishMap(lastPhase);
+  }, [phases]);
+
+  const entries = useMemo(() => {
+    if (!bracketInfo || bracketInfo.size === 0) return rawEntries;
+    const statusOrder = { eliminated: 0, alive: 1, runnerUp: 2, champion: 3 } as const;
+    const enriched = rawEntries.map((e) => {
+      if (e.status !== "alive") return e;
+      const b = bracketInfo.get(e.team.id);
+      if (!b) return e;
+      return {
+        ...e,
+        positionRange: b.worstFinish > 1 ? `Top ${b.worstFinish}` : "1º",
+        stageDetail: b.stageHint,
+      };
+    });
+    const sorted = [...enriched].sort((a, b) => {
+      if (statusOrder[a.status] !== statusOrder[b.status]) {
+        return statusOrder[a.status] - statusOrder[b.status];
+      }
+      if (a.status === "alive" && b.status === "alive") {
+        const wa = bracketInfo.get(a.team.id)?.worstFinish ?? 999;
+        const wb = bracketInfo.get(b.team.id)?.worstFinish ?? 999;
+        if (wa !== wb) return wb - wa; // Pior (maior Top N) primeiro no array base
+      }
+      return a.progressScore - b.progressScore;
+    });
+    const total = sorted.length;
+    return sorted.map((e, idx) => ({
+      ...e,
+      position: e.status === "alive" ? total - idx : e.position,
+      progressScore: idx,
+    }));
+  }, [rawEntries, bracketInfo]);
+
+  const qualCtx = useMemo(
+    () =>
+      detectLeagueQualificationContext({
+        championship,
+        allChampionships: allChampionships.length > 0 ? allChampionships : [championship],
+        career,
+        overrideTournamentId: overrideTargetId,
+      }),
+    [championship, allChampionships, career, overrideTargetId],
+  );
+
+  const qualStatuses = useMemo(() => {
+    if (!qualCtx) return new Map();
+    return computeQualificationStatuses({
+      entries,
+      phases,
+      target: qualCtx.activeTarget,
+    });
+  }, [qualCtx, entries, phases]);
 
   const counts = useMemo(() => {
     const eliminated = entries.filter((e) => e.status === "eliminated").length;
     const champion = entries.find((e) => e.status === "champion");
     const runnerUp = entries.find((e) => e.status === "runnerUp");
     const alive = entries.filter((e) => e.status === "alive").length;
-    return { total: entries.length, eliminated, alive, champion, runnerUp };
-  }, [entries]);
+    let clinched = 0;
+    for (const e of entries) {
+      if (qualStatuses.get(e.team.id)?.state === "clinched") clinched += 1;
+    }
+    return { total: entries.length, eliminated, alive, clinched, champion, runnerUp };
+  }, [entries, qualStatuses]);
 
   const displayed = useMemo(() => {
     const filtered = entries.filter((e) => {
+      if (filter === "clinched") {
+        return qualStatuses.get(e.team.id)?.state === "clinched";
+      }
       if (filter === "eliminated") {
         return e.status === "eliminated" || e.status === "runnerUp";
       }
@@ -48,7 +127,7 @@ export function ChampionshipRankingPanel({
       return true;
     });
     return direction === "worst-first" ? filtered : [...filtered].reverse();
-  }, [entries, filter, direction]);
+  }, [entries, filter, direction, qualStatuses]);
 
   if (entries.length === 0) {
     return (
@@ -119,6 +198,9 @@ export function ChampionshipRankingPanel({
             {(
               [
                 { id: "all", label: `Todos (${counts.total})` },
+                ...(qualCtx
+                  ? [{ id: "clinched" as const, label: `Classificados (${counts.clinched})` }]
+                  : []),
                 {
                   id: "eliminated",
                   label: `Eliminados (${counts.eliminated + (counts.runnerUp ? 1 : 0)})`,
@@ -157,6 +239,86 @@ export function ChampionshipRankingPanel({
           </button>
         </div>
       </div>
+
+      {/* Banner automático de vagas internacionais da liga */}
+      {qualCtx ? (
+        <div className="rounded-xl border border-gold/35 bg-gradient-to-r from-gold/10 via-card/60 to-black/50 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono uppercase tracking-wider">
+                <span className="inline-flex items-center gap-1 rounded border border-gold/40 bg-gold/15 px-2 py-0.5 font-bold text-gold">
+                  <Globe className="h-3 w-3" /> {qualCtx.region} · #{qualCtx.regionRank} no Hall da Fama
+                </span>
+                <span className="text-muted-foreground">·</span>
+                <span className="inline-flex items-center gap-1 text-cyan-300 font-semibold">
+                  <Sparkles className="h-3 w-3" />
+                  {qualCtx.detectionReason}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="font-display text-base sm:text-lg font-extrabold uppercase text-bone">
+                  Valendo vaga: {qualCtx.activeTarget.fullName}
+                </span>
+                <span className="rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-xs font-black text-cyan-200">
+                  {qualCtx.activeTarget.slots}{" "}
+                  {qualCtx.activeTarget.slots === 1 ? "vaga" : "vagas"}
+                </span>
+                {qualCtx.activeTarget.bonusNote ? (
+                  <span className="text-[11px] text-muted-foreground">
+                    ({qualCtx.activeTarget.bonusNote})
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-emerald-500/35 bg-emerald-950/30 px-3 py-2 text-right">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-300/80">
+                {qualCtx.activeTarget.selection === "worst" ? "Piores Confirmados" : "Já Classificados"}
+              </div>
+              <div className="font-display text-xl font-black leading-none text-emerald-300 mt-0.5">
+                {counts.clinched}/{Math.min(qualCtx.activeTarget.slots, counts.total)}
+              </div>
+            </div>
+          </div>
+
+          {/* Ordem oficial da temporada */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/40">
+            <button
+              type="button"
+              onClick={() => setOverrideTargetId(null)}
+              className={`rounded-full border px-2.5 py-1 font-mono text-[10px] font-bold uppercase transition-colors ${
+                overrideTargetId === null
+                  ? "border-gold/60 bg-gold text-ink"
+                  : "border-border/60 bg-black/40 text-muted-foreground hover:text-bone"
+              }`}
+            >
+              Auto
+            </button>
+            {qualCtx.allTargets.map((t, idx) => {
+              const selected = qualCtx.activeTarget.id === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setOverrideTargetId(t.id)}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase transition-colors ${
+                    selected
+                      ? "border-cyan-400/70 bg-cyan-500/20 text-cyan-200 font-bold"
+                      : t.completedThisYear
+                        ? "border-border/40 bg-black/30 text-muted-foreground/70 line-through"
+                        : "border-border/60 bg-black/40 text-muted-foreground hover:text-bone"
+                  }`}
+                  title={`${idx + 1}º da temporada · ${t.slots} vaga(s) para ${qualCtx.region}${t.completedThisYear ? " (já concluído)" : ""}`}
+                >
+                  {t.completedThisYear ? <CheckCircle2 className="h-3 w-3 text-emerald-400" /> : null}
+                  <span>{t.shortName}</span>
+                  <span className="opacity-75">({t.slots})</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
 
       {/* Cards resumo */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -244,6 +406,32 @@ export function ChampionshipRankingPanel({
                         {vis.badgeIcon}
                         {vis.badgeText}
                       </span>
+                      {(() => {
+                        const q = qualStatuses.get(entry.team.id);
+                        if (!q) return null;
+                        if (q.state === "clinched") {
+                          return (
+                            <span
+                              className="inline-flex items-center gap-1 rounded border border-cyan-400/60 bg-cyan-500/20 px-1.5 py-0.5 font-mono text-[9px] font-black uppercase text-cyan-200 shadow-[0_0_10px_rgba(34,211,238,0.18)]"
+                              title={q.detail}
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              {q.label}
+                            </span>
+                          );
+                        }
+                        if (q.state === "in_contention" && entry.status === "alive") {
+                          return (
+                            <span
+                              className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-amber-200/90"
+                              title={q.detail}
+                            >
+                              {q.detail}
+                            </span>
+                          );
+                        }
+                        return null;
+                      })()}
                       {entry.positionRange && entry.status === "eliminated" ? (
                         <span className="rounded border border-border/50 bg-black/50 px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
                           Faixa {entry.positionRange}
