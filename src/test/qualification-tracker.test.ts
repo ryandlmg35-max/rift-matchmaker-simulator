@@ -329,6 +329,76 @@ describe("qualification-tracker", () => {
     expect(majorTarget?.slots).toBe(5);
   });
 
+  it("ignora slots antigos/pré-preenchidos dos playoffs enquanto a fase de grupos ainda está aberta", () => {
+    const legacy = makeTeam("legacy", "Legacy BR");
+    const loud = makeTeam("loud", "LOUD");
+    const imp = makeTeam("imp", "Imperial Esports");
+    const oon = makeTeam("oon", "00NATION");
+    const teams = [legacy, loud, imp, oon];
+
+    const groupsPhase: Phase = {
+      id: "p-groups",
+      name: "Fase de Conferências",
+      kind: "groups",
+      config: {
+        kind: "groups",
+        groupCount: 1,
+        qualifiersPerGroup: 2,
+        bestOf: 3,
+        doubleRoundRobin: false,
+      },
+      groups: [{ id: "g-b", name: "Grupo B", teamIds: ["legacy", "loud", "imp", "oon"] }],
+      matches: [
+        // Ainda faltam jogos -> grupo INCOMPLETO!
+        { id: "g1", groupId: "g-b", round: 1, slot: 0, teamAId: "legacy", teamBId: "imp", scoreA: 2, scoreB: 0, winnerId: "legacy", bestOf: 3 },
+        { id: "g2", groupId: "g-b", round: 1, slot: 1, teamAId: "loud", teamBId: "oon", scoreA: 2, scoreB: 0, winnerId: "loud", bestOf: 3 },
+        { id: "g3", groupId: "g-b", round: 2, slot: 0, teamAId: "legacy", teamBId: "loud", winnerId: null, bestOf: 3 },
+        { id: "g4", groupId: "g-b", round: 2, slot: 1, teamAId: "imp", teamBId: "oon", winnerId: null, bestOf: 3 },
+      ],
+    };
+
+    const stalePlayoffs: Phase = {
+      id: "p-po",
+      name: "Playoffs das Conferências",
+      kind: "bracket",
+      config: {
+        kind: "bracket",
+        slots: 2,
+        type: "single",
+        defaultBestOf: 5,
+        finalBestOf: 5,
+        bracketReset: false,
+      },
+      matches: [
+        // Slot antigo/sujo colocando Imperial nos playoffs com zero jogos disputados!
+        { id: "po1", round: 0, slot: 0, bracketSide: "upper", teamAId: "imp", teamBId: "loud", winnerId: null, bestOf: 5 },
+      ],
+    };
+
+    const ranked = computeChampionshipRanking(teams, [groupsPhase, stalePlayoffs]);
+    const impRank = ranked.find((r) => r.team.id === "imp");
+    expect(impRank?.stagePhaseName).toBe("Fase de Conferências");
+    expect(impRank?.stageDetail).not.toMatch(/Oitavas|Classificado/i);
+
+    const statuses = computeQualificationStatuses({
+      entries: ranked,
+      phases: [groupsPhase, stalePlayoffs],
+      target: {
+        id: "worlds",
+        shortName: "Worlds",
+        fullName: "Worlds",
+        region: "CBLOL",
+        regionRank: 1,
+        slots: 9,
+        selection: "best",
+        color: "amber",
+        completedThisYear: false,
+        isAutoSelected: true,
+      },
+    });
+    expect(statuses.get("imp")?.detail).not.toMatch(/garantido/i);
+  });
+
   it("isola CS2 (não exibe qualificação de LoL em liga de CS2)", () => {
     const csLeague: Championship = {
       id: "cs-1",

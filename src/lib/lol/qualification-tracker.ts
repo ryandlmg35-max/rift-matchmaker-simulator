@@ -1,4 +1,5 @@
 import type { ChampionshipRankEntry } from "./championship-standings";
+import { isPhaseComplete } from "./generate";
 import {
   getChampionshipRegionNorm,
   getDemaciaCupSlotsByRank,
@@ -514,10 +515,14 @@ export function computeQualificationStatuses(params: {
 
   const activePhases = phases.filter((p) => !p.skipped);
   const lastPhase = activePhases[activePhases.length - 1];
-  const bracketInfo =
-    lastPhase && lastPhase.kind === "bracket"
-      ? computeBracketWorstFinishMap(lastPhase)
-      : new Map<string, { worstFinish: number; stageHint: string; bracketSide: "grand" | "upper" | "lower" }>();
+  const lastBracketActive =
+    !!lastPhase &&
+    lastPhase.kind === "bracket" &&
+    (lastPhase.matches.some((m) => !m.bye && Boolean(m.winnerId)) ||
+      activePhases.slice(0, -1).every((p) => isPhaseComplete(p)));
+  const bracketInfo = lastBracketActive
+    ? computeBracketWorstFinishMap(lastPhase)
+    : new Map<string, { worstFinish: number; stageHint: string; bracketSide: "grand" | "upper" | "lower" }>();
 
   const totalTeams = entries.length;
   const quota = Math.min(target.slots, totalTeams);

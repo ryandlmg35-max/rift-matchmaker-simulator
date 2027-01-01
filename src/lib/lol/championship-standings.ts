@@ -432,15 +432,26 @@ export function computeChampionshipRanking(
   const overall = computeOverallRecords(activePhases);
   const phaseParticipants = activePhases.map((p) => phaseParticipantIds(p));
 
+  const hasAnyPhaseMatchesStarted = (phaseIdx: number): boolean =>
+    activePhases[phaseIdx]?.matches.some((m) => !!m.winnerId && !m.bye) ?? false;
+
+  // Ignora fases futuras ainda não iniciadas quando uma fase anterior (ex.: Grupos) ainda está aberta,
+  // evitando que slots antigos/pré-preenchidos nos playoffs mostrem times como "Classificado / Vivo" antes da hora.
+  const isPhaseActuallyActive = (phaseIdx: number): boolean => {
+    if (phaseIdx <= 0) return true;
+    if (hasAnyPhaseMatchesStarted(phaseIdx)) return true;
+    for (let j = 0; j < phaseIdx; j++) {
+      if (!isPhaseComplete(activePhases[j])) return false;
+    }
+    return true;
+  };
+
   const appearsInLaterPhase = (teamId: string, phaseIdx: number): boolean => {
     for (let j = phaseIdx + 1; j < activePhases.length; j++) {
-      if (phaseParticipants[j].has(teamId)) return true;
+      if (isPhaseActuallyActive(j) && phaseParticipants[j].has(teamId)) return true;
     }
     return false;
   };
-
-  const hasAnyPhaseMatchesStarted = (phaseIdx: number): boolean =>
-    activePhases[phaseIdx]?.matches.some((m) => !!m.winnerId && !m.bye) ?? false;
 
   const lastPhase = activePhases[activePhases.length - 1];
   const lastPhaseIdx = activePhases.length - 1;
@@ -585,10 +596,10 @@ export function computeChampionshipRanking(
       };
     }
 
-    // 3. Descobre a última fase em que este time atuou
+    // 3. Descobre a última fase ATIVA em que este time atuou
     let latestPhaseIdx = -1;
     for (let i = activePhases.length - 1; i >= 0; i--) {
-      if (phaseParticipants[i].has(team.id)) {
+      if (isPhaseActuallyActive(i) && phaseParticipants[i].has(team.id)) {
         latestPhaseIdx = i;
         break;
       }

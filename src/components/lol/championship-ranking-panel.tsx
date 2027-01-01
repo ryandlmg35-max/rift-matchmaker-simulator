@@ -5,6 +5,7 @@ import {
   computeChampionshipRanking,
   type ChampionshipRankEntry,
 } from "@/lib/lol/championship-standings";
+import { isPhaseComplete } from "@/lib/lol/generate";
 import {
   computeBracketWorstFinishMap,
   computeQualificationStatuses,
@@ -40,12 +41,17 @@ export function ChampionshipRankingPanel({
     [teams, phases],
   );
 
-  // Em playoffs de chave simples/dupla, ordena e rotula os vivos pela pior colocação garantida real
-  // (ex.: quem já está na Grande Final = Top 2, Final Lower = Top 3, Lower R4 = Top 6...)
+  // Em playoffs de chave simples/dupla JÁ INICIADOS (ou com fases anteriores concluídas),
+  // ordena e rotula os vivos pela pior colocação garantida real.
+  // Enquanto a fase de grupos ainda está aberta e zero jogos dos playoffs começaram,
+  // ignora slots antigos/pré-preenchidos para não mostrar times fora do G5 como "Top 10 garantido"!
   const bracketInfo = useMemo(() => {
     const activePhases = phases.filter((p) => !p.skipped);
     const lastPhase = activePhases[activePhases.length - 1];
     if (!lastPhase || lastPhase.kind !== "bracket") return null;
+    const bracketStarted = lastPhase.matches.some((m) => !m.bye && Boolean(m.winnerId));
+    const earlierDone = activePhases.slice(0, -1).every((p) => isPhaseComplete(p));
+    if (!bracketStarted && !earlierDone) return null;
     return computeBracketWorstFinishMap(lastPhase);
   }, [phases]);
 
