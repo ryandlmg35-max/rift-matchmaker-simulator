@@ -1,4 +1,5 @@
 import { generateGroupMatches, uid } from "./generate";
+import { computeChampionshipRanking } from "./championship-standings";
 import { getOfficialLogo } from "./official-logos";
 import { generateCblolApplications, normPlain, orgStem } from "./cblol-applicants";
 import { generateAcademyRookie, playerOverall } from "./players";
@@ -30,6 +31,31 @@ export function isBrazilianGuestTeam(team: Team | undefined | null): boolean {
   const origin = (team.originRegion ?? "").trim().toUpperCase();
   const reg = normalizeRegion(team.region ?? "", "lol");
   return origin === "BR" || reg === "CBLOL";
+}
+
+/**
+ * Resolve quem recebe o TÍTULO OFICIAL da liga quando convidados brasileiros participam.
+ * Se um time convidado (`guestInLeague`) vencer a final (ou até se 2 convidados fizerem a final),
+ * o convidado mantém a vitória no confronto, mas o título oficial vai para o clube nativo
+ * (não-convidado) melhor colocado no ranking da competição!
+ */
+export function resolveOfficialLeagueChampion(
+  teams: Team[],
+  phases: Championship["phases"],
+  rawWinner?: Team | null,
+): { officialChampion: Team | null; guestWinner: Team | null } {
+  if (!rawWinner) {
+    return { officialChampion: null, guestWinner: null };
+  }
+  if (!rawWinner.guestInLeague) {
+    return { officialChampion: rawWinner, guestWinner: null };
+  }
+  const rankedBestFirst = [...computeChampionshipRanking(teams, phases)].reverse();
+  const bestNative = rankedBestFirst.find((entry) => !entry.team.guestInLeague)?.team ?? null;
+  return {
+    officialChampion: bestNative ?? rawWinner,
+    guestWinner: rawWinner,
+  };
 }
 
 function ensureBrazilianRoster(params: {

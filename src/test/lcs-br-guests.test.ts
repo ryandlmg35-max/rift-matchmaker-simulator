@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { expandLcsWithBrazilianGuests } from "@/lib/lol/lcs-br-guests";
+import {
+  expandLcsWithBrazilianGuests,
+  resolveOfficialLeagueChampion,
+} from "@/lib/lol/lcs-br-guests";
 import { generateCblolApplications } from "@/lib/lol/cblol-applicants";
 import { buildTeamFlagLookup, resolveTeamFlag } from "@/lib/lol/team-flag";
 import type { Championship, Team } from "@/lib/lol/types";
@@ -169,5 +172,70 @@ describe("LCS Brazilian guest teams", () => {
     expect(expanded.rebuiltSchedule).toBe(false);
     expect(expanded.updated.phases[0].matches).toHaveLength(1);
     expect(expanded.updated.phases[0].matches[0].winnerId).toBe("na-0");
+  });
+
+  it("se um time BR convidado vencer a final da LCS, o título oficial vai para o americano melhor colocado", () => {
+    const tl = makeTeam("tl", "Team Liquid", "TL", "LCS");
+    const c9 = makeTeam("c9", "Cloud9", "C9", "LCS");
+    const intz: Team = {
+      ...makeTeam("intz", "INTZ", "ITZ", "CBLOL"),
+      guestInLeague: true,
+      originRegion: "BR",
+    };
+    const liberty: Team = {
+      ...makeTeam("lib", "Liberty", "LBR", "CBLOL"),
+      guestInLeague: true,
+      originRegion: "BR",
+    };
+
+    // Caso 1: INTZ (BR convidado) vence Team Liquid (NA) na final -> Team Liquid leva o título!
+    const phasesBrVsNa: Championship["phases"] = [
+      {
+        id: "p1",
+        name: "Playoffs",
+        kind: "bracket",
+        config: { kind: "bracket", slots: 2, type: "single", defaultBestOf: 5, finalBestOf: 5, bracketReset: false },
+        matches: [
+          { id: "f1", round: 0, slot: 0, teamAId: "intz", teamBId: "tl", scoreA: 3, scoreB: 2, winnerId: "intz", bestOf: 5 },
+        ],
+      },
+    ];
+    const res1 = resolveOfficialLeagueChampion([tl, intz], phasesBrVsNa, intz);
+    expect(res1.guestWinner?.name).toBe("INTZ");
+    expect(res1.officialChampion?.name).toBe("Team Liquid");
+
+    // Caso 2: Final 100% BR convidado (INTZ vs Liberty) -> semifinalista NA melhor colocado (TL) leva o título!
+    const phasesTwoGuests: Championship["phases"] = [
+      {
+        id: "p1",
+        name: "Playoffs",
+        kind: "bracket",
+        config: { kind: "bracket", slots: 4, type: "single", defaultBestOf: 5, finalBestOf: 5, bracketReset: false },
+        matches: [
+          { id: "s1", round: 0, slot: 0, teamAId: "intz", teamBId: "tl", scoreA: 3, scoreB: 2, winnerId: "intz", bestOf: 5 },
+          { id: "s2", round: 0, slot: 1, teamAId: "lib", teamBId: "c9", scoreA: 3, scoreB: 0, winnerId: "lib", bestOf: 5 },
+          { id: "f1", round: 1, slot: 0, teamAId: "intz", teamBId: "lib", scoreA: 3, scoreB: 1, winnerId: "intz", bestOf: 5 },
+        ],
+      },
+    ];
+    const res2 = resolveOfficialLeagueChampion([tl, c9, intz, liberty], phasesTwoGuests, intz);
+    expect(res2.guestWinner?.name).toBe("INTZ");
+    expect(res2.officialChampion?.guestInLeague).toBeFalsy();
+    expect(res2.officialChampion?.name).toBe("Team Liquid");
+
+    // Caso 3: Final americana normal (C9 vence TL) -> C9 mantém o título!
+    const res3 = resolveOfficialLeagueChampion([tl, c9], [
+      {
+        id: "p1",
+        name: "Playoffs",
+        kind: "bracket",
+        config: { kind: "bracket", slots: 2, type: "single", defaultBestOf: 5, finalBestOf: 5, bracketReset: false },
+        matches: [
+          { id: "f1", round: 0, slot: 0, teamAId: "c9", teamBId: "tl", scoreA: 3, scoreB: 1, winnerId: "c9", bestOf: 5 },
+        ],
+      },
+    ], c9);
+    expect(res3.guestWinner).toBeNull();
+    expect(res3.officialChampion?.name).toBe("Cloud9");
   });
 });

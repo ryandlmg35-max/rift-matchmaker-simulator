@@ -410,6 +410,14 @@ export function ChampionshipRankingPanel({
                       <span className="truncate font-display text-sm font-bold uppercase text-bone">
                         {entry.team.name}
                       </span>
+                      {entry.status === "champion" && entry.team.guestInLeague ? (
+                        <span
+                          className="rounded border border-amber-500/45 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-300"
+                          title="Venceu a final, mas é convidado — o título oficial vai para o time nativo melhor colocado."
+                        >
+                          Sem Título (Convidado)
+                        </span>
+                      ) : null}
                       {entry.team.guestInLeague ? (
                         <span
                           className="rounded border border-emerald-500/45 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-emerald-300"

@@ -135,7 +135,11 @@ import {
 } from "./club-ranking";
 import { classifyLoLIntlTournament, extractSeasonYear, playerGoatKey } from "./goats";
 import { computeChampionshipRanking } from "./championship-standings";
-import { expandLcsWithBrazilianGuests, isLcsChampionship } from "./lcs-br-guests";
+import {
+  expandLcsWithBrazilianGuests,
+  isLcsChampionship,
+  resolveOfficialLeagueChampion,
+} from "./lcs-br-guests";
 import {
   computeBallonDorEdition,
   detectLatestCompletedYear,
@@ -5801,13 +5805,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       entry: Omit<ChampionHistoryEntry, "id" | "savedAt">,
       division: Division,
     ) => {
+      // Proteção: um clube convidado (ex.: time BR jogando de favor na LCS) nunca rouba o título oficial.
+      // Redireciona automaticamente para o clube nativo melhor colocado!
+      const targetChampForTitle = championshipsRef.current.find((c) => c.id === championshipId);
+      let effectiveEntry = entry;
+      if (targetChampForTitle && division === 1) {
+        const poolTeams = [...targetChampForTitle.teams, ...(targetChampForTitle.formerTeams ?? [])];
+        const passedTeam = poolTeams.find(
+          (t) => t.name.trim().toLowerCase() === entry.teamName.trim().toLowerCase(),
+        );
+        if (passedTeam?.guestInLeague) {
+          const { officialChampion } = resolveOfficialLeagueChampion(
+            poolTeams,
+            targetChampForTitle.phases,
+            passedTeam,
+          );
+          if (officialChampion && !officialChampion.guestInLeague) {
+            effectiveEntry = {
+              ...entry,
+              teamName: officialChampion.name,
+              teamTag: officialChampion.tag,
+              teamLogo: officialChampion.logo,
+            };
+            toast.info(`🏆 Título oficial mantido com ${officialChampion.name}`, {
+              description: `${passedTeam.name} é convidado na liga e não leva o troféu oficial — a conquista foi creditada ao clube nativo melhor colocado.`,
+              duration: 7000,
+            });
+          }
+        }
+      }
+
       const newEntry: ChampionHistoryEntry = {
-        ...entry,
+        ...effectiveEntry,
         id: Math.random().toString(36).slice(2, 10),
         savedAt: new Date().toISOString(),
       };
-      const targetSplitKey = normalizeHistorySplitKey(entry.splitLabel || "");
-      const targetTeamKey = entry.teamName.trim().toLowerCase();
+      const targetSplitKey = normalizeHistorySplitKey(effectiveEntry.splitLabel || "");
+      const targetTeamKey = effectiveEntry.teamName.trim().toLowerCase();
       const upsertHistory = (list: ChampionHistoryEntry[] = []) => {
         const cleaned = stripAutoPlaceholderHistoryEntries(list);
         const existsIdx = cleaned.findIndex((h) => {
@@ -5828,14 +5862,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const targetChamp = championshipsRef.current.find((c) => c.id === championshipId);
       if (targetChamp && division === 1) {
         const autoLabel = sanitizeChampionshipSeason(targetChamp.season, targetChamp.history) || "Atual";
-        const effectiveLabel = (entry.splitLabel || autoLabel).trim() || autoLabel;
-        const effectiveKey = `title:${normKey(canonicalTournamentName(targetChamp.name))}|${normKey(effectiveLabel)}|${normKey(entry.teamName)}`;
+        const effectiveLabel = (effectiveEntry.splitLabel || autoLabel).trim() || autoLabel;
+        const effectiveKey = `title:${normKey(canonicalTournamentName(targetChamp.name))}|${normKey(effectiveLabel)}|${normKey(effectiveEntry.teamName)}`;
         setCareer((prev) => {
           if (prev.seen?.[effectiveKey]) return prev;
           return creditBonus(prev, targetChamp, "title", effectiveLabel, {
-            name: entry.teamName,
-            tag: entry.teamTag,
-            logo: entry.teamLogo,
+            name: effectiveEntry.teamName,
+            tag: effectiveEntry.teamTag,
+            logo: effectiveEntry.teamLogo,
           });
         });
         if (isYearEndFinalChampionship(targetChamp)) {

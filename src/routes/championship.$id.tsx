@@ -53,7 +53,7 @@ import { TitleFavoritesPanel } from "@/components/lol/title-favorites-panel";
 import { ChampionshipRankingPanel } from "@/components/lol/championship-ranking-panel";
 import { LeagueMediaHub } from "@/components/lol/league-media-hub";
 import { CblolConferencesModal } from "@/components/lol/cblol-conferences-modal";
-import { isLcsChampionship } from "@/lib/lol/lcs-br-guests";
+import { isLcsChampionship, resolveOfficialLeagueChampion } from "@/lib/lol/lcs-br-guests";
 import {
   getDemaciaCupRegionQuotas,
   isCopaGlobalChampName,
@@ -621,7 +621,12 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
       return (b.round ?? 0) - (a.round ?? 0);
     })[0];
     if (!last?.winnerId) return null;
-    return lookup.find((t) => t.id === last.winnerId) ?? null;
+    const rawWinner = lookup.find((t) => t.id === last.winnerId) ?? null;
+    if (!rawWinner) return null;
+    if (rawWinner.guestInLeague) {
+      return resolveOfficialLeagueChampion(lookup, poolPhases, rawWinner).officialChampion;
+    }
+    return rawWinner;
   })();
 
   const runnerUp = useMemo(() => {
