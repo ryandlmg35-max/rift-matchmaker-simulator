@@ -264,6 +264,71 @@ describe("qualification-tracker", () => {
     expect(statuses5.get("t-15")?.state).toBe("eliminated");
   });
 
+  it("sincroniza MSI e Worlds exatamente com as vagas do Hall da Fama (incluindo 5 vagas MSI para Major dominante)", () => {
+    const cblol: Championship = {
+      id: "cblol",
+      name: "CBLOL",
+      season: "2063 - 2",
+      game: "lol",
+      region: "CBLOL",
+      teams: [makeTeam("t1", "LOUD")],
+      phases: [],
+    };
+    const superCareer: CareerLedger = {
+      lol: {
+        loud: { name: "LOUD", region: "CBLOL", points: 9000, wins: 200, losses: 20, played: 220, titles: 15 },
+      },
+      international: {
+        lol: {
+          CBLOL: { name: "CBLOL", wins: 80, losses: 10, played: 90, titles: 5, points: 400 },
+        },
+      },
+      intlHistory: {
+        lol: [
+          {
+            editionKey: "w1",
+            champName: "Worlds",
+            season: "2062",
+            level: "major",
+            at: "2062-11-01T00:00:00Z",
+            regionScores: {
+              CBLOL: { wins: 12, losses: 2, played: 14, coefPoints: 80, bestStage: "champion" },
+            },
+          },
+          {
+            editionKey: "m1",
+            champName: "MSI",
+            season: "2062",
+            level: "major",
+            at: "2062-06-01T00:00:00Z",
+            regionScores: {
+              CBLOL: { wins: 10, losses: 2, played: 12, coefPoints: 70, bestStage: "champion" },
+            },
+          },
+          {
+            editionKey: "w0",
+            champName: "Worlds",
+            season: "2061",
+            level: "major",
+            at: "2061-11-01T00:00:00Z",
+            regionScores: {
+              CBLOL: { wins: 10, losses: 3, played: 13, coefPoints: 65, bestStage: "champion" },
+            },
+          },
+        ],
+      },
+    };
+    const ctx = detectLeagueQualificationContext({
+      championship: cblol,
+      allChampionships: [cblol],
+      career: superCareer,
+    });
+    const msiTarget = ctx?.allTargets.find((t) => t.id === "msi");
+    expect(msiTarget?.slots).toBe(5);
+    const majorTarget = ctx?.allTargets.find((t) => t.id === "major");
+    expect(majorTarget?.slots).toBe(5);
+  });
+
   it("isola CS2 (não exibe qualificação de LoL em liga de CS2)", () => {
     const csLeague: Championship = {
       id: "cs-1",
