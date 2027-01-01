@@ -111,6 +111,7 @@ import {
   simulateForMatch,
 } from "./momentum";
 import {
+  appendPlayerTeamHistory,
   applyPlayerDeltas,
   capPlayerToMaxOvr,
   clampPlayerAttr,
@@ -120,6 +121,7 @@ import {
   isGenericRoster,
   isLegacyUglyNumberedNick,
   matchPlayerDeltas,
+  mergePlayerTeamHistory,
   pickAuthenticProNick,
   pickStarters,
   playerOverall,
@@ -1494,13 +1496,51 @@ const Ctx = createContext<StoreCtx | null>(null);
  * campeonatos salvos antes do recurso existir.
  */
 function ensureTeamRosters(c: Championship): Championship {
-  const capList = (list?: Player[]): Player[] | undefined => {
+  // Backfill leve e sem custo extra de storage: resgata passagens ainda visíveis
+  // em transferHistory e MVPs de partidas antes que transferHistory seja podado.
+  const historyByIgn = new Map<string, string[]>();
+  const addHist = (ignRaw: string | undefined, clubRaw: string | undefined) => {
+    const k = ignRaw?.trim().toLowerCase();
+    const club = clubRaw?.trim();
+    if (!k || !club) return;
+    const arr = historyByIgn.get(k);
+    if (arr) {
+      if (!arr.includes(club)) arr.push(club);
+    } else {
+      historyByIgn.set(k, [club]);
+    }
+  };
+  const trList = c.transferHistory ?? [];
+  for (let i = trList.length - 1; i >= 0; i--) {
+    const tr = trList[i];
+    if (tr.fromTeam) addHist(tr.playerIgn, tr.fromTeam);
+    if (tr.toTeam) addHist(tr.playerIgn, tr.toTeam);
+  }
+  const allTeamById = new Map<string, Team>();
+  for (const t of [...c.teams, ...(c.serieB?.teams ?? []), ...(c.formerTeams ?? [])]) {
+    allTeamById.set(t.id, t);
+  }
+  for (const p of [...c.phases, ...(c.serieB?.phases ?? [])]) {
+    for (const m of p.matches) {
+      if (m.mvp?.playerName && m.mvp.teamId) {
+        const mvpTeam = allTeamById.get(m.mvp.teamId);
+        if (mvpTeam?.name) addHist(m.mvp.playerName, mvpTeam.name);
+      }
+    }
+  }
+
+  const capList = (list?: Player[], teamName?: string): Player[] | undefined => {
     if (!list) return list;
     let changed = false;
     const mapped = list.map((p) => {
-      const capped = capPlayerToMaxOvr(p);
-      if (capped !== p) changed = true;
-      return capped;
+      let cur = capPlayerToMaxOvr(p);
+      const rescued = historyByIgn.get(cur.ign.trim().toLowerCase());
+      if (rescued && rescued.length > 0) {
+        const withHist = appendPlayerTeamHistory(cur, ...rescued, teamName);
+        if (withHist !== cur) cur = withHist;
+      }
+      if (cur !== p) changed = true;
+      return cur;
     });
     return changed ? mapped : list;
   };
@@ -1518,7 +1558,7 @@ function ensureTeamRosters(c: Championship): Championship {
           : ensureTeamCoach(baseTeam, c.region, usedCoachNames)
         : baseTeam.headCoach;
     if (t.manualRoster) {
-      const nextR = capList(t.roster);
+      const nextR = capList(t.roster, t.name);
       const nextA = capList(t.academyRoster);
       const nextCoach = resolveCoach({ ...t, roster: nextR });
       return {
@@ -1531,17 +1571,17 @@ function ensureTeamRosters(c: Championship): Championship {
       };
     }
     if (c.game === "cs2") {
-      return { ...t, game: "cs2", roster: capList(t.roster?.length ? t.roster : getCs2TeamRoster(t.name, t.tag) ?? ensureRoster(t)) };
+      return { ...t, game: "cs2", roster: capList(t.roster?.length ? t.roster : getCs2TeamRoster(t.name, t.tag) ?? ensureRoster(t), t.name) };
     }
     if (t.roster && t.roster.length > 0 && !isGenericRoster(t.roster, t.name, t.tag)) {
-      const nextR = capList(t.roster);
+      const nextR = capList(t.roster, t.name);
       const nextA = capList(t.academyRoster);
       const nextCoach = resolveCoach({ ...t, roster: nextR });
       return nextR !== t.roster || nextA !== t.academyRoster || nextCoach !== t.headCoach
         ? { ...t, roster: nextR, academyRoster: nextA, headCoach: nextCoach, coach: nextCoach?.name ?? t.coach }
         : t;
     }
-    const derivedR = capList(ensureRoster(t));
+    const derivedR = capList(ensureRoster(t), t.name);
     const nextCoach = resolveCoach({ ...t, roster: derivedR });
     return {
       ...t,
@@ -1900,7 +1940,12 @@ function syncTeamRostersAcrossChampionships(
         const ref = playerByKey.get(`${normKey(p.ign)}|${p.role}`);
         if (!ref) return p;
         changed = true;
-        return { ...p, attrs: ref.attrs };
+        const mergedHist = mergePlayerTeamHistory(p.teamHistory, ref.teamHistory);
+        return {
+          ...p,
+          attrs: ref.attrs,
+          ...(mergedHist ? { teamHistory: mergedHist } : {}),
+        };
       });
       return changed ? { ...t, roster: nextRoster } : t;
     };
@@ -1928,9 +1973,24 @@ function syncTeamRostersAcrossChampionships(
   const patchTeam = (t: Team): Team => {
     const ref = t.name ? byName.get(normKey(t.name)) : undefined;
     if (!ref || !ref.roster) return t;
+    const oldHistoryByIgn = new Map<string, string[] | undefined>();
+    for (const oldP of t.roster ?? []) {
+      if (oldP.teamHistory && oldP.teamHistory.length > 0) {
+        oldHistoryByIgn.set(normKey(oldP.ign), oldP.teamHistory);
+      }
+    }
+    const mergedRoster =
+      oldHistoryByIgn.size > 0
+        ? ref.roster.map((p) => {
+            const oldHist = oldHistoryByIgn.get(normKey(p.ign));
+            if (!oldHist) return p;
+            const merged = mergePlayerTeamHistory(oldHist, p.teamHistory);
+            return merged ? { ...p, teamHistory: merged } : p;
+          })
+        : ref.roster;
     return {
       ...t,
-      roster: ref.roster,
+      roster: mergedRoster,
       academyRoster: ref.academyRoster ?? t.academyRoster,
       headCoach: ref.headCoach ?? t.headCoach,
       coach: ref.headCoach?.name ?? ref.coach ?? t.coach,
@@ -2096,7 +2156,9 @@ function fillMissingStarterRoles(
       usedIgns,
     });
     usedIgns.add(normKey(rookie.ign));
-    next.push({ ...rookie, sub: false });
+    next.push(
+      appendPlayerTeamHistory({ ...rookie, sub: false }, `Academy · ${t.name}`, t.name),
+    );
     changed = true;
   }
 
@@ -4303,20 +4365,54 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const removeKey = opts?.removePlayerIgnFromOthers?.trim().toLowerCase() || "";
       const starterIgns = nextRoster.filter((p) => !p.sub).map((p) => p.ign);
 
-      setChampionships((prev) =>
-        prev.map((c) => {
+      setChampionships((prev) => {
+        // Descobre clubes anteriores do jogador contratado (e preserva seu teamHistory acumulado)
+        const prevClubsForMoved: string[] = [];
+        let prevHistForMoved: string[] | undefined;
+        if (removeKey) {
+          for (const ch of prev) {
+            if ((ch.game ?? "lol") !== game) continue;
+            for (const tm of [...ch.teams, ...(ch.serieB?.teams ?? [])]) {
+              const found = (tm.roster ?? []).find(
+                (p) => p.ign.trim().toLowerCase() === removeKey,
+              );
+              if (found) {
+                if (normKey(tm.name) !== targetKey) prevClubsForMoved.push(tm.name);
+                prevHistForMoved = mergePlayerTeamHistory(prevHistForMoved, found.teamHistory);
+              }
+            }
+          }
+        }
+
+        const rosterWithHistory =
+          removeKey
+            ? nextRoster.map((p) =>
+                p.ign.trim().toLowerCase() === removeKey
+                  ? appendPlayerTeamHistory(
+                      {
+                        ...p,
+                        teamHistory: mergePlayerTeamHistory(prevHistForMoved, p.teamHistory),
+                      },
+                      ...prevClubsForMoved,
+                      teamName,
+                    )
+                  : p,
+              )
+            : nextRoster;
+
+        return prev.map((c) => {
           if ((c.game ?? "lol") !== game) return c;
           const allTeams = [...c.teams, ...(c.serieB?.teams ?? [])];
           const usedIgns = new Set<string>();
           for (const teamItem of allTeams) {
             for (const p of teamItem.roster ?? []) usedIgns.add(normKey(p.ign));
           }
-          for (const p of nextRoster) usedIgns.add(normKey(p.ign));
+          for (const p of rosterWithHistory) usedIgns.add(normKey(p.ign));
 
           const patchTeams = (teams: Team[]) =>
             teams.map((t) => {
               if (normKey(t.name) === targetKey) {
-                const nextStarters = nextRoster.filter((p) => !p.sub);
+                const nextStarters = rosterWithHistory.filter((p) => !p.sub);
                 const prevStarters = (t.roster ?? []).filter((p) => !p.sub);
                 const teamReg = t.region || c.region;
                 const prevId = getLocalIdentityStatus(prevStarters, teamReg);
@@ -4327,9 +4423,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                     : 0;
                 return {
                   ...t,
-                  roster: nextRoster,
+                  roster: rosterWithHistory,
                   manualRoster: true,
-                  players: starterIgns.length > 0 ? starterIgns : nextRoster.map((p) => p.ign),
+                  players: starterIgns.length > 0 ? starterIgns : rosterWithHistory.map((p) => p.ign),
                   synergy: Math.max(0, (t.synergy ?? 15) - 5),
                   culture: Math.max(10, Math.min(100, (t.culture ?? 50) + culturePenalty)),
                 };
@@ -4352,8 +4448,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             serieB: c.serieB ? { ...c.serieB, teams: patchTeams(c.serieB.teams) } : undefined,
             updatedAt: Date.now(),
           };
-        }),
-      );
+        });
+      });
 
       // Se um clube escalou 4+ estrangeiros (imports) titulares, a Riot pode intervir sozinha
       const matchChamp = championshipsRef.current.find(
@@ -4650,17 +4746,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 if (shouldStart && existingStarterIdx >= 0) {
                   cur[existingStarterIdx] = { ...cur[existingStarterIdx], sub: true };
                 }
-                const prevHistory = soldPlayer.teamHistory ?? [];
-                const withHistory = Array.from(
-                  new Set([...prevHistory, club.teamName, buyerTeamName].filter(Boolean)),
+                const joined: Player = appendPlayerTeamHistory(
+                  {
+                    ...soldPlayer,
+                    id: uid(),
+                    sub: !shouldStart,
+                    contractSplits: 2,
+                  },
+                  club.teamName,
+                  buyerTeamName,
                 );
-                const joined: Player = {
-                  ...soldPlayer,
-                  id: uid(),
-                  sub: !shouldStart,
-                  contractSplits: 2,
-                  teamHistory: withHistory,
-                };
                 const nextRoster = [...cur, joined];
                 return {
                   ...t,
@@ -4789,12 +4884,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                     if (shouldStart && existingStarterIdx >= 0) {
                       cur[existingStarterIdx] = { ...cur[existingStarterIdx], sub: true };
                     }
-                    const joined: Player = {
-                      ...soldPlayer,
-                      id: uid(),
-                      sub: !shouldStart,
-                      contractSplits: 2,
-                    };
+                    const joined: Player = appendPlayerTeamHistory(
+                      {
+                        ...soldPlayer,
+                        id: uid(),
+                        sub: !shouldStart,
+                        contractSplits: 2,
+                      },
+                      club.teamName,
+                      offer.fromTeamName,
+                    );
                     const nextRoster = [...cur, joined];
                     return {
                       ...t,
@@ -6548,12 +6647,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
 
     // Monta elenco final integrando os 3 reforços do Draft de Expansão como titulares
-    const mergedRoster: Player[] = [...draftedPlayers];
+    const newTeamCleanName = applicant.name.trim();
+    const mergedRoster: Player[] = draftedPlayers.map((p) =>
+      appendPlayerTeamHistory(p, newTeamCleanName),
+    );
     for (const role of rolesOrder) {
       if (draftedRoles.has(role)) continue;
       const existingRolePlayer = baseRoster.find((p) => p.role === role);
       if (existingRolePlayer) {
-        mergedRoster.push({ ...existingRolePlayer, sub: false });
+        mergedRoster.push(
+          appendPlayerTeamHistory(
+            { ...existingRolePlayer, sub: false },
+            outTeam.name,
+            newTeamCleanName,
+          ),
+        );
       } else {
         const fill = generateAcademyRookie({
           role,
@@ -6563,7 +6671,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           baseOverall: Math.max(72, targetDraftOvr - 4),
           usedIgns: usedDraftIgns,
         });
-        mergedRoster.push({ ...fill, sub: false, contractSplits: 2 });
+        mergedRoster.push(
+          appendPlayerTeamHistory(
+            { ...fill, sub: false, contractSplits: 2 },
+            `Academy · ${newTeamCleanName}`,
+            newTeamCleanName,
+          ),
+        );
       }
     }
 
@@ -7137,8 +7251,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       if (!myPlayerObj || !rivalPlayerObj) return false;
 
-      const sentToRival: Player = { ...myPlayerObj, id: myPlayerObj.id || uid() };
-      const sentToMe: Player = { ...rivalPlayerObj, id: rivalPlayerObj.id || uid() };
+      const sentToRival: Player = appendPlayerTeamHistory(
+        { ...myPlayerObj, id: myPlayerObj.id || uid() },
+        myTeamName,
+        rivalTeamName,
+      );
+      const sentToMe: Player = appendPlayerTeamHistory(
+        { ...rivalPlayerObj, id: rivalPlayerObj.id || uid() },
+        rivalTeamName,
+        myTeamName,
+      );
       const now = new Date().toISOString();
 
       setChampionships((prev) =>

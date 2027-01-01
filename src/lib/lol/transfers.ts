@@ -1,6 +1,6 @@
 import type { CareerLedger, Championship, GameId, Player, PlayerRole, Team, TransferNews } from "./types";
 import { uid } from "./generate";
-import { clampPlayerAttr, ensureRoster, generateAcademyRookie, getResolvedAttrs, NEW_PLAYER_BASE_OVR, pickStarters, playerOverall } from "./players";
+import { appendPlayerTeamHistory, clampPlayerAttr, ensureRoster, generateAcademyRookie, getResolvedAttrs, NEW_PLAYER_BASE_OVR, pickStarters, playerOverall } from "./players";
 import { getOfficialRegionRanking, normalizeRegion } from "./international";
 import {
   checkPlayerHardBlockers,
@@ -1314,11 +1314,14 @@ function replenishSellerTeam(params: {
   if (bestIdx >= 0) {
     const signed = pool.splice(bestIdx, 1)[0];
     usedIgns.add(signed.ign.trim().toLowerCase());
-    const newPlayer: Player = {
-      ...signed,
-      id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      sub: false,
-    };
+    const newPlayer: Player = appendPlayerTeamHistory(
+      {
+        ...signed,
+        id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        sub: false,
+      },
+      seller.name,
+    );
     return {
       updatedSeller: {
         ...seller,
@@ -1347,10 +1350,15 @@ function replenishSellerTeam(params: {
     usedIgns,
   });
   usedIgns.add(rookie.ign.trim().toLowerCase());
+  const promotedRookie = appendPlayerTeamHistory(
+    { ...rookie, sub: false },
+    `Academy · ${seller.name}`,
+    seller.name,
+  );
   return {
     updatedSeller: {
       ...seller,
-      roster: [...remainingRoster, { ...rookie, sub: false }],
+      roster: [...remainingRoster, promotedRookie],
       synergy: Math.max(0, (seller.synergy ?? 10) - 7),
     },
     replacementNews: {
@@ -1605,15 +1613,23 @@ function moveSingleTeam(params: {
       const salary = getPlayerSalary(candidate, region, career, game);
       const candOvr = playerOverall(candidate);
       lockedIgns?.add(candidate.ign.trim().toLowerCase());
-      const bought: Player = {
-        ...candidate,
-        id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        sub: false,
-        contractSplits: candOvr >= 82 ? 3 : 2,
-      };
+      const bought: Player = appendPlayerTeamHistory(
+        {
+          ...candidate,
+          id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          sub: false,
+          contractSplits: candOvr >= 82 ? 3 : 2,
+        },
+        other.name,
+        team.name,
+      );
       const buyerRoster = roster.map((p) => (p.id === targetStarter.id ? bought : p));
       const sellerNeedsSub = !candidate.sub;
-      const swappedForSeller: Player = { ...targetStarter, sub: false, contractSplits: playerOverall(targetStarter) >= 82 ? 3 : 2 };
+      const swappedForSeller: Player = appendPlayerTeamHistory(
+        { ...targetStarter, sub: false, contractSplits: playerOverall(targetStarter) >= 82 ? 3 : 2 },
+        team.name,
+        other.name,
+      );
       if (sellerNeedsSub) lockedIgns?.add(targetStarter.ign.trim().toLowerCase());
       const updatedSellerRoster = sellerNeedsSub
         ? otherRoster.map((p) => (p.id === candidate.id ? swappedForSeller : p))
@@ -1766,12 +1782,16 @@ function moveSingleTeam(params: {
       const salary = getPlayerSalary(candidate, region, career, game);
       const candOvr = playerOverall(candidate);
       lockedIgns?.add(candidate.ign.trim().toLowerCase());
-      const bought: Player = {
-        ...candidate,
-        id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        sub: false,
-        contractSplits: candOvr >= 82 ? 3 : 2,
-      };
+      const bought: Player = appendPlayerTeamHistory(
+        {
+          ...candidate,
+          id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+          sub: false,
+          contractSplits: candOvr >= 82 ? 3 : 2,
+        },
+        seller.name,
+        team.name,
+      );
       const replacedMech = getResolvedAttrs(
         targetStarter.attrs,
         targetStarter.ign,
@@ -1784,7 +1804,7 @@ function moveSingleTeam(params: {
         ? roster.filter((p) => p.id !== targetStarter.id).concat(bought)
         : roster.map((p) => (p.id === targetStarter.id ? bought : p)).concat({ ...targetStarter, sub: true });
       if (releaseOld) {
-        pool.push({ ...targetStarter, sub: false });
+        pool.push(appendPlayerTeamHistory({ ...targetStarter, sub: false }, team.name));
         usedIgns.delete(targetStarter.ign.trim().toLowerCase());
       }
 
@@ -1922,19 +1942,22 @@ function moveSingleTeam(params: {
       replacedStarter.age,
     ).mechanics;
 
-    const newPlayer: Player = {
-      ...signed,
-      id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      sub: false,
-      contractSplits: candOvr >= 82 ? 3 : 2,
-    };
+    const newPlayer: Player = appendPlayerTeamHistory(
+      {
+        ...signed,
+        id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        sub: false,
+        contractSplits: candOvr >= 82 ? 3 : 2,
+      },
+      team.name,
+    );
 
     const releasedOld = (replacedStarter.age ?? 22) >= 26 || replacedMech < 70;
     let updatedRoster: Player[];
     let newsItem: TransferNews;
 
     if (releasedOld) {
-      pool.push({ ...replacedStarter, sub: false });
+      pool.push(appendPlayerTeamHistory({ ...replacedStarter, sub: false }, team.name));
       updatedRoster = roster.filter((p) => p.id !== replacedStarter.id).concat(newPlayer);
       const isImp = isPlayerImport(signed, region);
       newsItem = {
@@ -1987,7 +2010,7 @@ function moveSingleTeam(params: {
   const subs = roster.filter((p) => p.sub);
   if (subs.length >= 2) {
     const releasedSub = subs[subs.length - 1];
-    pool.push({ ...releasedSub, sub: false });
+    pool.push(appendPlayerTeamHistory({ ...releasedSub, sub: false }, team.name));
     const updatedTeam: Team = {
       ...team,
       roster: roster.filter((p) => p.id !== releasedSub.id),
@@ -2371,16 +2394,19 @@ export function runAutonomousMarket(params: {
       lockedIgns.add(candKey);
       usedIgns.add(candKey);
 
-      const signedPlayer: Player = {
-        ...cand,
-        id: `p_${candKey.replace(/[^a-z0-9]/g, "")}_${outcome.winnerClubId.slice(0, 5)}`,
-        sub: false,
-        salary: outcome.winningOffer.playerOffer.salaryK,
-        contractSplits: outcome.winningOffer.playerOffer.splits,
-        promisedRole: outcome.winningOffer.playerOffer.promisedRole,
-        starterGuarantee: outcome.winningOffer.playerOffer.starterGuarantee,
-        recentlyJoined: true,
-      };
+      const signedPlayer: Player = appendPlayerTeamHistory(
+        {
+          ...cand,
+          id: `p_${candKey.replace(/[^a-z0-9]/g, "")}_${outcome.winnerClubId.slice(0, 5)}`,
+          sub: false,
+          salary: outcome.winningOffer.playerOffer.salaryK,
+          contractSplits: outcome.winningOffer.playerOffer.splits,
+          promisedRole: outcome.winningOffer.playerOffer.promisedRole,
+          starterGuarantee: outcome.winningOffer.playerOffer.starterGuarantee,
+          recentlyJoined: true,
+        },
+        winnerTeam.name,
+      );
       const updatedRoster = wRoster
         .map((p) => (p.id === wStarter.id ? signedPlayer : p))
         .concat({ ...wStarter, sub: true });
@@ -2793,7 +2819,7 @@ export function processRelegationMarketReactions(params: {
           displacedFromA = buyerStarter;
           const updatedBuyerRoster = buyerRoster
             .filter((p) => p.id !== buyerStarter.id)
-            .concat({ ...star, sub: false });
+            .concat(appendPlayerTeamHistory({ ...star, sub: false }, team.name, buyer.name));
           nextA[i] = {
             ...buyer,
             roster: updatedBuyerRoster,
@@ -2834,7 +2860,11 @@ export function processRelegationMarketReactions(params: {
 
       // a) Tenta buscar o jogador que perdeu vaga na Série A (Tier 1 local!)
       if (displacedFromA && Math.random() < 0.45) {
-        replacement = { ...displacedFromA, sub: false };
+        replacement = appendPlayerTeamHistory(
+          { ...displacedFromA, sub: false },
+          absorbedByA?.name,
+          team.name,
+        );
         repOrigin = `${absorbedByA?.name ?? "Série A"}`;
       }
 
@@ -2855,7 +2885,10 @@ export function processRelegationMarketReactions(params: {
         if (candidates.length > 0) {
           const pickedIdx = Math.floor(Math.random() * Math.min(6, candidates.length));
           const chosen = candidates[pickedIdx];
-          replacement = { ...chosen, id: uid(), sub: false };
+          replacement = appendPlayerTeamHistory(
+            { ...chosen, id: uid(), sub: false },
+            team.name,
+          );
           usedIgns.add(chosen.ign.trim().toLowerCase());
           const idxInPool = freePool.findIndex((p) => p.ign === chosen.ign);
           if (idxInPool >= 0) freePool.splice(idxInPool, 1);
@@ -2871,13 +2904,17 @@ export function processRelegationMarketReactions(params: {
           roster.splice(existingSubIdx, 1);
           repOrigin = "Banco / Reserva";
         } else {
-          replacement = generateAcademyRookie({
-            role: star.role,
-            region: team.region || region,
-            seedKey: `rel-rep:${team.id}:${star.id}:${Date.now()}`,
-            baseOverall: Math.min(73, starOvr - 4),
-            usedIgns,
-          });
+          replacement = appendPlayerTeamHistory(
+            generateAcademyRookie({
+              role: star.role,
+              region: team.region || region,
+              seedKey: `rel-rep:${team.id}:${star.id}:${Date.now()}`,
+              baseOverall: Math.min(73, starOvr - 4),
+              usedIgns,
+            }),
+            `Academy · ${team.name}`,
+            team.name,
+          );
           repOrigin = "Base / Academy";
         }
       }
@@ -3191,16 +3228,20 @@ export function runImmediateDonationRebuild(params: {
     lockedIgns.add(chosenKey);
     usedIgns.add(chosenKey);
 
-    const bought: Player = {
-      ...chosen,
-      id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      sub: false,
-      contractSplits: bestPick.ovr >= 82 ? 3 : 2,
-    };
+    const bought: Player = appendPlayerTeamHistory(
+      {
+        ...chosen,
+        id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        sub: false,
+        contractSplits: bestPick.ovr >= 82 ? 3 : 2,
+      },
+      bestPick.source === "league" ? bestPick.seller.name : undefined,
+      buyer.name,
+    );
 
     if (currentStarter) {
       buyerRoster = buyerRoster.filter((p) => p.id !== currentStarter.id).concat(bought);
-      pool.push({ ...currentStarter, sub: false });
+      pool.push(appendPlayerTeamHistory({ ...currentStarter, sub: false }, buyer.name));
     } else {
       buyerRoster = buyerRoster.concat(bought);
     }
@@ -3383,12 +3424,17 @@ export function enforceImportCapOnChampionship(
       if (faIdx >= 0) {
         const picked = freeDomesticPool.splice(faIdx, 1)[0];
         usedIgns.add(picked.ign.trim().toLowerCase());
-        nextRoster.push({
-          ...picked,
-          id: `p_reg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          sub: false,
-          contractSplits: 2,
-        });
+        nextRoster.push(
+          appendPlayerTeamHistory(
+            {
+              ...picked,
+              id: `p_reg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+              sub: false,
+              contractSplits: 2,
+            },
+            t.name,
+          ),
+        );
         continue;
       }
 
@@ -3402,7 +3448,9 @@ export function enforceImportCapOnChampionship(
         usedIgns,
       });
       usedIgns.add(domestic.ign.trim().toLowerCase());
-      nextRoster.push({ ...domestic, sub: false });
+      nextRoster.push(
+        appendPlayerTeamHistory({ ...domestic, sub: false }, `Academy · ${t.name}`, t.name),
+      );
     }
 
     anyChanged = true;

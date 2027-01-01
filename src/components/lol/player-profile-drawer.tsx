@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import type { GameId, Player, PlayerRole, Team } from "@/lib/lol/types";
 import { useStore } from "@/lib/lol/store";
-import { getResolvedAttrs, playerOverall } from "@/lib/lol/players";
+import { getResolvedAttrs, isValidClubHistoryName, playerOverall } from "@/lib/lol/players";
 import { getPlayerCareerAwards } from "@/lib/lol/mvp";
 import { getPlayerBuyout, getPlayerContractSplits, getPlayerSalary } from "@/lib/lol/transfers";
 import { canonicalTournamentName } from "@/lib/lol/international";
@@ -102,8 +102,8 @@ export function PlayerProfileDrawer({
     >();
 
     const addClub = (name: string | undefined, badge: string, isCurrent = false) => {
-      const clean = (name ?? "").trim();
-      if (!clean || /^agente livre$|^free agent$/i.test(clean)) return;
+      if (!isValidClubHistoryName(name)) return;
+      const clean = name.trim();
       const k = clean.toLowerCase();
       const existing = entries.get(k);
       if (existing) {
@@ -127,8 +127,9 @@ export function PlayerProfileDrawer({
       );
     }
 
-    // 1) Histórico permanente gravado no próprio objeto Player
-    for (const pastClub of player.teamHistory ?? []) {
+    // 1) Histórico permanente gravado no próprio objeto Player (mais recentes primeiro)
+    const selfHistory = [...(player.teamHistory ?? [])].reverse();
+    for (const pastClub of selfHistory) {
       addClub(pastClub, "Passagem registrada");
     }
 
@@ -141,7 +142,8 @@ export function PlayerProfileDrawer({
         const matchP = t.roster?.find((p) => p.ign.trim().toLowerCase() === ignKey);
         if (matchP) {
           addClub(t.name, `Elenco · ${editionTag}`, currentTeam?.name.trim().toLowerCase() === t.name.trim().toLowerCase());
-          for (const hClub of matchP.teamHistory ?? []) {
+          const matchHistory = [...(matchP.teamHistory ?? [])].reverse();
+          for (const hClub of matchHistory) {
             addClub(hClub, "Passagem registrada");
           }
         }

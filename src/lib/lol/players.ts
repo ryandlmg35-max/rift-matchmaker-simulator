@@ -561,8 +561,78 @@ export function ensureRoster(team: Team): Player[] | undefined {
   return deriveRoster(team);
 }
 
+const NON_CLUB_HISTORY_NAMES = new Set([
+  "agente livre",
+  "free agent",
+  "mercado livre",
+  "mercado global",
+  "academy",
+  "reserva",
+  "banco / reserva",
+  "base / academy",
+  "série a",
+  "serie a",
+  "riot global (ffp)",
+  "clubes da série a",
+]);
+
+/** Retorna true quando o nome representa um clube real (não placeholder de mercado/base genérica). */
+export function isValidClubHistoryName(name: string | undefined): name is string {
+  const clean = (name ?? "").trim();
+  if (!clean) return false;
+  const low = clean.toLowerCase();
+  if (NON_CLUB_HISTORY_NAMES.has(low)) return false;
+  if (low.startsWith("mercado (")) return false;
+  return true;
+}
+
+/** Une listas de clubes históricos preservando ordem cronológica, sem duplicatas (case-insensitive). */
+export function mergePlayerTeamHistory(
+  ...lists: (string[] | undefined)[]
+): string[] | undefined {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const list of lists) {
+    if (!list) continue;
+    for (const raw of list) {
+      if (!isValidClubHistoryName(raw)) continue;
+      const clean = raw.trim();
+      const k = clean.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(clean);
+    }
+  }
+  if (out.length === 0) return undefined;
+  return out.length > 24 ? out.slice(-24) : out;
+}
+
+/** Registra um ou mais clubes no histórico permanente de passagens do jogador. */
+export function appendPlayerTeamHistory(
+  player: Player,
+  ...clubNames: (string | undefined)[]
+): Player {
+  const next = mergePlayerTeamHistory(
+    player.teamHistory,
+    clubNames.filter((n): n is string => Boolean(n)),
+  );
+  if (!next) return player;
+  if (
+    player.teamHistory &&
+    player.teamHistory.length === next.length &&
+    player.teamHistory.every((v, i) => v === next[i])
+  ) {
+    return player;
+  }
+  return { ...player, teamHistory: next };
+}
+
 /** Igualdade de jogador IGNORANDO o id (ids são regenerados na derivação). */
 function samePlayerContent(a: Player, b: Player): boolean {
+  const aHist = a.teamHistory ?? [];
+  const bHist = b.teamHistory ?? [];
+  const sameHistory =
+    aHist.length === bHist.length && aHist.every((v, i) => v === bHist[i]);
   return (
     a.ign === b.ign &&
     a.role === b.role &&
@@ -578,7 +648,8 @@ function samePlayerContent(a: Player, b: Player): boolean {
     (a.attrs.mentality ?? 0) === (b.attrs.mentality ?? 0) &&
     !!a.sub === !!b.sub &&
     !!a.custom === !!b.custom &&
-    (a.real ?? "") === (b.real ?? "")
+    (a.real ?? "") === (b.real ?? "") &&
+    sameHistory
   );
 }
 

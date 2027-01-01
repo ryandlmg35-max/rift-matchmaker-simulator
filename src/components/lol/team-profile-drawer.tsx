@@ -26,7 +26,7 @@ import { TeamLogo } from "./team-logo";
 import { CountryFlag } from "./country-flag";
 import { PlayerAvatar } from "./player-avatar";
 import { PlayerProfileDrawer } from "./player-profile-drawer";
-import { ensureRoster, pickStarters, playerOverall, rosterStrength } from "@/lib/lol/players";
+import { appendPlayerTeamHistory, ensureRoster, pickStarters, playerOverall, rosterStrength } from "@/lib/lol/players";
 import {
   COACH_STYLE_META,
   coachOverall,
@@ -488,13 +488,17 @@ export function TeamProfileDrawer({
     const existingIds = new Set(roster.map((p) => p.ign.trim().toLowerCase()));
     if (existingIds.has(candidate.ign.trim().toLowerCase())) return;
     const hasStarterInRole = roster.some((p) => !p.sub && p.role === candidate.role);
-    const hired: Player = {
-      ...candidate,
-      id: candidate.id || uid(),
-      sub: hasStarterInRole && !starterGuaranteeClause,
-      contractSplits: splits,
-      salary: salary,
-    };
+    const hired: Player = appendPlayerTeamHistory(
+      {
+        ...candidate,
+        id: candidate.id || uid(),
+        sub: hasStarterInRole && !starterGuaranteeClause,
+        contractSplits: splits,
+        salary: salary,
+      },
+      !item.isFree ? item.teamName : undefined,
+      liveTeam.name,
+    );
     const nextRoster =
       hasStarterInRole && starterGuaranteeClause
         ? [
