@@ -141,6 +141,12 @@ import {
   resolveOfficialLeagueChampion,
 } from "./lcs-br-guests";
 import {
+  advanceBrTier2ToNextSplit,
+  evacuateBrazilianGuestsFromLcs,
+  isCblolChampionship,
+  syncBrTier2WithCblol,
+} from "./br-tier2";
+import {
   computeBallonDorEdition,
   detectLatestCompletedYear,
   isYearEndFinalChampionship,
@@ -1508,11 +1514,16 @@ interface StoreCtx {
   /** Alterna um clube entre Equipe Parceira (200M/ano · vaga protegida) e Equipe Aberta. */
   togglePartnerTeam: (championshipId: string, teamName: string) => void;
   /** Substitui uma Equipe Aberta (não-parceira) por qualquer clube do mundo (naturalizado brasileiro com mín. 3 BR). */
-  /** Expande a LCS para 10 ou 12 times convidando clubes brasileiros fora do CBLOL (mantêm bandeira/jogadores BR). */
+  /** Expande a LCS para 10 ou 12 times convidando clubes brasileiros fora do CBLOL (legado). */
   inviteBrazilianGuestsToLcs: (
     lcsChampionshipId: string,
     targetTotal?: 10 | 12,
   ) => { added: number; total: number; names: string[] };
+  /** Sincroniza o Tier 2 BR oculto (evacua convidados BR da LCS e traz todos os times BR fora do CBLOL). */
+  syncBrTier2: (
+    cblolChampionshipId: string,
+    options?: { forceRefresh?: boolean; evacuateLcs?: boolean },
+  ) => { total: number; evacuated: number; currentRound: number; totalRounds: number };
   replaceNonPartnerWithGlobalApplicant: (
     championshipId: string,
     outTeamId: string,
@@ -1799,6 +1810,13 @@ function storableChampionship(c: Championship): Championship {
     scrimLog: c.scrimLog ? c.scrimLog.slice(0, 60) : undefined,
     transferHistory: c.transferHistory ? c.transferHistory.slice(0, 35) : undefined,
     retiredPlayers: c.retiredPlayers ? c.retiredPlayers.slice(0, 400) : undefined,
+    brTier2:
+      !isIntlOrCs2 && c.brTier2
+        ? {
+            ...c.brTier2,
+            recentMatches: c.brTier2.recentMatches.slice(0, 40),
+          }
+        : undefined,
     history: c.history?.map((h) => ({ ...h, teamLogo: cleanLogo(h.teamName, h.teamLogo) })),
   };
   if (c.formerTeams && c.formerTeams.length > 0) {
@@ -3519,6 +3537,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               }
             }
           }
+          if (isCblolChampionship(updated) && winnerId) {
+            updated = {
+              ...updated,
+              brTier2: syncBrTier2WithCblol({
+                cblolChamp: updated,
+                allChampionships: prev,
+              }),
+            };
+          }
           return updated;
         });
         const withExternal = applyExternalUpdatesToChampionships(nextList, pendingExternalUpdates);
@@ -3858,6 +3885,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               });
               updated = scrimRes.championship;
             }
+          }
+          if (isCblolChampionship(updated)) {
+            updated = {
+              ...updated,
+              brTier2: syncBrTier2WithCblol({
+                cblolChamp: updated,
+                allChampionships: prev,
+              }),
+            };
           }
           return updated;
         });
@@ -5576,7 +5612,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         prev,
       );
       if (!rawNext) return prev;
-      const next: Championship = { ...rawNext, splitHistory: nextSplitHistory };
+      let next: Championship = { ...rawNext, splitHistory: nextSplitHistory };
+      if (isCblolChampionship(next)) {
+        const nextBrTier2 = advanceBrTier2ToNextSplit({
+          cblolChamp: { ...next, brTier2: archivedWithSplitLog.brTier2 },
+          nextSplitLabel: next.season ?? "Split",
+          allChampionships: prev,
+        });
+        next = { ...next, brTier2: nextBrTier2 };
+      }
       const newlyRetired = (next.retiredPlayers ?? []).filter((r) => !prevRetiredIds.has(r.id));
       if (newlyRetired.length > 0) {
         retiredToast = {
@@ -6659,6 +6703,59 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const syncBrTier2 = useCallback<StoreCtx["syncBrTier2"]>(
+    (cblolChampionshipId, options) => {
+      const evacuateLcs = options?.evacuateLcs !== false;
+      const forceRefresh = options?.forceRefresh !== false;
+      let evacuatedCount = 0;
+      let totalCount = 0;
+      let currentRound = 0;
+      let totalRounds = 18;
+
+      setChampionships((prev) => {
+        const target = prev.find((c) => c.id === cblolChampionshipId);
+        if (!target || !isCblolChampionship(target)) return prev;
+
+        let workingList = prev;
+        let evacuatedTeams: Team[] = [];
+        if (evacuateLcs) {
+          const ev = evacuateBrazilianGuestsFromLcs(prev);
+          workingList = ev.updatedChampionships;
+          evacuatedTeams = ev.evacuatedTeams;
+          evacuatedCount = evacuatedTeams.length;
+        }
+
+        const nextList = workingList.map((c) => {
+          if (c.id !== cblolChampionshipId) return c;
+          const nextTier2 = syncBrTier2WithCblol({
+            cblolChamp: c,
+            evacuatedLcsGuests: evacuatedTeams,
+            allChampionships: workingList,
+            forceRefreshRosterList: forceRefresh,
+          });
+          totalCount = nextTier2.teams.length;
+          currentRound = nextTier2.currentRound;
+          totalRounds = nextTier2.totalRounds;
+          return {
+            ...c,
+            brTier2: nextTier2,
+          };
+        });
+        return nextList;
+      });
+
+      if (evacuatedCount > 0) {
+        toast.success(`🇧🇷 ${evacuatedCount} time(s) BR retirado(s) da LCS e movido(s) ao Tier 2 BR!`, {
+          description: `Agora todos jogam no Tier 2 BR oculto durante o split do CBLOL (sem título oficial).`,
+          duration: 6000,
+        });
+      }
+
+      return { total: totalCount, evacuated: evacuatedCount, currentRound, totalRounds };
+    },
+    [],
+  );
+
   const inviteBrazilianGuestsToLcs = useCallback<StoreCtx["inviteBrazilianGuestsToLcs"]>(
     (lcsChampionshipId, targetTotal = 12) => {
       const target = championshipsRef.current.find((c) => c.id === lcsChampionshipId);
@@ -6969,11 +7066,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ...(c.formerTeams ?? []).filter((ft) => !activeIds.has(ft.id)),
           outTeam,
         ];
+        const nextBrTier2 = c.brTier2
+          ? (() => {
+              const kept = c.brTier2.teams.filter(
+                (e) => e.team.name.trim().toLowerCase() !== acceptedNameKey,
+              );
+              const keptIds = new Set(kept.map((e) => e.team.id));
+              return {
+                ...c.brTier2,
+                teams: kept,
+                schedule: c.brTier2.schedule.filter(
+                  (s) => keptIds.has(s.teamAId) && keptIds.has(s.teamBId),
+                ),
+                recentMatches: c.brTier2.recentMatches.filter(
+                  (m) => keptIds.has(m.teamAId) && keptIds.has(m.teamBId),
+                ),
+              };
+            })()
+          : undefined;
         const nextChamp: Championship = {
           ...c,
           teams: c.teams.map((t) => (t.id === outTeamId ? newTeam : t)),
           phases: nextPhases,
           formerTeams: safeFormer,
+          brTier2: nextBrTier2,
           transferHistory: [newsItem, ...(c.transferHistory ?? [])].slice(0, 40),
           updatedAt: Date.now(),
         };
@@ -7855,6 +7971,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       disableConferences,
       togglePartnerTeam,
       inviteBrazilianGuestsToLcs,
+      syncBrTier2,
       replaceNonPartnerWithGlobalApplicant,
       applyRiotDecree,
       pendingRiotAnnouncement,
@@ -7955,6 +8072,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       disableConferences,
       togglePartnerTeam,
       inviteBrazilianGuestsToLcs,
+      syncBrTier2,
       replaceNonPartnerWithGlobalApplicant,
       applyRiotDecree,
       pendingRiotAnnouncement,

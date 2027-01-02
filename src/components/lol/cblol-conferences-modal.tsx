@@ -6,6 +6,7 @@ import {
   Check,
   Crown,
   Dices,
+  EyeOff,
   Flag,
   RefreshCw,
   ShieldCheck,
@@ -25,6 +26,8 @@ import {
 } from "@/lib/lol/cblol-applicants";
 import { evaluateUnderperformingPartners } from "@/lib/lol/cblol-partner-review";
 import { TeamLogo } from "./team-logo";
+import { BrTier2Panel } from "./br-tier2-panel";
+import { isCblolChampionship } from "@/lib/lol/lcs-br-guests";
 import { toast } from "sonner";
 
 function loadRejectedSet(storageKey: string): Set<string> {
@@ -55,7 +58,7 @@ export function CblolConferencesModal({
     redrawGroups,
   } = useStore();
 
-  const [tab, setTab] = useState<"partners" | "applications">("partners");
+  const [tab, setTab] = useState<"partners" | "applications" | "tier2">("partners");
   const [selectedOutId, setSelectedOutId] = useState<string>("");
   const [tierFilter, setTierFilter] = useState<ApplicantTier | "all">("all");
 
@@ -387,37 +390,67 @@ export function CblolConferencesModal({
         </div>
 
         {/* Abas */}
-        {isConferences ? (
-          <div className="flex border-b border-white/10 bg-black/30 px-5">
+        <div className="flex overflow-x-auto border-b border-white/10 bg-black/30 px-5">
+          {isConferences ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setTab("partners")}
+                className={`flex shrink-0 items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition ${
+                  tab === "partners"
+                    ? "border-gold text-gold"
+                    : "border-transparent text-muted-foreground hover:text-white"
+                }`}
+              >
+                <Crown className="h-3.5 w-3.5" /> Equipes Parceiras ({partnerSet.size})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("applications")}
+                className={`flex shrink-0 items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition ${
+                  tab === "applications"
+                    ? "border-emerald-400 text-emerald-400"
+                    : "border-transparent text-muted-foreground hover:text-white"
+                }`}
+              >
+                <Building2 className="h-3.5 w-3.5" /> Investidores &amp; Pedidos ({totalPendingCount}/
+                {dominance.maxApplicantsPerSplit})
+              </button>
+            </>
+          ) : (
             <button
               type="button"
               onClick={() => setTab("partners")}
-              className={`flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition ${
-                tab === "partners"
+              className={`flex shrink-0 items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition ${
+                tab !== "tier2"
                   ? "border-gold text-gold"
                   : "border-transparent text-muted-foreground hover:text-white"
               }`}
             >
-              <Crown className="h-3.5 w-3.5" /> Equipes Parceiras ({partnerSet.size})
+              <Sparkles className="h-3.5 w-3.5" /> Conferências
             </button>
+          )}
+          {isCblolChampionship(championship) ? (
             <button
               type="button"
-              onClick={() => setTab("applications")}
-              className={`flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition ${
-                tab === "applications"
-                  ? "border-emerald-400 text-emerald-400"
+              onClick={() => setTab("tier2")}
+              className={`flex shrink-0 items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition ${
+                tab === "tier2"
+                  ? "border-emerald-400 text-emerald-300"
                   : "border-transparent text-muted-foreground hover:text-white"
               }`}
             >
-              <Building2 className="h-3.5 w-3.5" /> Investidores &amp; Pedidos ({totalPendingCount}/
-              {dominance.maxApplicantsPerSplit})
+              <EyeOff className="h-3.5 w-3.5" /> Tier 2 BR
+              {championship.brTier2?.teams.length ? ` (${championship.brTier2.teams.length})` : ""}
             </button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
 
         {/* Conteúdo */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {!isConferences ? (
+          {tab === "tier2" && isCblolChampionship(championship) ? (
+            <BrTier2Panel championship={championship} />
+          ) : !isConferences ? (
             <div className="space-y-4 rounded-xl border border-gold/35 bg-gold/5 p-5 text-center">
               <Sparkles className="mx-auto h-10 w-10 text-gold" />
               <h3 className="font-display text-lg font-bold uppercase tracking-wider text-white">

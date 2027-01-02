@@ -850,6 +850,43 @@ export interface ArchivedSplitMatch {
   mvp?: string;
 }
 
+export interface BrTier2Match {
+  id: string;
+  round: number;
+  teamAId: string;
+  teamBId: string;
+  scoreA: number;
+  scoreB: number;
+  winnerId: string;
+}
+
+export interface BrTier2Team {
+  team: Team;
+  originLabel: string;
+  w: number;
+  l: number;
+  gameW: number;
+  gameL: number;
+  form: ("W" | "L")[];
+  lastSplitW?: number;
+  lastSplitL?: number;
+  lastSplitPos?: number;
+  splitsPlayed?: number;
+}
+
+export interface BrTier2State {
+  splitLabel: string;
+  totalRounds: number;
+  currentRound: number;
+  /** Lista completa de times brasileiros fora do CBLOL em atividade neste split (sem títulos oficiais). */
+  teams: BrTier2Team[];
+  /** Partidas recentes disputadas (mantidas compactas para inspeção opcional sem pesar o save). */
+  recentMatches: BrTier2Match[];
+  /** Agenda compacta do split atual (pares por rodada, para não repetir adversário à toa). */
+  schedule: Array<{ round: number; teamAId: string; teamBId: string }>;
+  updatedAt: number;
+}
+
 export interface Championship {
   id: string;
   name: string;
@@ -915,6 +952,8 @@ export interface Championship {
    * sai do elenco.
    */
   formerTeams?: Team[];
+  /** Campeonato oculto Tier 2 BR (sem título oficial) — roda junto com o split do CBLOL com todos os times BR de fora. */
+  brTier2?: BrTier2State;
   /** Momento da última alteração (ms) — ordena a página inicial. */
   updatedAt?: number;
   circuitId?: string;

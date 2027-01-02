@@ -53,7 +53,13 @@ import { TitleFavoritesPanel } from "@/components/lol/title-favorites-panel";
 import { ChampionshipRankingPanel } from "@/components/lol/championship-ranking-panel";
 import { LeagueMediaHub } from "@/components/lol/league-media-hub";
 import { CblolConferencesModal } from "@/components/lol/cblol-conferences-modal";
-import { isLcsChampionship, resolveOfficialLeagueChampion } from "@/lib/lol/lcs-br-guests";
+import { BrTier2Modal } from "@/components/lol/br-tier2-panel";
+import {
+  isBrazilianGuestTeam,
+  isCblolChampionship,
+  isLcsChampionship,
+  resolveOfficialLeagueChampion,
+} from "@/lib/lol/lcs-br-guests";
 import {
   getDemaciaCupRegionQuotas,
   isCopaGlobalChampName,
@@ -124,7 +130,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
     clearScrimLog,
     redrawSwiss,
     redrawGroups,
-    inviteBrazilianGuestsToLcs,
+    syncBrTier2,
     championships,
     career,
     exportChampionship,
@@ -144,6 +150,7 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
   const [showRankingTab, setShowRankingTab] = useState(false);
   const [showMediaTab, setShowMediaTab] = useState(false);
   const [showConferencesModal, setShowConferencesModal] = useState(false);
+  const [showBrTier2Modal, setShowBrTier2Modal] = useState(false);
   const [groupRoundByKey, setGroupRoundByKey] = useState<Record<string, number | "all">>({});
   const [expandedRosterTeamId, setExpandedRosterTeamId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -159,6 +166,22 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
   const [scrimLogOpen, setScrimLogOpen] = useState(false);
 
   const [activeDivision, setActiveDivision] = useState<1 | 2>(1);
+
+  // Sincronização silenciosa do Tier 2 BR oculto (retira eventuais convidados BR antigos da LCS
+  // e garante que todos os times brasileiros fora do CBLOL estejam ativos no Tier 2).
+  const autoTier2SyncRef = useRef<string>("");
+  useEffect(() => {
+    if (!championship || !isCblolChampionship(championship)) return;
+    const hasLcsGuests = championships.some(
+      (c) => isLcsChampionship(c) && c.teams.some(isBrazilianGuestTeam),
+    );
+    const missingTier2 = !championship.brTier2 || championship.brTier2.teams.length === 0;
+    if (!hasLcsGuests && !missingTier2) return;
+    const key = `${championship.id}:${hasLcsGuests ? "evac" : "init"}:${championship.season ?? ""}`;
+    if (autoTier2SyncRef.current === key) return;
+    autoTier2SyncRef.current = key;
+    syncBrTier2(championship.id, { forceRefresh: true, evacuateLcs: true });
+  }, [championship, championships, syncBrTier2]);
 
   // Confirmação no estilo do app (substitui o `confirm()` nativo do browser).
   const { confirm, confirmDialog } = useConfirm();
@@ -844,27 +867,20 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
                 🏛️ {championship.conferencesEnabled ? "Conferências & Parceiras" : "Criar Conferências"}
               </button>
             ) : null}
-            {!isIntl && isLcsChampionship(championship) && championship.teams.length < 12 ? (
-              <div className="inline-flex items-center gap-1 rounded-md border border-emerald-500/45 bg-emerald-500/10 p-0.5">
-                {championship.teams.length < 10 ? (
-                  <button
-                    type="button"
-                    onClick={() => inviteBrazilianGuestsToLcs(championship.id, 10)}
-                    title="Convidar times brasileiros fora do CBLOL para completar 10 equipes na LCS (mantêm bandeira e jogadores BR)."
-                    className="rounded px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-300 transition-colors hover:bg-emerald-500/20"
-                  >
-                    🇧🇷 BR → 10
-                  </button>
+            {!isIntl && isCblolChampionship(championship) ? (
+              <button
+                type="button"
+                onClick={() => setShowBrTier2Modal(true)}
+                title="Abrir Tier 2 BR oculto (todos os times brasileiros fora do CBLOL · sem título oficial)"
+                className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-500/[0.06] px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300/90 transition-colors hover:bg-emerald-500/15"
+              >
+                🇧🇷 Tier 2
+                {championship.brTier2?.teams.length ? (
+                  <span className="font-mono text-[10px] text-emerald-200/70">
+                    ({championship.brTier2.teams.length})
+                  </span>
                 ) : null}
-                <button
-                  type="button"
-                  onClick={() => inviteBrazilianGuestsToLcs(championship.id, 12)}
-                  title="Convidar times brasileiros fora do CBLOL para completar 12 equipes na LCS (mantêm bandeira e jogadores BR)."
-                  className="rounded px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-300 transition-colors hover:bg-emerald-500/20"
-                >
-                  🇧🇷 BR → 12
-                </button>
-              </div>
+              </button>
             ) : null}
             <button
               type="button"
@@ -2432,6 +2448,18 @@ function LoadedChampionshipPage({ championship }: { championship: Championship }
         <CblolConferencesModal
           championship={championship}
           onClose={() => setShowConferencesModal(false)}
+        />
+      ) : null}
+
+      {/* Modal Oculto do Tier 2 BR (todos os times BR fora do CBLOL · sem título oficial) */}
+      {showBrTier2Modal ? (
+        <BrTier2Modal
+          championship={championship}
+          onClose={() => setShowBrTier2Modal(false)}
+          onSelectTeam={(t) => {
+            setShowBrTier2Modal(false);
+            setSelectedTeamProfile(t);
+          }}
         />
       ) : null}
 

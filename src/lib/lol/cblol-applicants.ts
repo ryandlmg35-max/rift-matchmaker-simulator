@@ -430,7 +430,7 @@ const MID_COMPANY_CATALOG: CatalogEntry[] = [
 ];
 
 /** Orgs de outros esports (CS2, Valorant, R6, Free Fire) e grandes clubes de futebol entrando no CBLOL. */
-const OTHER_ESPORTS_CATALOG: CatalogEntry[] = [
+export const OTHER_ESPORTS_CATALOG: CatalogEntry[] = [
   {
     name: "MIBR",
     tag: "MIBR",
@@ -816,7 +816,7 @@ const SMALL_COMPANY_CATALOG: CatalogEntry[] = [
 ];
 
 /** Pool tradicional brasileiro (Academy, Circuito Desafiante e orgs históricas de LoL BR). */
-const BR_ACADEMY_CATALOG: Array<{
+export const BR_ACADEMY_CATALOG: Array<{
   name: string;
   tag: string;
   originLabel: string;
@@ -897,7 +897,7 @@ export function orgStem(name: string): string {
   return isAcad ? `${base}::academy` : base;
 }
 
-function isNonBrazilianLegacyName(name: string): boolean {
+export function isNonBrazilianLegacyName(name: string): boolean {
   const plain = normPlain(name);
   return NON_BR_BLOCKLIST.some((blocked) => plain.includes(blocked));
 }
@@ -1106,7 +1106,34 @@ export function generateCblolApplications(params: {
   pushCatalog(OTHER_ESPORTS_CATALOG);
   pushCatalog(SMALL_COMPANY_CATALOG);
 
-  // Times BR que estão jogando de favor na LCS para se manter em atividade continuam mandando pedido!
+  // Times BR ativos no Tier 2 BR oculto (mantêm elenco evoluído e campanha atual ao pedir vaga!)
+  if (championship.brTier2?.teams?.length) {
+    const rankedTier2 = [...championship.brTier2.teams].sort(
+      (a, b) => b.w - a.w || b.gameW - b.gameL - (a.gameW - a.gameL),
+    );
+    for (const entry of rankedTier2) {
+      const t = entry.team;
+      const wlLabel = entry.w + entry.l > 0 ? `${entry.w}V-${entry.l}D` : "Pré-temporada";
+      tryAdd({
+        key: orgStem(t.name),
+        name: t.name,
+        tag: t.tag || t.name.slice(0, 3).toUpperCase(),
+        tier: "br_academy",
+        originLabel: `Tier 2 BR · ${wlLabel}`,
+        color: t.color || "#10b981",
+        logo: t.logo || getOfficialLogo(t.name, t.tag),
+        roster: t.roster,
+        reason: `Equipe brasileira em atividade no Tier 2 BR (${wlLabel}${entry.lastSplitPos ? ` · ${entry.lastSplitPos}º no split anterior` : ""}), mantendo elenco evoluído e ritmo competitivo para disputar vaga no CBLOL.`,
+        pitchSummary: `Ativo no Tier 2 BR (${wlLabel}) · Elenco BR em ritmo de jogo`,
+        startingBudgetK: Math.max(14_500, t.budget ?? 14_500),
+        monthlyRevenueM: 8,
+        draftOvrBonus: 0,
+        startingCulture: Math.max(64, t.culture ?? 64),
+      });
+    }
+  }
+
+  // Times BR que ainda estejam jogando de favor na LCS (compatibilidade com saves antigos)
   for (const other of championships) {
     if (other.id === championship.id || (other.game ?? "lol") !== "lol") continue;
     for (const gt of other.teams) {
@@ -1223,11 +1250,17 @@ export function generateCblolApplications(params: {
     const sorted = byTier[tier]
       .slice()
       .sort((a, b) => {
-        // Prioriza times BR ativos de favor na LCS para que continuem pedindo vaga visivelmente todo split!
+        // Prioriza times BR ativos no Tier 2 BR (ou convidados antigos da LCS) para que continuem pedindo vaga!
         if (tier === "br_academy") {
-          const aGuest = a.originLabel === "Convidado BR na LCS" ? 1 : 0;
-          const bGuest = b.originLabel === "Convidado BR na LCS" ? 1 : 0;
-          if (aGuest !== bGuest) return bGuest - aGuest;
+          const aActive =
+            a.originLabel.startsWith("Tier 2 BR") || a.originLabel === "Convidado BR na LCS"
+              ? 1
+              : 0;
+          const bActive =
+            b.originLabel.startsWith("Tier 2 BR") || b.originLabel === "Convidado BR na LCS"
+              ? 1
+              : 0;
+          if (aActive !== bActive) return bActive - aActive;
         }
         return (
           hashSeed(`${splitKey}|${tier}|${a.key}`) -
