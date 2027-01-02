@@ -24,7 +24,10 @@ import {
   type ApplicantTier,
   type CblolApplicant,
 } from "@/lib/lol/cblol-applicants";
-import { evaluateUnderperformingPartners } from "@/lib/lol/cblol-partner-review";
+import {
+  evaluateDeservingGuestTeams,
+  evaluateUnderperformingPartners,
+} from "@/lib/lol/cblol-partner-review";
 import { TeamLogo } from "./team-logo";
 import { BrTier2Panel } from "./br-tier2-panel";
 import { isCblolChampionship } from "@/lib/lol/lcs-br-guests";
@@ -256,7 +259,25 @@ export function CblolConferencesModal({
     setSelectedOutId(teamId);
     toast.warning(`${teamName} perdeu o status de Equipe Parceira!`, {
       description:
-        "A organização perdeu a cota de 200M/ano e a vaga agora está aberta — você já pode substituí-la por um investidor abaixo.",
+        "A organização perdeu a cota de 200M/ano e a vaga agora está aberta — você já pode substituí-la por um time do Top 7 do Tier 2 BR.",
+    });
+  };
+
+  const deservingGuests = useMemo(
+    () =>
+      evaluateDeservingGuestTeams({
+        championship,
+        career,
+        conferenceOf,
+      }),
+    [championship, career, conferenceOf],
+  );
+
+  const handleGrantPartner = (teamName: string) => {
+    togglePartnerTeam(championship.id, teamName);
+    toast.success(`👑 ${teamName} foi promovida a Equipe Parceira!`, {
+      description:
+        "Mérito reconhecido! A organização agora recebe a cota de 200M/ano e tem vaga protegida na conferência.",
     });
   };
 
@@ -800,6 +821,80 @@ export function CblolConferencesModal({
                             className="shrink-0 rounded-lg border border-red-400/55 bg-red-500/20 px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-red-200 transition hover:border-red-400 hover:bg-red-500/35 hover:text-white"
                           >
                             Retirar Parceria
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Convidadas em Alta · Merecem Vaga de Parceira (só aparece se houver convidada jogando bem) */}
+              {deservingGuests.length > 0 && (
+                <div className="rounded-xl border border-emerald-500/45 bg-gradient-to-r from-emerald-950/25 via-gold/5 to-transparent p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                      <Crown className="h-4 w-4 text-gold" />
+                      Convidadas em Alta · Merecem Vaga de Parceira ({deservingGuests.length})
+                    </div>
+                    <span className="font-mono text-[10px] text-emerald-200/75">
+                      Desempenho de elite mesmo sem cota fixa · Promova para garantir 200M/ano e proteção
+                    </span>
+                  </div>
+
+                  <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                    {deservingGuests.map((row) => {
+                      const isElite = row.tier === "elite";
+                      return (
+                        <div
+                          key={row.team.id}
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs transition ${
+                            isElite
+                              ? "border-gold/50 bg-gold/[0.08] hover:border-gold/80"
+                              : "border-emerald-500/35 bg-black/40 hover:border-emerald-400/60"
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              className={`w-20 shrink-0 rounded px-1.5 py-0.5 text-center font-mono text-[9px] font-black uppercase ${
+                                isElite
+                                  ? "border border-gold/55 bg-gold/20 text-gold"
+                                  : "border border-emerald-400/45 bg-emerald-500/20 text-emerald-200"
+                              }`}
+                            >
+                              {isElite ? "MERECE" : "FORTE"}
+                            </span>
+                            <TeamLogo team={row.team} size={24} />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate font-bold text-white">{row.team.name}</span>
+                                <span className="rounded border border-emerald-400/40 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-emerald-300">
+                                  Convidada
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-emerald-100/85 leading-snug">
+                                {row.reason}
+                              </div>
+                              <div className="font-mono text-[10px] text-muted-foreground">
+                                {row.conference} · Últimos {row.splitsCount} splits:{" "}
+                                <strong className={isElite ? "text-gold" : "text-emerald-300"}>
+                                  {row.windowW}V-{row.windowL}D ({row.winRatePct}%)
+                                </strong>
+                                {row.curPlayed > 0 ? (
+                                  <>
+                                    {" · "}Atual: {row.curW}V-{row.curL}D ({row.curWinRatePct}%)
+                                  </>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleGrantPartner(row.team.name)}
+                            className="shrink-0 rounded-lg border border-gold/60 bg-gold/15 px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-gold transition hover:bg-gold hover:text-ink"
+                          >
+                            Promover a Parceira
                           </button>
                         </div>
                       );

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { evaluateUnderperformingPartners } from "../lib/lol/cblol-partner-review";
+import {
+  evaluateDeservingGuestTeams,
+  evaluateUnderperformingPartners,
+} from "../lib/lol/cblol-partner-review";
 import type { CareerLedger, Championship, Match, Team } from "../lib/lol/types";
 
 const EMPTY_CAREER: CareerLedger = { lol: {}, cs2: {} };
@@ -192,5 +195,72 @@ describe("evaluateUnderperformingPartners", () => {
     // Não inclui Space (boa) nem Corinthians (não-parceira)
     expect(flagged.some((r) => r.team.name === "Space")).toBe(false);
     expect(flagged.some((r) => r.team.name === "Corinthians")).toBe(false);
+  });
+});
+
+describe("evaluateDeservingGuestTeams", () => {
+  it("marca apenas convidadas em grande fase, ordenando elite antes de forte e ignorando parceiras/ruins", () => {
+    const alreadyPartner = makeTeam("t_partner", "LOUD", "LLL", true);
+    const eliteGuest = makeTeam("t_elite", "Magic Squad", "MGS", false);
+    const strongGuest = makeTeam("t_strong", "Corinthians", "COR", false);
+    const badGuest = makeTeam("t_bad", "Sharks", "SHK", false);
+    const tinyGuest = makeTeam("t_tiny", "ODDIK", "ODK", false);
+    const slumpGuest = makeTeam("t_slump", "Legacy BR", "LGC", false);
+
+    const champ = makeChampionship({
+      teams: [alreadyPartner, eliteGuest, strongGuest, badGuest, tinyGuest, slumpGuest],
+      partnerTeamNames: ["LOUD"],
+      matches: [
+        ...makeMatches(alreadyPartner.id, badGuest.id, 10, 1),
+        ...makeMatches(eliteGuest.id, badGuest.id, 10, 2),
+        ...makeMatches(strongGuest.id, badGuest.id, 7, 4),
+        // poucos jogos
+        ...makeMatches(tinyGuest.id, badGuest.id, 2, 0),
+        // foi bem no passado mas está em má fase no split atual (2V-6D = 25%)
+        ...makeMatches(slumpGuest.id, alreadyPartner.id, 2, 6),
+      ],
+      splitHistory: [
+        {
+          splitLabel: "2026 Split 1",
+          savedAt: new Date(Date.now() - 1000).toISOString(),
+          records: {
+            loud: { w: 12, l: 2 },
+            "magic squad": { w: 11, l: 3 },
+            corinthians: { w: 8, l: 6 },
+            sharks: { w: 2, l: 12 },
+            "legacy br": { w: 11, l: 3 },
+          },
+        },
+        {
+          splitLabel: "2025 Split 2",
+          savedAt: new Date(Date.now() - 2000).toISOString(),
+          records: {
+            loud: { w: 11, l: 3 },
+            "magic squad": { w: 10, l: 4 },
+            corinthians: { w: 7, l: 7 },
+            sharks: { w: 3, l: 11 },
+            "legacy br": { w: 10, l: 4 },
+          },
+        },
+      ],
+    });
+
+    const confMap = new Map(champ.teams.map((t) => [t.id, "Conferência Norte"]));
+    const deserving = evaluateDeservingGuestTeams({
+      championship: champ,
+      career: EMPTY_CAREER,
+      conferenceOf: confMap,
+    });
+
+    expect(deserving.map((r) => r.team.name)).toEqual(["Magic Squad", "Corinthians"]);
+    expect(deserving[0].tier).toBe("elite");
+    expect(deserving[0].winRatePct).toBeGreaterThanOrEqual(62);
+    expect(deserving[1].tier).toBe("strong");
+    expect(deserving[1].winRatePct).toBeGreaterThanOrEqual(56);
+    // Ignora parceira, ruim, amostra pequena e má fase atual
+    expect(deserving.some((r) => r.team.name === "LOUD")).toBe(false);
+    expect(deserving.some((r) => r.team.name === "Sharks")).toBe(false);
+    expect(deserving.some((r) => r.team.name === "ODDIK")).toBe(false);
+    expect(deserving.some((r) => r.team.name === "Legacy BR")).toBe(false);
   });
 });
