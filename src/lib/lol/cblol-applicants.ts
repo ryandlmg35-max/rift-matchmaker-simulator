@@ -1068,11 +1068,28 @@ export function generateCblolApplications(params: {
     br_academy: [],
   };
 
+  const blockedOutsideTop6Stems = new Set<string>();
+  const rankedTier2 = championship.brTier2?.teams?.length
+    ? [...championship.brTier2.teams].sort(
+        (a, b) => b.w - a.w || b.gameW - b.gameL - (a.gameW - a.gameL),
+      )
+    : [];
+  for (const excluded of rankedTier2.slice(6)) {
+    blockedOutsideTop6Stems.add(orgStem(excluded.team.name));
+  }
+
   const tryAdd = (app: CblolApplicant) => {
     if (!app.name.trim()) return;
     if (app.tier === "br_academy" && isNonBrazilianLegacyName(app.name)) return;
     if (isAlreadyInCblol(app.name, app.tag)) return;
     const stem = orgStem(app.name);
+    // Times que estão ativos no Tier 2 BR fora do Top 6 NÃO podem ser avaliados pra entrar no CBLOL!
+    if (
+      (app.tier === "br_academy" || app.tier === "other_esports") &&
+      blockedOutsideTop6Stems.has(stem)
+    ) {
+      return;
+    }
     const tg = app.tag.trim().toUpperCase();
     if (usedStems.has(stem)) return;
     if (tg.length >= 2 && usedTags.has(tg)) return;
@@ -1106,31 +1123,29 @@ export function generateCblolApplications(params: {
   pushCatalog(OTHER_ESPORTS_CATALOG);
   pushCatalog(SMALL_COMPANY_CATALOG);
 
-  // Times BR ativos no Tier 2 BR oculto (mantêm elenco evoluído e campanha atual ao pedir vaga!)
-  if (championship.brTier2?.teams?.length) {
-    const rankedTier2 = [...championship.brTier2.teams].sort(
-      (a, b) => b.w - a.w || b.gameW - b.gameL - (a.gameW - a.gameL),
-    );
-    for (const entry of rankedTier2) {
+  // Apenas o TOP 6 do Tier 2 BR oculto pode ser avaliado para entrar no CBLOL!
+  if (rankedTier2.length > 0) {
+    rankedTier2.slice(0, 6).forEach((entry, idx) => {
       const t = entry.team;
+      const rankPos = idx + 1;
       const wlLabel = entry.w + entry.l > 0 ? `${entry.w}V-${entry.l}D` : "Pré-temporada";
       tryAdd({
         key: orgStem(t.name),
         name: t.name,
         tag: t.tag || t.name.slice(0, 3).toUpperCase(),
         tier: "br_academy",
-        originLabel: `Tier 2 BR · ${wlLabel}`,
+        originLabel: `Top 6 Tier 2 BR · #${rankPos} · ${wlLabel}`,
         color: t.color || "#10b981",
         logo: t.logo || getOfficialLogo(t.name, t.tag),
         roster: t.roster,
-        reason: `Equipe brasileira em atividade no Tier 2 BR (${wlLabel}${entry.lastSplitPos ? ` · ${entry.lastSplitPos}º no split anterior` : ""}), mantendo elenco evoluído e ritmo competitivo para disputar vaga no CBLOL.`,
-        pitchSummary: `Ativo no Tier 2 BR (${wlLabel}) · Elenco BR em ritmo de jogo`,
+        reason: `Classificado no Top 6 do Tier 2 BR (${rankPos}º lugar · ${wlLabel}${entry.lastSplitPos ? ` · ${entry.lastSplitPos}º no split anterior` : ""}) — elegível para avaliação direta contra o time de corte do CBLOL.`,
+        pitchSummary: `#${rankPos} no Tier 2 BR (${wlLabel}) · Elegível à avaliação`,
         startingBudgetK: Math.max(14_500, t.budget ?? 14_500),
         monthlyRevenueM: 8,
         draftOvrBonus: 0,
         startingCulture: Math.max(64, t.culture ?? 64),
       });
-    }
+    });
   }
 
   // Times BR que ainda estejam jogando de favor na LCS (compatibilidade com saves antigos)
@@ -1250,14 +1265,18 @@ export function generateCblolApplications(params: {
     const sorted = byTier[tier]
       .slice()
       .sort((a, b) => {
-        // Prioriza times BR ativos no Tier 2 BR (ou convidados antigos da LCS) para que continuem pedindo vaga!
+        // Prioriza times do Top 6 do Tier 2 BR (ou convidados antigos da LCS) na avaliação!
         if (tier === "br_academy") {
           const aActive =
-            a.originLabel.startsWith("Tier 2 BR") || a.originLabel === "Convidado BR na LCS"
+            a.originLabel.startsWith("Top 6 Tier 2 BR") ||
+            a.originLabel.startsWith("Tier 2 BR") ||
+            a.originLabel === "Convidado BR na LCS"
               ? 1
               : 0;
           const bActive =
-            b.originLabel.startsWith("Tier 2 BR") || b.originLabel === "Convidado BR na LCS"
+            b.originLabel.startsWith("Top 6 Tier 2 BR") ||
+            b.originLabel.startsWith("Tier 2 BR") ||
+            b.originLabel === "Convidado BR na LCS"
               ? 1
               : 0;
           if (aActive !== bActive) return bActive - aActive;

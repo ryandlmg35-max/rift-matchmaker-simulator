@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   advanceBrTier2ToNextSplit,
   collectAllBrazilianOutsideCblolTeams,
+  evaluateTier2PromotionComparison,
   evacuateBrazilianGuestsFromLcs,
+  getBrTier2TopSix,
   sortBrTier2Standings,
   syncBrTier2WithCblol,
 } from "@/lib/lol/br-tier2";
@@ -241,14 +243,32 @@ describe("Hidden BR Tier 2", () => {
     // Sem título registrado no CBLOL!
     expect(cblolMidSplit.history).toHaveLength(0);
 
-    // Pedidos de vaga no CBLOL passam a puxar times ativos do Tier 2 BR
+    // Pedidos de vaga no CBLOL passam a puxar SOMENTE times do Top 6 do Tier 2 BR
+    const top6Names = new Set(getBrTier2TopSix(midTier2.teams).map((e) => e.team.name));
     const apps = generateCblolApplications({
       championship: { ...cblolMidSplit, brTier2: midTier2 },
       career: {},
       championships: [{ ...cblolMidSplit, brTier2: midTier2 }],
       splitKey: "s1",
     });
-    expect(apps.applications.some((a) => a.originLabel.startsWith("Tier 2 BR"))).toBe(true);
+    const tier2Apps = apps.applications.filter((a) =>
+      a.originLabel.startsWith("Top 6 Tier 2 BR"),
+    );
+    expect(tier2Apps.length).toBeGreaterThan(0);
+    for (const a of tier2Apps) {
+      expect(top6Names.has(a.name)).toBe(true);
+    }
+    // Nenhum clube fora do Top 6 pode aparecer nos pedidos de br_academy / other_esports
+    const outsideTop6Names = new Set(
+      sortBrTier2Standings(midTier2.teams)
+        .slice(6)
+        .map((e) => e.team.name),
+    );
+    for (const a of apps.applications) {
+      if (a.tier === "br_academy" || a.tier === "other_esports") {
+        expect(outsideTop6Names.has(a.name)).toBe(false);
+      }
+    }
 
     // Virada de split: encerra as 18 rodadas, evolui elencos, salva último split e zera tabela
     const sampleBefore = midTier2.teams.find((e) => e.team.name === "MIBR")!;
@@ -267,5 +287,80 @@ describe("Hidden BR Tier 2", () => {
     expect(sampleAfter.splitsPlayed).toBe(1);
     expect(sampleAfter.lastSplitPos).toBeGreaterThanOrEqual(1);
     expect(playerOverall(sampleAfter.team.roster![0])).toBeGreaterThan(ovrBefore);
+  });
+
+  it("avalia corretamente Top 6 Tier 2 × time de corte do CBLOL (promote / keep / ineligible)", () => {
+    const weakCutoff = makeTeam("cb-weak", "Time Corte CBLOL", "CUT", "CBLOL", { ovr: 72 });
+    weakCutoff.budget = 10_000;
+    weakCutoff.culture = 50;
+    const strongCutoff = makeTeam("cb-strong", "Time Forte CBLOL", "STR", "CBLOL", { ovr: 92 });
+    strongCutoff.budget = 45_000;
+    strongCutoff.culture = 82;
+
+    const cblol: Championship = {
+      id: "cb-eval",
+      name: "CBLOL",
+      season: "2063 - 1",
+      game: "lol",
+      region: "CBLOL",
+      teams: [weakCutoff, strongCutoff],
+      phases: [
+        {
+          id: "p0",
+          name: "Fase Regular",
+          kind: "groups",
+          config: { kind: "groups", groupCount: 1, qualifiersPerGroup: 1, bestOf: 3, doubleRoundRobin: false },
+          groups: [{ id: "g1", name: "Grupo Único", teamIds: [weakCutoff.id, strongCutoff.id] }],
+          matches: [
+            { id: "m1", teamAId: strongCutoff.id, teamBId: weakCutoff.id, winnerId: strongCutoff.id, scoreA: 2, scoreB: 0, bestOf: 3 },
+          ],
+        },
+      ],
+    };
+
+    const strongT2 = makeTeam("t2-1", "MIBR", "MIBR", "CBLOL", { ovr: 86 });
+    strongT2.budget = 35_000;
+    strongT2.culture = 76;
+    const t2Entry = {
+      team: strongT2,
+      originLabel: "Gigante CS2",
+      w: 16,
+      l: 2,
+      gameW: 33,
+      gameL: 8,
+      form: ["W", "W", "W", "W", "W"] as ("W" | "L")[],
+    };
+
+    // Caso 1: Time do Top 6 claramente superior ao corte fraco -> promote
+    const evPromote = evaluateTier2PromotionComparison({
+      championship: cblol,
+      cblolTeam: weakCutoff,
+      tier2Entry: t2Entry,
+      tier2RankPos: 1,
+    });
+    expect(evPromote.eligible).toBe(true);
+    expect(evPromote.verdict).toBe("promote");
+    expect(evPromote.scoreTier2).toBeGreaterThan(evPromote.scoreCblol);
+
+    // Caso 2: Time do CBLOL bem superior ao desafiante -> keep
+    const evKeep = evaluateTier2PromotionComparison({
+      championship: cblol,
+      cblolTeam: strongCutoff,
+      tier2Entry: t2Entry,
+      tier2RankPos: 2,
+    });
+    expect(evKeep.eligible).toBe(true);
+    expect(evKeep.verdict).toBe("keep");
+    expect(evKeep.scoreCblol).toBeGreaterThan(evKeep.scoreTier2);
+
+    // Caso 3: 7º colocado do Tier 2 -> ineligible
+    const evIneligible = evaluateTier2PromotionComparison({
+      championship: cblol,
+      cblolTeam: weakCutoff,
+      tier2Entry: t2Entry,
+      tier2RankPos: 7,
+    });
+    expect(evIneligible.eligible).toBe(false);
+    expect(evIneligible.verdict).toBe("ineligible");
   });
 });

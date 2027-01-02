@@ -817,4 +817,281 @@ export function getBrTier2TeamOvr(team: Team): number {
   return Math.round(teamAverageOvr(team));
 }
 
+export const BR_TIER2_EVAL_TOP_N = 6;
+
+export interface Tier2ComparisonMetric {
+  id: string;
+  label: string;
+  cblolDisplay: string;
+  tier2Display: string;
+  cblolBarPct: number;
+  tier2BarPct: number;
+  winner: "cblol" | "tier2" | "tie";
+  note: string;
+}
+
+export interface Tier2PromotionEvaluation {
+  eligible: boolean;
+  tier2RankPos: number;
+  cblolTeam: Team;
+  tier2Team: Team;
+  scoreCblol: number;
+  scoreTier2: number;
+  delta: number;
+  verdict: "promote" | "keep" | "tossup" | "ineligible";
+  headline: string;
+  summary: string;
+  metrics: Tier2ComparisonMetric[];
+  cblolStats: { w: number; l: number; gameW: number; gameL: number; wrPct: number; ovr: number };
+  tier2Stats: { w: number; l: number; gameW: number; gameL: number; wrPct: number; adjWrPct: number; ovr: number };
+}
+
+/** Retorna apenas o Top 6 elegível do Tier 2 BR para avaliação de entrada no CBLOL. */
+export function getBrTier2TopSix(teams: BrTier2Team[]): Array<BrTier2Team & { rankPos: number }> {
+  return sortBrTier2Standings(teams)
+    .slice(0, BR_TIER2_EVAL_TOP_N)
+    .map((entry, idx) => ({ ...entry, rankPos: idx + 1 }));
+}
+
+/** Coleta estatísticas reais do time de corte do CBLOL (split atual + fallback histórico recente). */
+export function computeCblolTeamSplitStats(
+  championship: Championship,
+  team: Team,
+): { w: number; l: number; gameW: number; gameL: number; wrPct: number; mapDiff: number; ovr: number } {
+  let w = 0;
+  let l = 0;
+  let gameW = 0;
+  let gameL = 0;
+
+  for (const p of championship.phases) {
+    for (const m of p.matches) {
+      if (!m.winnerId || m.bye || !m.teamAId || !m.teamBId) continue;
+      if (m.teamAId !== team.id && m.teamBId !== team.id) continue;
+      const isA = m.teamAId === team.id;
+      const myScore = isA ? (m.scoreA ?? (m.winnerId === team.id ? 1 : 0)) : (m.scoreB ?? (m.winnerId === team.id ? 1 : 0));
+      const oppScore = isA ? (m.scoreB ?? (m.winnerId === team.id ? 0 : 1)) : (m.scoreA ?? (m.winnerId === team.id ? 0 : 1));
+      gameW += myScore;
+      gameL += oppScore;
+      if (m.winnerId === team.id) w += 1;
+      else l += 1;
+    }
+  }
+
+  // Se o split acabou de começar (sem jogos), usa média recente do splitHistory (últimos 4 splits)
+  if (w + l === 0 && championship.splitHistory?.length) {
+    const key = normPlain(team.name);
+    for (const sh of championship.splitHistory.slice(-4)) {
+      const rec =
+        sh.records[key] ??
+        Object.entries(sh.records).find(([k]) => normPlain(k) === key)?.[1];
+      if (!rec) continue;
+      w += rec.w;
+      l += rec.l;
+      if (typeof rec.gameDiff === "number") {
+        if (rec.gameDiff >= 0) gameW += rec.gameDiff;
+        else gameL += Math.abs(rec.gameDiff);
+      }
+    }
+  }
+
+  const total = w + l;
+  return {
+    w,
+    l,
+    gameW,
+    gameL,
+    wrPct: total > 0 ? Math.round((w / total) * 100) : 0,
+    mapDiff: gameW - gameL,
+    ovr: teamAverageOvr(team),
+  };
+}
+
+/**
+ * Avaliação imparcial da IA comparando o time de corte do CBLOL × um time do Top 6 do Tier 2 BR.
+ * Pesa OVR real (42%), aproveitamento ajustado por nível da divisão (26%), saldo de mapas (12%),
+ * orçamento/estrutura (10%) e cultura (10%).
+ */
+export function evaluateTier2PromotionComparison(params: {
+  championship: Championship;
+  cblolTeam: Team;
+  tier2Entry: BrTier2Team;
+  tier2RankPos: number;
+}): Tier2PromotionEvaluation {
+  const { championship, cblolTeam, tier2Entry, tier2RankPos } = params;
+  const eligible = tier2RankPos >= 1 && tier2RankPos <= BR_TIER2_EVAL_TOP_N;
+
+  const cStats = computeCblolTeamSplitStats(championship, cblolTeam);
+  const t2Total = tier2Entry.w + tier2Entry.l;
+  const t2RawWr = t2Total > 0 ? tier2Entry.w / t2Total : 0.5;
+  // Fator realista de divisão: vencer no Tier 2 vale 0.78× do peso de vencer na elite do CBLOL
+  const DIVISION_STRENGTH_FACTOR = 0.78;
+  const t2AdjWr = t2RawWr * DIVISION_STRENGTH_FACTOR;
+  const t2WrPct = t2Total > 0 ? Math.round(t2RawWr * 100) : 0;
+  const t2AdjWrPct = Math.round(t2AdjWr * 100);
+  const t2Ovr = teamAverageOvr(tier2Entry.team);
+  const t2MapDiff = tier2Entry.gameW - tier2Entry.gameL;
+
+  const cRawWr = cStats.w + cStats.l > 0 ? cStats.w / (cStats.w + cStats.l) : 0.4;
+  const cBudgetK = Math.max(0, cblolTeam.budget ?? 14_000);
+  const t2BudgetK = Math.max(0, tier2Entry.team.budget ?? 14_000);
+  const cCulture = Math.max(0, Math.min(100, cblolTeam.culture ?? 60));
+  const t2Culture = Math.max(0, Math.min(100, tier2Entry.team.culture ?? 62));
+
+  // Normalização relativa para nota 0–100 justa em qualquer era de OVR
+  const maxOvr = Math.max(cStats.ovr, t2Ovr, 1);
+  const minOvrFloor = Math.max(0, Math.min(cStats.ovr, t2Ovr) - 18);
+  const ovrSpan = Math.max(1, maxOvr - minOvrFloor);
+  const cOvrScore = ((cStats.ovr - minOvrFloor) / ovrSpan) * 100;
+  const t2OvrScore = ((t2Ovr - minOvrFloor) / ovrSpan) * 100;
+
+  const cWrScore = Math.min(100, cRawWr * 100);
+  const t2WrScore = Math.min(100, t2AdjWr * 100);
+
+  const cDiffScore = Math.max(0, Math.min(100, 50 + cStats.mapDiff * 2.2));
+  const t2DiffScore = Math.max(0, Math.min(100, 50 + t2MapDiff * 1.6));
+
+  const maxBudget = Math.max(cBudgetK, t2BudgetK, 10_000);
+  const cBudgetScore = (cBudgetK / maxBudget) * 100;
+  const t2BudgetScore = (t2BudgetK / maxBudget) * 100;
+
+  const scoreCblol = Math.round(
+    (cOvrScore * 0.42 +
+      cWrScore * 0.26 +
+      cDiffScore * 0.12 +
+      cBudgetScore * 0.10 +
+      cCulture * 0.10) *
+      10,
+  ) / 10;
+
+  const scoreTier2 = Math.round(
+    (t2OvrScore * 0.42 +
+      t2WrScore * 0.26 +
+      t2DiffScore * 0.12 +
+      t2BudgetScore * 0.10 +
+      t2Culture * 0.10) *
+      10,
+  ) / 10;
+
+  const delta = Math.round((scoreTier2 - scoreCblol) * 10) / 10;
+
+  const winnerOf = (a: number, b: number, eps = 0.01): "cblol" | "tier2" | "tie" => {
+    if (Math.abs(a - b) <= eps) return "tie";
+    return b > a ? "tier2" : "cblol";
+  };
+
+  const metrics: Tier2ComparisonMetric[] = [
+    {
+      id: "ovr",
+      label: "OVR Médio (42%)",
+      cblolDisplay: `${Math.round(cStats.ovr)}`,
+      tier2Display: `${Math.round(t2Ovr)}`,
+      cblolBarPct: Math.round((cStats.ovr / maxOvr) * 100),
+      tier2BarPct: Math.round((t2Ovr / maxOvr) * 100),
+      winner: winnerOf(cStats.ovr, t2Ovr, 0.4),
+      note:
+        t2Ovr > cStats.ovr + 0.4
+          ? `${tier2Entry.team.tag} tem elenco mais forte (+${Math.round(t2Ovr - cStats.ovr)} OVR)`
+          : cStats.ovr > t2Ovr + 0.4
+            ? `${cblolTeam.tag} ainda mantém vantagem técnica (+${Math.round(cStats.ovr - t2Ovr)} OVR)`
+            : "Elencos tecnicamente empatados",
+    },
+    {
+      id: "wr",
+      label: "Aproveitamento Ajustado (26%)",
+      cblolDisplay: `${cStats.w}V-${cStats.l}D (${cStats.wrPct}%)`,
+      tier2Display: `${tier2Entry.w}V-${tier2Entry.l}D (${t2WrPct}% → ${t2AdjWrPct}% aj.)`,
+      cblolBarPct: Math.round(cWrScore),
+      tier2BarPct: Math.round(t2WrScore),
+      winner: winnerOf(cWrScore, t2WrScore, 1),
+      note: "Vitórias no Tier 2 têm peso 0.78× por enfrentar adversários fora da elite",
+    },
+    {
+      id: "diff",
+      label: "Saldo de Mapas (12%)",
+      cblolDisplay: cStats.mapDiff > 0 ? `+${cStats.mapDiff}` : `${cStats.mapDiff}`,
+      tier2Display: t2MapDiff > 0 ? `+${t2MapDiff}` : `${t2MapDiff}`,
+      cblolBarPct: Math.round(cDiffScore),
+      tier2BarPct: Math.round(t2DiffScore),
+      winner: winnerOf(cDiffScore, t2DiffScore, 1),
+      note: "Consistência de placares nas séries MD3",
+    },
+    {
+      id: "budget",
+      label: "Orçamento (10%)",
+      cblolDisplay: `$${(cBudgetK / 1000).toFixed(1)}M`,
+      tier2Display: `$${(t2BudgetK / 1000).toFixed(1)}M`,
+      cblolBarPct: Math.round(cBudgetScore),
+      tier2BarPct: Math.round(t2BudgetScore),
+      winner: winnerOf(cBudgetK, t2BudgetK, 100),
+      note: "Capacidade de segurar jogadores e investir no CBLOL",
+    },
+    {
+      id: "culture",
+      label: "Cultura (10%)",
+      cblolDisplay: `${Math.round(cCulture)}`,
+      tier2Display: `${Math.round(t2Culture)}`,
+      cblolBarPct: Math.round(cCulture),
+      tier2BarPct: Math.round(t2Culture),
+      winner: winnerOf(cCulture, t2Culture, 0.5),
+      note: "Estabilidade interna e ambiente competitivo do clube",
+    },
+  ];
+
+  const winsT2 = metrics.filter((m) => m.winner === "tier2").length;
+  const winsCblol = metrics.filter((m) => m.winner === "cblol").length;
+
+  let verdict: Tier2PromotionEvaluation["verdict"];
+  let headline: string;
+  let summary: string;
+
+  if (!eligible) {
+    verdict = "ineligible";
+    headline = `Bloqueado: ${tier2Entry.team.name} está fora do Top 6 (${tier2RankPos}º)`;
+    summary = `Apenas os ${BR_TIER2_EVAL_TOP_N} melhores times do Tier 2 BR podem ser avaliados para entrar no CBLOL.`;
+  } else if (delta >= 2.0) {
+    verdict = "promote";
+    headline = `IA recomenda: ACEITAR ${tier2Entry.team.name}`;
+    summary = `${tier2Entry.team.name} (#${tier2RankPos} do Tier 2 BR) superou ${cblolTeam.name} por ${delta.toFixed(1)} pts na nota geral (vencendo em ${winsT2}/5 critérios). Faz sentido esportivo aprovar a troca.`;
+  } else if (delta <= -2.0) {
+    verdict = "keep";
+    headline = `IA recomenda: MANTER ${cblolTeam.name}`;
+    summary = `${cblolTeam.name} ainda está ${Math.abs(delta).toFixed(1)} pts à frente de ${tier2Entry.team.name} (vencendo em ${winsCblol}/5 critérios, considerando o peso maior da elite). Recomendação é não aceitar a entrada agora.`;
+  } else {
+    verdict = "tossup";
+    headline = `Disputa acirrada: decisão livre entre os dois`;
+    summary = `Diferença mínima de ${Math.abs(delta).toFixed(1)} pts entre ${tier2Entry.team.name} (${scoreTier2.toFixed(1)}) e ${cblolTeam.name} (${scoreCblol.toFixed(1)}). Os dois têm nível parecido — você decide quem merece a vaga.`;
+  }
+
+  return {
+    eligible,
+    tier2RankPos,
+    cblolTeam,
+    tier2Team: tier2Entry.team,
+    scoreCblol,
+    scoreTier2,
+    delta,
+    verdict,
+    headline,
+    summary,
+    metrics,
+    cblolStats: {
+      w: cStats.w,
+      l: cStats.l,
+      gameW: cStats.gameW,
+      gameL: cStats.gameL,
+      wrPct: cStats.wrPct,
+      ovr: Math.round(cStats.ovr),
+    },
+    tier2Stats: {
+      w: tier2Entry.w,
+      l: tier2Entry.l,
+      gameW: tier2Entry.gameW,
+      gameL: tier2Entry.gameL,
+      wrPct: t2WrPct,
+      adjWrPct: t2AdjWrPct,
+      ovr: Math.round(t2Ovr),
+    },
+  };
+}
+
 export { isCblolChampionship };
