@@ -51,6 +51,7 @@ import {
   detectLeaguePreset,
 } from "@/lib/lol/official-logos";
 import { AiTeamImport } from "@/components/lol/ai-team-import";
+import { TeamLogo } from "@/components/lol/team-logo";
 import { PlayoffBuilder, PlayoffModeToggle } from "@/components/lol/playoff-builder";
 import { ImportLeagueTeams } from "@/components/lol/import-league-teams";
 import { ImportFromRanking } from "@/components/lol/import-from-ranking";
@@ -2443,17 +2444,19 @@ function GroupsForm({
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {groupsPreview.map((group, gi) => (
-              <div key={gi} className="border border-border bg-black/30 p-2">
-                <div className="mb-1 font-display text-xs uppercase tracking-widest text-gold">
+              <div key={gi} className="border border-border bg-black/30 p-2.5">
+                <div className="mb-1.5 font-display text-xs uppercase tracking-widest text-gold">
                   Grupo {String.fromCharCode(65 + gi)}
                 </div>
-                <div className="flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1.5">
                   {group.map((t) => (
                     <span
                       key={t.id}
-                      className="border border-border bg-black/40 px-1.5 py-0.5 text-[10px] uppercase text-bone"
+                      title={t.name || t.tag || "?"}
+                      className="inline-flex items-center gap-1.5 border border-border bg-black/40 px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-bone"
                     >
-                      {t.tag || "?"}
+                      <TeamLogo team={t} size={20} />
+                      <span>{t.tag || "?"}</span>
                     </span>
                   ))}
                 </div>
