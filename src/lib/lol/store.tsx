@@ -6857,114 +6857,141 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     freePool.sort((a, b) => playerOverall(b) - playerOverall(a));
 
     const rolesOrder: Player["role"][] = ["top", "jungle", "mid", "adc", "support"];
-    const baseRoster: Player[] = applicant.roster
-      ? applicant.roster.map((p) => ({ ...p }))
-      : [];
-    const draftedPlayers: Player[] = [];
-    const draftedRoles = new Set<Player["role"]>();
-    const usedDraftIgns = new Set<string>([
-      ...activeStarterIgns,
-      ...retiredIgns,
-      ...baseRoster.map((p) => p.ign.trim().toLowerCase()),
-    ]);
-
-    // Seleciona reforços fortes sem clube (até 4 para megacorporações entrando pesado, 3 no padrão;
-    // sempre priorizando brasileiros para respeitar o teto de 2 imports!)
-    const draftBonus = Math.max(0, Math.min(6, applicant.draftOvrBonus ?? 0));
-    const maxDraftPicks = draftBonus >= 4 ? 4 : 3;
-    let importsPicked = 0;
-    for (const cand of freePool) {
-      if (draftedPlayers.length >= maxDraftPicks) break;
-      if (draftedRoles.has(cand.role)) continue;
-      const isBr = (cand.country ?? "BR").toUpperCase() === "BR";
-      if (!isBr && importsPicked >= 1) continue;
-      if (!isBr) importsPicked++;
-      draftedRoles.add(cand.role);
-      usedDraftIgns.add(cand.ign.trim().toLowerCase());
-      draftedPlayers.push({
-        ...cand,
-        id: uid(),
-        sub: false,
-        contractSplits: 2,
-      });
-    }
-
-    // Se faltou completar os reforços do Draft, revela agentes livres brasileiros de nível competitivo
-    // (megacorporações com grana pesada atraem estrelas acima da média da liga já na estreia!)
-    const targetDraftOvr = Math.min(
-      97,
-      Math.max(78, Math.round(leagueAvgOvr - 3 + draftBonus)),
+    const acceptedNameKey = applicant.name.trim().toLowerCase();
+    const tier2Entry = champ.brTier2?.teams.find(
+      (e) => e.team.name.trim().toLowerCase() === acceptedNameKey,
     );
-    for (const role of rolesOrder) {
-      if (draftedPlayers.length >= maxDraftPicks) break;
-      if (draftedRoles.has(role)) continue;
-      const freeStar = generateAcademyRookie({
-        role,
-        region: champ.region || "CBLOL",
-        fallbackCountry: "BR",
-        seedKey: `expdraft:${applicant.name}:${role}:${Date.now()}`,
-        baseOverall: targetDraftOvr,
-        usedIgns: usedDraftIgns,
-      });
-      // Calibra os atributos para o patamar competitivo do Draft de Expansão
-      const boost = Math.max(0, targetDraftOvr - Math.round(playerOverall(freeStar)));
-      const calibrated: Player =
-        boost > 0
-          ? {
-              ...freeStar,
-              attrs: {
-                ...freeStar.attrs,
-                mechanics: clampPlayerAttr(freeStar.attrs.mechanics + boost),
-                gameIq: clampPlayerAttr(freeStar.attrs.gameIq + boost),
-                clutch: clampPlayerAttr(freeStar.attrs.clutch + boost),
-                consistency: clampPlayerAttr((freeStar.attrs.consistency ?? 70) + boost),
-                adaptability: clampPlayerAttr((freeStar.attrs.adaptability ?? 70) + boost),
-                mentality: clampPlayerAttr((freeStar.attrs.mentality ?? 70) + boost),
-              },
-            }
-          : freeStar;
-      draftedRoles.add(role);
-      draftedPlayers.push({ ...calibrated, sub: false, contractSplits: 2 });
-    }
+    const sourceRoster: Player[] = (
+      tier2Entry?.team.roster?.length ? tier2Entry.team.roster : applicant.roster ?? []
+    ).map((p) => ({ ...p }));
+    const isFullTier2Promotion = Boolean(
+      tier2Entry &&
+        rolesOrder.every((role) => sourceRoster.some((p) => p.role === role && !p.sub)),
+    );
 
-    // Monta elenco final integrando os 3 reforços do Draft de Expansão como titulares
     const newTeamCleanName = applicant.name.trim();
-    const mergedRoster: Player[] = draftedPlayers.map((p) =>
-      appendPlayerTeamHistory(p, newTeamCleanName),
-    );
-    for (const role of rolesOrder) {
-      if (draftedRoles.has(role)) continue;
-      const existingRolePlayer = baseRoster.find((p) => p.role === role);
-      if (existingRolePlayer) {
-        mergedRoster.push(
-          appendPlayerTeamHistory(
-            { ...existingRolePlayer, sub: false },
-            outTeam.name,
-            newTeamCleanName,
-          ),
-        );
-      } else {
-        const fill = generateAcademyRookie({
+    const draftedPlayers: Player[] = [];
+    const mergedRoster: Player[] = [];
+    let draftedNamesText = "";
+
+    if (isFullTier2Promotion) {
+      // Subida do Tier 2 BR: preserva 100% do elenco real evoluído (mesmo OVR, atributos, reservas e história)!
+      const usedRoles = new Set<Player["role"]>();
+      for (const p of sourceRoster) {
+        if (!p.sub && !usedRoles.has(p.role)) {
+          usedRoles.add(p.role);
+          mergedRoster.push(appendPlayerTeamHistory({ ...p, sub: false }, newTeamCleanName));
+        } else {
+          mergedRoster.push(appendPlayerTeamHistory({ ...p }, newTeamCleanName));
+        }
+      }
+      const promotedAvgOvr = Math.round(
+        mergedRoster
+          .filter((p) => !p.sub)
+          .reduce((s, p) => s + playerOverall(p), 0) /
+          Math.max(1, mergedRoster.filter((p) => !p.sub).length),
+      );
+      draftedNamesText = `elenco integral preservado (OVR ${promotedAvgOvr})`;
+    } else {
+      const baseRoster = sourceRoster;
+      const draftedRoles = new Set<Player["role"]>();
+      const usedDraftIgns = new Set<string>([
+        ...activeStarterIgns,
+        ...retiredIgns,
+        ...baseRoster.map((p) => p.ign.trim().toLowerCase()),
+      ]);
+
+      // Seleciona reforços fortes sem clube (sempre priorizando brasileiros para respeitar o teto de 2 imports)
+      const draftBonus = Math.max(0, Math.min(6, applicant.draftOvrBonus ?? 0));
+      const maxDraftPicks = draftBonus >= 4 ? 4 : 3;
+      let importsPicked = 0;
+      for (const cand of freePool) {
+        if (draftedPlayers.length >= maxDraftPicks) break;
+        if (draftedRoles.has(cand.role)) continue;
+        const isBr = (cand.country ?? "BR").toUpperCase() === "BR";
+        if (!isBr && importsPicked >= 1) continue;
+        if (!isBr) importsPicked++;
+        draftedRoles.add(cand.role);
+        usedDraftIgns.add(cand.ign.trim().toLowerCase());
+        draftedPlayers.push({
+          ...cand,
+          id: uid(),
+          sub: false,
+          contractSplits: 2,
+        });
+      }
+
+      // Respeita o teto real de OVR da era (até 420 — nunca trava em 97!)
+      const targetDraftOvr = Math.min(
+        420,
+        Math.max(78, Math.round(leagueAvgOvr - 3 + draftBonus)),
+      );
+      for (const role of rolesOrder) {
+        if (draftedPlayers.length >= maxDraftPicks) break;
+        if (draftedRoles.has(role)) continue;
+        const freeStar = generateAcademyRookie({
           role,
           region: champ.region || "CBLOL",
           fallbackCountry: "BR",
-          seedKey: `expfill:${applicant.name}:${role}:${Date.now()}`,
-          baseOverall: Math.max(72, targetDraftOvr - 4),
+          seedKey: `expdraft:${applicant.name}:${role}:${Date.now()}`,
+          baseOverall: targetDraftOvr,
           usedIgns: usedDraftIgns,
         });
-        mergedRoster.push(
-          appendPlayerTeamHistory(
-            { ...fill, sub: false, contractSplits: 2 },
-            `Academy · ${newTeamCleanName}`,
-            newTeamCleanName,
-          ),
-        );
+        const boost = Math.max(0, targetDraftOvr - Math.round(playerOverall(freeStar)));
+        const calibrated: Player =
+          boost > 0
+            ? {
+                ...freeStar,
+                attrs: {
+                  ...freeStar.attrs,
+                  mechanics: clampPlayerAttr(freeStar.attrs.mechanics + boost),
+                  gameIq: clampPlayerAttr(freeStar.attrs.gameIq + boost),
+                  clutch: clampPlayerAttr(freeStar.attrs.clutch + boost),
+                  consistency: clampPlayerAttr((freeStar.attrs.consistency ?? 70) + boost),
+                  adaptability: clampPlayerAttr((freeStar.attrs.adaptability ?? 70) + boost),
+                  mentality: clampPlayerAttr((freeStar.attrs.mentality ?? 70) + boost),
+                },
+              }
+            : freeStar;
+        draftedRoles.add(role);
+        draftedPlayers.push({ ...calibrated, sub: false, contractSplits: 2 });
       }
-    }
 
-    const draftedNamesText = draftedPlayers
-      .map((p) => `${p.ign} (${Math.round(playerOverall(p))})`)
-      .join(", ");
+      mergedRoster.push(...draftedPlayers.map((p) => appendPlayerTeamHistory(p, newTeamCleanName)));
+      for (const role of rolesOrder) {
+        if (draftedRoles.has(role)) continue;
+        const existingRolePlayer = baseRoster.find((p) => p.role === role);
+        if (existingRolePlayer) {
+          mergedRoster.push(
+            appendPlayerTeamHistory(
+              { ...existingRolePlayer, sub: false },
+              outTeam.name,
+              newTeamCleanName,
+            ),
+          );
+        } else {
+          const fill = generateAcademyRookie({
+            role,
+            region: champ.region || "CBLOL",
+            fallbackCountry: "BR",
+            seedKey: `expfill:${applicant.name}:${role}:${Date.now()}`,
+            baseOverall: Math.max(72, targetDraftOvr - 4),
+            usedIgns: usedDraftIgns,
+          });
+          mergedRoster.push(
+            appendPlayerTeamHistory(
+              { ...fill, sub: false, contractSplits: 2 },
+              `Academy · ${newTeamCleanName}`,
+              newTeamCleanName,
+            ),
+          );
+        }
+      }
+
+      draftedNamesText = draftedPlayers
+        .map((p) => `${p.ign} (${Math.round(playerOverall(p))})`)
+        .join(", ");
+    }
 
     const monthlyRevM = Math.max(8, Math.round(applicant.monthlyRevenueM ?? 8));
     const annualRevM = monthlyRevM * 12;
@@ -6972,34 +6999,42 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const newTeam: Team = {
       id: newTeamId,
       game: champ.game ?? "lol",
-      name: applicant.name.trim(),
+      name: newTeamCleanName,
       tag: applicant.tag.trim().toUpperCase(),
       region: champ.region || "CBLOL", // Torna-se oficialmente brasileira!
       guestInLeague: false,
       originRegion: undefined,
-      logo: applicant.logo || getOfficialLogo(applicant.name, applicant.tag),
-      color: applicant.color || outTeam.color,
+      logo: tier2Entry?.team.logo || applicant.logo || getOfficialLogo(applicant.name, applicant.tag),
+      color: tier2Entry?.team.color || applicant.color || outTeam.color,
       roster: mergedRoster,
       manualRoster: true,
+      headCoach: tier2Entry?.team.headCoach,
+      coach: tier2Entry?.team.coach ?? tier2Entry?.team.headCoach?.name,
       isPartner: false,
       joinedAtSplitCount: champ.splitHistory?.length ?? 0,
       monthlyRevenueM: monthlyRevM,
       parachuteActive: false,
-      budget: Math.max(
-        applicant.startingBudgetK && applicant.startingBudgetK > 0 ? applicant.startingBudgetK : 1600,
-        Math.round(2400 * (leagueAvgOvr > 95 ? 1 + (leagueAvgOvr - 95) * 0.014 : 1)),
-      ),
-      culture: Math.max(applicant.startingCulture ?? 62, 62),
-      synergy: draftBonus >= 4 ? 22 : 18,
+      budget: tier2Entry?.team.budget
+        ? tier2Entry.team.budget
+        : Math.max(
+            applicant.startingBudgetK && applicant.startingBudgetK > 0
+              ? applicant.startingBudgetK
+              : 1600,
+            Math.round(2400 * (leagueAvgOvr > 95 ? 1 + (leagueAvgOvr - 95) * 0.014 : 1)),
+          ),
+      culture: tier2Entry?.team.culture ?? Math.max(applicant.startingCulture ?? 62, 62),
+      synergy: tier2Entry?.team.synergy ?? ((applicant.draftOvrBonus ?? 0) >= 4 ? 22 : 18),
     };
 
     const newsItem = {
       id: uid(),
-      headline: `🇧🇷 EXPANSÃO CBLOL: ${newTeam.name} assumiu a vaga de ${outTeam.name} (caixa $${(newTeam.budget! / 1000).toFixed(1)}M · aporte $${annualRevM}M/ano) e contratou ${draftedNamesText}!`,
+      headline: isFullTier2Promotion
+        ? `🇧🇷 ACESSO DO TIER 2 BR: ${newTeam.name} subiu ao CBLOL no lugar de ${outTeam.name} mantendo ${draftedNamesText}!`
+        : `🇧🇷 EXPANSÃO CBLOL: ${newTeam.name} assumiu a vaga de ${outTeam.name} (caixa $${(newTeam.budget! / 1000).toFixed(1)}M · aporte $${annualRevM}M/ano) e contratou ${draftedNamesText}!`,
       fromTeam: outTeam.name,
       toTeam: newTeam.name,
-      playerIgn: draftedPlayers[0]?.ign || "Vaga Aberta",
-      role: draftedPlayers[0]?.role ?? ("mid" as const),
+      playerIgn: (isFullTier2Promotion ? mergedRoster[0] : draftedPlayers[0])?.ign || "Vaga Aberta",
+      role: (isFullTier2Promotion ? mergedRoster[0] : draftedPlayers[0])?.role ?? ("mid" as const),
       kind: "signing" as const,
       date: new Date().toISOString(),
     };
@@ -7008,7 +7043,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const hadFinishedMatches = champ.phases[0]?.matches.some(
       (m) => !!m.winnerId && (m.teamAId === outTeamId || m.teamBId === outTeamId),
     );
-    const acceptedNameKey = applicant.name.trim().toLowerCase();
 
     setChampionships((prev) =>
       prev.map((c) => {
