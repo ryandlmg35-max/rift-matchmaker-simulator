@@ -5745,8 +5745,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Arquive-o antes de recriar as fases, para que resetar/zerar o split
       // nunca apague título ou pontos do ranking global.
       const archived = archiveCompletedChampions(c);
-      const { next, externalUpdates } = buildNextSplitWithGlobalMarket(archived, careerRef.current, prev);
-      if (!next) return prev;
+      const { next: rawNext, externalUpdates } = buildNextSplitWithGlobalMarket(archived, careerRef.current, prev);
+      if (!rawNext) return prev;
+      const next: Championship = isCblolChampionship(rawNext)
+        ? {
+            ...rawNext,
+            brTier2: advanceBrTier2ToNextSplit({
+              cblolChamp: { ...rawNext, brTier2: archived.brTier2 },
+              nextSplitLabel: rawNext.season ?? "Split",
+              allChampionships: prev,
+            }),
+          }
+        : rawNext;
       newId = next.id;
       setCareer((prevCareer) => {
         const sponsored = applyControlledSplitSponsor(
@@ -7795,6 +7805,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (leagueSimulatedThisTick) {
           simulatedLeagues.push(c.name);
         }
+      }
+
+      if (simulatedLeagues.length > 0 && liveLocalSim.game === "lol") {
+        // Garante que o Tier 2 BR oculto acompanhe em tempo real cada rodada do split das ligas
+        // (mesmo se o CBLOL já tiver concluído/pulado parte da fase de grupos ou iniciado sem agenda).
+        setChampionships((prev) => {
+          let changed = false;
+          const mapped = prev.map((c) => {
+            if (!isCblolChampionship(c)) return c;
+            const nextTier2 = syncBrTier2WithCblol({
+              cblolChamp: c,
+              allChampionships: prev,
+            });
+            if (
+              c.brTier2 &&
+              c.brTier2.currentRound === nextTier2.currentRound &&
+              c.brTier2.splitLabel === nextTier2.splitLabel &&
+              c.brTier2.teams.length === nextTier2.teams.length
+            ) {
+              return c;
+            }
+            changed = true;
+            return { ...c, brTier2: nextTier2 };
+          });
+          return changed ? mapped : prev;
+        });
       }
 
       if (simulatedLeagues.length === 0 || totalRemainingAfter === 0) {

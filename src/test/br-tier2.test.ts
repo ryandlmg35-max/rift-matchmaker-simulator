@@ -488,4 +488,56 @@ describe("Hidden BR Tier 2", () => {
     // Rodada antiga com o promovido saiu da agenda/recentes sem deixar referência quebrada
     expect(swapped.recentMatches).toHaveLength(0);
   });
+
+  it("nunca trava no R0 ou R18: avança já na 1ª rodada, reconstrói agenda vazia e reinicia se o split do CBLOL for zerado", () => {
+    const cblolTeams = [
+      makeTeam("cb-1", "LOUD", "LLL", "CBLOL"),
+      makeTeam("cb-2", "paiN Gaming", "PNG", "CBLOL"),
+      makeTeam("cb-3", "FURIA", "FUR", "CBLOL"),
+      makeTeam("cb-4", "RED Canids", "RED", "CBLOL"),
+      makeTeam("cb-5", "Fluxo W7M", "FX", "CBLOL"),
+      makeTeam("cb-6", "KaBuM! Esports", "KBM", "CBLOL"),
+    ];
+    const ids = cblolTeams.map((t) => t.id);
+
+    const makeCblolWithPlayed = (played: number, brTier2?: Championship["brTier2"]): Championship => ({
+      id: "cblol-sync",
+      name: "CBLOL",
+      season: "2063 - 1",
+      game: "lol",
+      region: "CBLOL",
+      teams: cblolTeams,
+      brTier2,
+      phases: [
+        {
+          id: "p0",
+          name: "Fase Regular",
+          kind: "groups",
+          config: { kind: "groups", groupCount: 1, qualifiersPerGroup: 4, bestOf: 3, doubleRoundRobin: false },
+          groups: [{ id: "g1", name: "Grupo Único", teamIds: ids }],
+          matches: makeLeagueMatches(ids, played),
+        },
+      ],
+    });
+
+    // 1) Mesmo apenas 1 partida jogada já faz o Tier 2 sair de R0!
+    const t2Start = syncBrTier2WithCblol({ cblolChamp: makeCblolWithPlayed(1) });
+    expect(t2Start.currentRound).toBeGreaterThanOrEqual(1);
+    expect(t2Start.recentMatches.length).toBeGreaterThan(0);
+
+    // 2) Se a agenda vier vazia de algum save antigo, reconstrói automaticamente e continua rodando
+    const t2Broken = { ...t2Start, schedule: [] };
+    const t2Healed = syncBrTier2WithCblol({ cblolChamp: makeCblolWithPlayed(10, t2Broken) });
+    expect(t2Healed.schedule.length).toBeGreaterThan(0);
+    expect(t2Healed.currentRound).toBeGreaterThan(t2Start.currentRound);
+
+    // 3) Se o split do CBLOL for zerado (0 jogos) mantendo o mesmo nome de temporada, o Tier 2 zera e roda de novo!
+    const t2Finished = syncBrTier2WithCblol({ cblolChamp: makeCblolWithPlayed(15, t2Healed) });
+    expect(t2Finished.currentRound).toBe(18);
+    const t2Reset = syncBrTier2WithCblol({ cblolChamp: makeCblolWithPlayed(0, t2Finished) });
+    expect(t2Reset.currentRound).toBe(0);
+    expect(t2Reset.recentMatches).toHaveLength(0);
+    const t2RunningAgain = syncBrTier2WithCblol({ cblolChamp: makeCblolWithPlayed(3, t2Reset) });
+    expect(t2RunningAgain.currentRound).toBeGreaterThan(0);
+  });
 });

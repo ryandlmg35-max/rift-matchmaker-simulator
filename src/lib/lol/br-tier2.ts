@@ -540,8 +540,9 @@ export function computeCblolTargetTier2Round(
   const playable = phase0.matches.filter((m) => !m.bye && m.teamAId && m.teamBId);
   if (playable.length === 0) return 0;
   const played = playable.filter((m) => Boolean(m.winnerId)).length;
-  if (played === playable.length) return totalRounds;
-  return Math.min(totalRounds, Math.floor((played / playable.length) * totalRounds));
+  if (played === 0) return 0;
+  if (played >= playable.length) return totalRounds;
+  return Math.min(totalRounds, Math.max(1, Math.round((played / playable.length) * totalRounds)));
 }
 
 function advanceRoundsInState(
@@ -612,8 +613,22 @@ export function syncBrTier2WithCblol(params: {
 
   const splitLabel = cblolChamp.season ?? "Split";
   const existing = cblolChamp.brTier2;
-  const needInit = !existing || existing.splitLabel !== splitLabel;
-  const needsRosterSync = needInit || forceRefreshRosterList || evacuatedLcsGuests.length > 0;
+  const targetRound = computeCblolTargetTier2Round(
+    cblolChamp,
+    existing?.totalRounds ?? BR_TIER2_TOTAL_ROUNDS,
+  );
+  // Se o split do CBLOL foi zerado (0 jogos disputados) mantendo o mesmo nome de temporada,
+  // também zera e reinicia o Tier 2 BR para ele nunca ficar travado em R18/R18!
+  const cblolSplitWasReset = Boolean(
+    existing &&
+      existing.currentRound > 0 &&
+      targetRound === 0 &&
+      (cblolChamp.phases[0]?.matches.filter((m) => !m.bye && m.teamAId && m.teamBId).length ?? 0) > 0,
+  );
+  const needInit = !existing || existing.splitLabel !== splitLabel || cblolSplitWasReset;
+  const scheduleMissing = Boolean(existing && existing.schedule.length === 0 && existing.teams.length >= 2);
+  const needsRosterSync =
+    needInit || scheduleMissing || forceRefreshRosterList || evacuatedLcsGuests.length > 0;
 
   let baseState: BrTier2State;
   if (needsRosterSync) {
@@ -650,23 +665,32 @@ export function syncBrTier2WithCblol(params: {
         ),
         updatedAt: Date.now(),
       };
-    } else if (listChanged) {
+    } else if (listChanged || scheduleMissing) {
       // Atualiza lista preservando placares já disputados e agendando os novos nas rodadas futuras
       const validIds = new Set(allTeams.map((e) => e.team.id));
       const newIds = allTeams.filter((e) => !prevIds.has(e.team.id)).map((e) => e.team.id);
       const filteredSchedule = existing.schedule.filter(
         (s) => validIds.has(s.teamAId) && validIds.has(s.teamBId),
       );
-      const extraSchedule =
-        newIds.length >= 2
-          ? buildBrTier2Schedule(newIds, `${splitLabel}:add`, BR_TIER2_TOTAL_ROUNDS).filter(
-              (s) => s.round > existing.currentRound,
-            )
-          : [];
+      let nextSchedule = filteredSchedule;
+      if (nextSchedule.length === 0 && allTeams.length >= 2) {
+        nextSchedule = buildBrTier2Schedule(
+          allTeams.map((e) => e.team.id),
+          splitLabel,
+          BR_TIER2_TOTAL_ROUNDS,
+        );
+      } else if (newIds.length >= 2) {
+        const extraSchedule = buildBrTier2Schedule(
+          newIds,
+          `${splitLabel}:add`,
+          BR_TIER2_TOTAL_ROUNDS,
+        ).filter((s) => s.round > existing.currentRound);
+        nextSchedule = [...filteredSchedule, ...extraSchedule];
+      }
       baseState = {
         ...existing,
         teams: allTeams,
-        schedule: [...filteredSchedule, ...extraSchedule],
+        schedule: nextSchedule,
         recentMatches: existing.recentMatches.filter(
           (m) => validIds.has(m.teamAId) && validIds.has(m.teamBId),
         ),
@@ -679,7 +703,6 @@ export function syncBrTier2WithCblol(params: {
     baseState = existing;
   }
 
-  const targetRound = computeCblolTargetTier2Round(cblolChamp, baseState.totalRounds);
   return advanceRoundsInState(baseState, targetRound);
 }
 
