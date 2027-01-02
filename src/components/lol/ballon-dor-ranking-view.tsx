@@ -6,18 +6,21 @@ import {
   MapPin,
   Medal,
   Play,
+  Shield,
   Sparkles,
   Trophy,
 } from "lucide-react";
 import type {
   BallonDorEdition,
   BallonDorPlayerNominee,
+  BallonDorTeamNominee,
   CareerLedger,
   Championship,
   Player,
   PlayerRole,
   Team,
 } from "@/lib/lol/types";
+import { buildTeamFlagLookup, resolveTeamFlag } from "@/lib/lol/team-flag";
 import { TeamLogo } from "./team-logo";
 import { PlayerAvatar } from "./player-avatar";
 import { CountryFlag } from "./country-flag";
@@ -294,6 +297,132 @@ function RankBadge({ rank }: { rank: number }) {
   );
 }
 
+export interface RankedBestTeam {
+  rank: number;
+  teamName: string;
+  teamTag?: string;
+  teamLogo?: string;
+  region?: string;
+  trophies: number;
+  secondPlaces: number;
+  thirdPlaces: number;
+  topFourFinishes: number;
+  goldenRoads: number;
+  yearsWon: string[];
+  podiumYears: string[];
+  bestScore: number;
+  latestYearNum: number;
+}
+
+/**
+ * Agrega o ranking histórico de Melhor Time do Ano a partir de todas as edições
+ * da Cerimônia Bola de Ouro (vencedor + indicados Top 4 por ano).
+ */
+export function aggregateBestTeamRanking(editions: BallonDorEdition[]): RankedBestTeam[] {
+  const map = new Map<string, Omit<RankedBestTeam, "rank">>();
+
+  const upsertTeam = (
+    nominee: BallonDorTeamNominee,
+    editionYear: string,
+    yearNum: number,
+    placement: 1 | 2 | 3 | 4,
+  ) => {
+    const key = normalizeKey(nominee.teamName);
+    if (!key) return;
+
+    const isGoldenRoad = Boolean(nominee.stats?.goldenRoad) && placement === 1;
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, {
+        teamName: nominee.teamName.trim(),
+        teamTag: nominee.teamTag,
+        teamLogo: nominee.teamLogo,
+        region: nominee.region,
+        trophies: placement === 1 ? 1 : 0,
+        secondPlaces: placement === 2 ? 1 : 0,
+        thirdPlaces: placement === 3 ? 1 : 0,
+        topFourFinishes: 1,
+        goldenRoads: isGoldenRoad ? 1 : 0,
+        yearsWon: placement === 1 ? [editionYear] : [],
+        podiumYears: placement <= 3 ? [editionYear] : [],
+        bestScore: nominee.score ?? 0,
+        latestYearNum: yearNum,
+      });
+      return;
+    }
+
+    if (placement === 1) {
+      existing.trophies += 1;
+      if (!existing.yearsWon.includes(editionYear)) existing.yearsWon.push(editionYear);
+      if (isGoldenRoad) existing.goldenRoads += 1;
+    } else if (placement === 2) {
+      existing.secondPlaces += 1;
+    } else if (placement === 3) {
+      existing.thirdPlaces += 1;
+    }
+
+    if (placement <= 3 && !existing.podiumYears.includes(editionYear)) {
+      existing.podiumYears.push(editionYear);
+    }
+
+    existing.topFourFinishes += 1;
+    existing.bestScore = Math.max(existing.bestScore, nominee.score ?? 0);
+
+    if (yearNum >= existing.latestYearNum) {
+      existing.latestYearNum = yearNum;
+      existing.teamName = nominee.teamName.trim() || existing.teamName;
+      existing.teamTag = nominee.teamTag ?? existing.teamTag;
+      existing.teamLogo = nominee.teamLogo ?? existing.teamLogo;
+      existing.region = nominee.region ?? existing.region;
+    } else if (!existing.teamLogo && nominee.teamLogo) {
+      existing.teamLogo = nominee.teamLogo;
+    }
+  };
+
+  for (const ed of editions) {
+    const bt = ed.bestTeam;
+    if (!bt?.winner) continue;
+    const yearNum = parseYearNumber(ed.year);
+
+    const seenInEdition = new Set<string>();
+    const topFour: BallonDorTeamNominee[] = [];
+    const pushUnique = (cand?: BallonDorTeamNominee) => {
+      if (!cand?.teamName) return;
+      const k = normalizeKey(cand.teamName);
+      if (!k || seenInEdition.has(k)) return;
+      seenInEdition.add(k);
+      topFour.push(cand);
+    };
+
+    pushUnique(bt.winner);
+    for (const n of bt.nominees ?? []) {
+      if (topFour.length >= 4) break;
+      pushUnique(n);
+    }
+
+    topFour.forEach((nominee, idx) => {
+      upsertTeam(nominee, ed.year, yearNum, (idx + 1) as 1 | 2 | 3 | 4);
+    });
+  }
+
+  return Array.from(map.values())
+    .map((entry) => ({
+      ...entry,
+      yearsWon: [...entry.yearsWon].sort(compareYearsDesc),
+      podiumYears: [...entry.podiumYears].sort(compareYearsDesc),
+    }))
+    .sort((a, b) => {
+      if (b.trophies !== a.trophies) return b.trophies - a.trophies;
+      if (b.secondPlaces !== a.secondPlaces) return b.secondPlaces - a.secondPlaces;
+      if (b.thirdPlaces !== a.thirdPlaces) return b.thirdPlaces - a.thirdPlaces;
+      if (b.goldenRoads !== a.goldenRoads) return b.goldenRoads - a.goldenRoads;
+      if (b.topFourFinishes !== a.topFourFinishes) return b.topFourFinishes - a.topFourFinishes;
+      if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
+      return a.teamName.localeCompare(b.teamName, "pt-BR");
+    })
+    .map((entry, idx) => ({ ...entry, rank: idx + 1 }));
+}
+
 function TrophyPillGroup({ count }: { count: number }) {
   if (count <= 0) {
     return <span className="font-mono text-xs text-slate-600">—</span>;
@@ -322,12 +451,31 @@ export function BallonDorRankingView({
   onWatchGala,
   onTriggerCeremony,
 }: BallonDorRankingViewProps) {
+  const [rankingTab, setRankingTab] = useState<"players" | "teams">("players");
   const [filterMode, setFilterMode] = useState<"all" | "winners">("all");
+  const [teamFilterMode, setTeamFilterMode] = useState<"all" | "winners">("all");
   const [selectedProfile, setSelectedProfile] = useState<ResolvedPlayerProfile | null>(null);
 
   const { editions, ranking } = useMemo(
     () => aggregateWorldBestPlayerRanking(history, championships, career),
     [history, championships, career],
+  );
+
+  const teamRanking = useMemo(() => aggregateBestTeamRanking(editions), [editions]);
+  const totalTeamWinners = useMemo(
+    () => teamRanking.filter((t) => t.trophies > 0).length,
+    [teamRanking],
+  );
+  const visibleTeamRanking = useMemo(
+    () =>
+      teamFilterMode === "winners" ? teamRanking.filter((t) => t.trophies > 0) : teamRanking,
+    [teamRanking, teamFilterMode],
+  );
+  const topThreeTeams = useMemo(() => teamRanking.slice(0, 3), [teamRanking]);
+
+  const flagLookup = useMemo(
+    () => buildTeamFlagLookup({ championships, career, game: "lol" }),
+    [championships, career],
   );
 
   const latestEdition = editions[0] ?? null;
@@ -586,6 +734,455 @@ export function BallonDorRankingView({
         </div>
       ) : (
         <>
+          {/* SELETOR: BOLA DE OU (JOGADORES) vs TIMES DO ANO */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#d4af37]/25 bg-[#0e1118]/90 p-2">
+            <div className="inline-flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setRankingTab("players")}
+                className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 font-display text-xs font-extrabold uppercase tracking-[0.12em] transition-all ${
+                  rankingTab === "players"
+                    ? "border-[#d4af37]/60 bg-gradient-to-r from-[#2e2411] to-[#20190c] text-[#f5d56e] shadow-[0_0_16px_rgba(212,175,55,0.18)]"
+                    : "border-transparent text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
+                }`}
+              >
+                <Trophy className="h-3.5 w-3.5" />
+                Bola de Ouro · Jogadores ({ranking.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRankingTab("teams")}
+                className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 font-display text-xs font-extrabold uppercase tracking-[0.12em] transition-all ${
+                  rankingTab === "teams"
+                    ? "border-[#d4af37]/60 bg-gradient-to-r from-[#2e2411] to-[#20190c] text-[#f5d56e] shadow-[0_0_16px_rgba(212,175,55,0.18)]"
+                    : "border-transparent text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
+                }`}
+              >
+                <Shield className="h-3.5 w-3.5" />
+                Times do Ano ({teamRanking.length})
+              </button>
+            </div>
+            <span className="px-2 font-mono text-[10px] uppercase tracking-wider text-slate-400">
+              {editions.length} {editions.length === 1 ? "edição" : "edições"} · Histórico permanente
+            </span>
+          </div>
+
+          {rankingTab === "teams" ? (
+            <>
+              {/* PÓDIO HISTÓRICO · TOP 3 MELHORES TIMES DO ANO */}
+              {topThreeTeams.length > 0 ? (
+                <section>
+                  <div className="mb-4 flex items-center gap-3">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#d4af37]/35 bg-[#221c10] text-[#e5bf52]">
+                      <Crown className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <h3 className="font-display text-lg font-extrabold uppercase tracking-[0.12em] text-[#e5bf52] sm:text-xl">
+                        Pódio Histórico · Melhores Times do Ano
+                      </h3>
+                      <p className="text-xs text-slate-400">
+                        Os clubes que mais vezes conquistaram o prêmio de Melhor Time do Ano na Gala Bola de Ouro.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                    {topThreeTeams.map((t) => {
+                      const teamRef = buildTeamRef(t.teamName, t.teamTag, t.teamLogo, t.region);
+                      const flag = resolveTeamFlag(t.teamName, flagLookup, t.region);
+                      const isFirst = t.rank === 1;
+                      const isSecond = t.rank === 2;
+
+                      const cardTone = isFirst
+                        ? "border-[#d4af37]/65 bg-gradient-to-b from-[#2b2210]/95 via-[#181611] to-[#10131c] shadow-[0_0_32px_rgba(212,175,55,0.18)]"
+                        : isSecond
+                          ? "border-slate-300/35 bg-gradient-to-b from-[#1e2330]/95 via-[#141822] to-[#0f131b]"
+                          : "border-[#cd7f32]/40 bg-gradient-to-b from-[#231912]/95 via-[#16151b] to-[#0f121a]";
+
+                      const rankBadgeTone = isFirst
+                        ? "border-[#d4af37] bg-[#d4af37] text-[#0b0e14]"
+                        : isSecond
+                          ? "border-slate-300/70 bg-slate-200 text-[#0b0e14]"
+                          : "border-[#cd7f32]/80 bg-[#cd7f32] text-[#0b0e14]";
+
+                      return (
+                        <div
+                          key={t.teamName}
+                          className={`relative flex flex-col items-center rounded-2xl border p-5 text-center transition-all ${cardTone}`}
+                        >
+                          <span
+                            className={`absolute left-3.5 top-3.5 inline-flex h-7 w-7 items-center justify-center rounded-lg border font-display text-xs font-black ${rankBadgeTone}`}
+                          >
+                            #{t.rank}
+                          </span>
+
+                          {t.goldenRoads > 0 ? (
+                            <span className="absolute right-3.5 top-3.5 rounded-md border border-[#d4af37]/50 bg-[#2a210f] px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#f5d56e]">
+                              Golden Road ×{t.goldenRoads}
+                            </span>
+                          ) : null}
+
+                          <div className="mt-4 flex h-20 w-20 items-center justify-center rounded-2xl border border-white/10 bg-black/40 p-2">
+                            <TeamLogo team={teamRef} size={60} />
+                          </div>
+
+                          <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+                            {flag ? <CountryFlag code={flag} size="sm" /> : null}
+                            <span className="font-display text-xl font-black uppercase tracking-[0.06em] text-white">
+                              {t.teamName}
+                            </span>
+                          </div>
+
+                          {t.region ? (
+                            <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                              {t.region}
+                              {t.teamTag ? ` · ${t.teamTag}` : ""}
+                            </div>
+                          ) : null}
+
+                          <div
+                            className={`mt-4 flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2.5 ${
+                              t.trophies > 0
+                                ? "border-[#d4af37]/45 bg-gradient-to-r from-[#2c2210]/90 via-[#221b0e] to-[#2c2210]/90"
+                                : "border-white/[0.07] bg-black/25"
+                            }`}
+                          >
+                            <Trophy className={`h-5 w-5 ${t.trophies > 0 ? "text-[#f5d56e]" : "text-slate-500"}`} />
+                            <span className={`font-display text-2xl font-black tabular-nums leading-none ${t.trophies > 0 ? "text-[#f5d56e]" : "text-slate-300"}`}>
+                              ×{t.trophies}
+                            </span>
+                            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-slate-300">
+                              {t.trophies === 1 ? "Time do Ano" : "Times do Ano"}
+                            </span>
+                          </div>
+
+                          <div className="mt-3 grid w-full grid-cols-3 gap-1.5 font-mono text-[11px]">
+                            <div className="rounded-lg border border-white/[0.06] bg-black/25 px-2 py-1.5">
+                              <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                                2º Lugar
+                              </div>
+                              <div className="mt-0.5 font-display text-sm font-black tabular-nums text-slate-200">
+                                {t.secondPlaces}
+                              </div>
+                            </div>
+                            <div className="rounded-lg border border-white/[0.06] bg-black/25 px-2 py-1.5">
+                              <div className="text-[9px] font-bold uppercase tracking-wider text-[#d99360]">
+                                3º Lugar
+                              </div>
+                              <div className="mt-0.5 font-display text-sm font-black tabular-nums text-[#e6a473]">
+                                {t.thirdPlaces}
+                              </div>
+                            </div>
+                            <div className="rounded-lg border border-white/[0.06] bg-black/25 px-2 py-1.5">
+                              <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                                Top 4
+                              </div>
+                              <div className="mt-0.5 font-display text-sm font-black tabular-nums text-slate-200">
+                                {t.topFourFinishes}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mt-3 flex min-h-[26px] flex-wrap items-center justify-center gap-1.5">
+                            {t.yearsWon.length > 0 ? (
+                              t.yearsWon.map((yr) => (
+                                <span
+                                  key={yr}
+                                  className="rounded-md border border-[#d4af37]/45 bg-[#261e0f] px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#f5d56e]"
+                                >
+                                  {yr}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="font-mono text-[10px] text-slate-500">
+                                Pódio em {t.podiumYears.join(", ") || "—"}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ) : null}
+
+              {/* TABELA COMPLETA · RANKING DE TIMES DO ANO */}
+              <section>
+                <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#d4af37]/35 bg-[#221c10] text-[#e5bf52]">
+                      <Shield className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <h3 className="font-display text-lg font-extrabold uppercase tracking-[0.12em] text-[#e5bf52] sm:text-xl">
+                        Tabela Completa · Ranking de Times do Ano
+                      </h3>
+                      <p className="text-xs text-slate-400">
+                        Classificação histórica dos clubes indicados e campeões da categoria Melhor Time do Ano.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="inline-flex rounded-lg border border-white/10 bg-[#0e1118] p-1 font-mono text-[10px] font-bold uppercase tracking-[0.1em]">
+                    <button
+                      type="button"
+                      onClick={() => setTeamFilterMode("all")}
+                      className={`rounded-md px-3 py-1.5 transition-colors ${
+                        teamFilterMode === "all"
+                          ? "bg-[#261f10] text-[#f5d56e] shadow-inner"
+                          : "text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      Todos ({teamRanking.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTeamFilterMode("winners")}
+                      className={`rounded-md px-3 py-1.5 transition-colors ${
+                        teamFilterMode === "winners"
+                          ? "bg-[#261f10] text-[#f5d56e] shadow-inner"
+                          : "text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      Vencedores ({totalTeamWinners})
+                    </button>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-2xl border border-white/[0.08] bg-[#0e1118]">
+                  <table className="w-full min-w-[680px] border-collapse text-left">
+                    <thead>
+                      <tr className="border-b border-white/[0.07] bg-black/40 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+                        <th className="px-4 py-3 w-14">#</th>
+                        <th className="px-4 py-3">Clube</th>
+                        <th className="px-3 py-3 text-center">Prêmios</th>
+                        <th className="px-3 py-3 text-center">2º</th>
+                        <th className="px-3 py-3 text-center">3º</th>
+                        <th className="px-3 py-3 text-center">Top 4</th>
+                        <th className="px-4 py-3">Anos Vencidos</th>
+                        <th className="px-4 py-3 text-right">Golden Road / Nota</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.05]">
+                      {visibleTeamRanking.map((t) => {
+                        const teamRef = buildTeamRef(t.teamName, t.teamTag, t.teamLogo, t.region);
+                        const flag = resolveTeamFlag(t.teamName, flagLookup, t.region);
+                        return (
+                          <tr
+                            key={t.teamName}
+                            className={`transition-colors hover:bg-[#d4af37]/[0.05] ${
+                              t.rank === 1 ? "bg-[#d4af37]/[0.04]" : ""
+                            }`}
+                          >
+                            <td className="px-4 py-3 font-display text-sm font-black tabular-nums text-[#e5bf52]">
+                              #{t.rank}
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex items-center gap-2.5">
+                                <TeamLogo team={teamRef} size={30} />
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 font-display text-sm font-bold text-white">
+                                    {flag ? <CountryFlag code={flag} size="xs" /> : null}
+                                    <span className="truncate">{t.teamName}</span>
+                                    {t.teamTag ? (
+                                      <span className="font-mono text-[10px] text-slate-400">
+                                        {t.teamTag}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  {t.region ? (
+                                    <div className="font-mono text-[10px] uppercase text-slate-400">
+                                      {t.region}
+                                    </div>
+                                  ) : null}
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-3 py-3 text-center">
+                              <TrophyPillGroup count={t.trophies} />
+                            </td>
+                            <td className="px-3 py-3 text-center font-mono text-xs font-bold text-slate-200">
+                              {t.secondPlaces || "—"}
+                            </td>
+                            <td className="px-3 py-3 text-center font-mono text-xs font-bold text-[#e6a473]">
+                              {t.thirdPlaces || "—"}
+                            </td>
+                            <td className="px-3 py-3 text-center font-mono text-xs text-slate-300">
+                              {t.topFourFinishes}
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex flex-wrap gap-1">
+                                {t.yearsWon.length > 0 ? (
+                                  t.yearsWon.map((yr) => (
+                                    <span
+                                      key={yr}
+                                      className="rounded border border-[#d4af37]/40 bg-[#261e0f] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#f5d56e]"
+                                    >
+                                      {yr}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="font-mono text-[10px] text-slate-500">—</span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono text-xs">
+                              {t.goldenRoads > 0 ? (
+                                <span className="mr-2 rounded border border-[#d4af37]/50 bg-[#2a210f] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#f5d56e]">
+                                  GR ×{t.goldenRoads}
+                                </span>
+                              ) : null}
+                              <span className="font-bold text-slate-300 tabular-nums">
+                                {Math.round(t.bestScore)}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {visibleTeamRanking.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="py-10 text-center text-xs text-slate-400">
+                            Nenhum clube encontrado neste filtro.
+                          </td>
+                        </tr>
+                      ) : null}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              {/* LINHA DO TEMPO DAS EDIÇÕES · MELHOR TIME DE CADA ANO */}
+              <section>
+                <div className="mb-4 flex items-center gap-3">
+                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#d4af37]/35 bg-[#221c10] text-[#e5bf52]">
+                    <Calendar className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h3 className="font-display text-lg font-extrabold uppercase tracking-[0.12em] text-[#e5bf52] sm:text-xl">
+                      Melhor Time de Cada Edição
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      Campanha anual, títulos e elenco de cada vencedor da categoria Melhor Time do Ano.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                  {editions.map((ed, edIdx) => {
+                    const winner = ed.bestTeam?.winner;
+                    if (!winner) return null;
+                    const winnerRef = buildTeamRef(
+                      winner.teamName,
+                      winner.teamTag,
+                      winner.teamLogo,
+                      winner.region,
+                    );
+                    const winnerFlag = resolveTeamFlag(winner.teamName, flagLookup, winner.region);
+                    const runnersUp = (ed.bestTeam.nominees ?? []).filter(
+                      (n) => normalizeKey(n.teamName) !== normalizeKey(winner.teamName),
+                    );
+                    const isLatest = edIdx === 0;
+                    const titleParts: string[] = [];
+                    if (winner.stats.worldsTitles > 0) titleParts.push(`${winner.stats.worldsTitles}× Worlds`);
+                    if (winner.stats.msiTitles > 0) titleParts.push(`${winner.stats.msiTitles}× MSI`);
+                    if (winner.stats.intercontinentalTitles > 0)
+                      titleParts.push(`${winner.stats.intercontinentalTitles}× Inter`);
+                    if (winner.stats.domesticTitles > 0)
+                      titleParts.push(`${winner.stats.domesticTitles}× Local`);
+
+                    return (
+                      <div
+                        key={`team-ed-${ed.id}`}
+                        className={`flex flex-col justify-between gap-4 rounded-xl border p-4 transition-all ${
+                          isLatest
+                            ? "border-[#d4af37]/55 bg-gradient-to-r from-[#241d10]/90 via-[#151822] to-[#111520] shadow-[0_0_24px_rgba(212,175,55,0.12)]"
+                            : "border-white/[0.08] bg-[#111520] hover:border-[#d4af37]/35"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
+                          <div className="flex items-center gap-2.5">
+                            <span className="rounded-lg border border-[#d4af37]/50 bg-[#251e0f] px-2.5 py-1 font-display text-sm font-black tabular-nums tracking-wider text-[#f5d56e]">
+                              {ed.year}
+                            </span>
+                            <div className="flex items-center gap-1.5 text-xs text-slate-300">
+                              <MapPin className="h-3.5 w-3.5 text-[#e5bf52]/80" />
+                              <span className="font-medium">{ed.hostCity}</span>
+                              {ed.hostCountry ? <CountryFlag code={ed.hostCountry} size="xs" /> : null}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {winner.stats.goldenRoad ? (
+                              <span className="rounded border border-[#d4af37]/50 bg-[#2a210f] px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#f5d56e]">
+                                Golden Road
+                              </span>
+                            ) : null}
+                            <span className="rounded border border-white/10 bg-black/35 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#e5bf52]">
+                              {winner.voteSharePct.toFixed(1)}% votos
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex min-w-0 flex-1 items-center gap-3">
+                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#d4af37]/35 bg-black/40 p-1.5">
+                              <TeamLogo team={winnerRef} size={36} />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-[#e5bf52]">
+                                Time do Ano {ed.year}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                {winnerFlag ? <CountryFlag code={winnerFlag} size="xs" /> : null}
+                                <span className="truncate font-display text-base font-black uppercase tracking-[0.06em] text-white">
+                                  {winner.teamName}
+                                </span>
+                                {winner.region ? (
+                                  <span className="font-mono text-[10px] uppercase text-slate-400">
+                                    · {winner.region}
+                                  </span>
+                                ) : null}
+                              </div>
+                              <div className="mt-1 font-mono text-[10px] text-slate-300">
+                                {winner.stats.wins}V-{winner.stats.losses}D ({winner.stats.winRatePct}%)
+                                {titleParts.length > 0 ? ` · ${titleParts.join(" · ")}` : ""}
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => onWatchGala(ed)}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#d4af37]/45 bg-[#201a0e] px-3 py-2 font-display text-[11px] font-extrabold uppercase tracking-[0.1em] text-[#f5d56e] transition-all hover:border-[#f5d56e] hover:bg-[#2c2311]"
+                          >
+                            <Play className="h-3 w-3 fill-current" />
+                            Reassistir
+                          </button>
+                        </div>
+
+                        {runnersUp.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/[0.05] pt-2.5 font-mono text-[11px] text-slate-400">
+                            {runnersUp[0] ? (
+                              <span>
+                                <strong className="text-slate-200">2º</strong> {runnersUp[0].teamName} (
+                                {runnersUp[0].voteSharePct.toFixed(1)}%)
+                              </span>
+                            ) : null}
+                            {runnersUp[1] ? (
+                              <span>
+                                <strong className="text-[#e49d67]">3º</strong> {runnersUp[1].teamName} (
+                                {runnersUp[1].voteSharePct.toFixed(1)}%)
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </>
+          ) : (
+            <>
           {/* 3. PÓDIO HISTÓRICO (TOP 3 MAIORES VENCEDORES DA BOLA DE OURO) */}
           {topThree.length > 0 ? (
             <section>
@@ -1172,6 +1769,8 @@ export function BallonDorRankingView({
               })}
             </div>
           </section>
+            </>
+          )}
         </>
       )}
 
