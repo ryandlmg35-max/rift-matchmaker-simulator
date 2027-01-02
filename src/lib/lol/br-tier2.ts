@@ -818,6 +818,80 @@ export function getBrTier2TeamOvr(team: Team): number {
   return Math.round(teamAverageOvr(team));
 }
 
+/**
+ * Troca imediatamente um time promovido do Tier 2 BR pelo time cortado do CBLOL:
+ * - Remove o clube promovido de `brTier2.teams`
+ * - Adiciona o clube cortado (`outTeam`) em `brTier2.teams` com elenco/orçamento/cultura intactos
+ * - Repassa os jogos FUTUROS (`round > currentRound`) da agenda para o clube cortado
+ *   (evita duplicatas e garante que o cortado apareça na hora no Tier 2!).
+ */
+export function applyTier2PromotionSwap(params: {
+  brTier2: BrTier2State;
+  promotedTeamName: string;
+  outTeam: Team;
+}): BrTier2State {
+  const { brTier2, promotedTeamName, outTeam } = params;
+  const promotedKey = promotedTeamName.trim().toLowerCase();
+  const outKey = outTeam.name.trim().toLowerCase();
+
+  const promotedEntry = brTier2.teams.find(
+    (e) => e.team.name.trim().toLowerCase() === promotedKey,
+  );
+  const droppedTeam: Team = {
+    ...outTeam,
+    game: "lol",
+    region: "CBLOL",
+    originRegion: "BR",
+    isPartner: false,
+    guestInLeague: false,
+    logo: outTeam.logo || getOfficialLogo(outTeam.name, outTeam.tag),
+  };
+
+  const droppedEntry: BrTier2Team = {
+    team: droppedTeam,
+    originLabel: "Corte do CBLOL",
+    w: 0,
+    l: 0,
+    gameW: 0,
+    gameL: 0,
+    form: [],
+    splitsPlayed: 0,
+  };
+
+  const remaining = brTier2.teams.filter((e) => {
+    const k = e.team.name.trim().toLowerCase();
+    return k !== promotedKey && k !== outKey && e.team.id !== outTeam.id;
+  });
+  const nextTeams = [...remaining, droppedEntry];
+  const validIds = new Set(nextTeams.map((e) => e.team.id));
+
+  const promotedId = promotedEntry?.team.id;
+  const nextSchedule = brTier2.schedule
+    .map((s) => {
+      if (promotedId && s.round > brTier2.currentRound) {
+        return {
+          ...s,
+          teamAId: s.teamAId === promotedId ? droppedTeam.id : s.teamAId,
+          teamBId: s.teamBId === promotedId ? droppedTeam.id : s.teamBId,
+        };
+      }
+      return s;
+    })
+    .filter((s) => validIds.has(s.teamAId) && validIds.has(s.teamBId));
+
+  const nextRecentMatches = brTier2.recentMatches.filter(
+    (m) => validIds.has(m.teamAId) && validIds.has(m.teamBId),
+  );
+
+  return {
+    ...brTier2,
+    teams: nextTeams,
+    schedule: nextSchedule,
+    recentMatches: nextRecentMatches,
+    updatedAt: Date.now(),
+  };
+}
+
 export const BR_TIER2_EVAL_TOP_N = 7;
 
 export interface Tier2ComparisonMetric {

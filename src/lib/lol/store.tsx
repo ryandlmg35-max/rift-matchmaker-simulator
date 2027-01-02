@@ -142,6 +142,7 @@ import {
 } from "./lcs-br-guests";
 import {
   advanceBrTier2ToNextSplit,
+  applyTier2PromotionSwap,
   evacuateBrazilianGuestsFromLcs,
   isCblolChampionship,
   syncBrTier2WithCblol,
@@ -7067,22 +7068,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           outTeam,
         ];
         const nextBrTier2 = c.brTier2
-          ? (() => {
-              const kept = c.brTier2.teams.filter(
-                (e) => e.team.name.trim().toLowerCase() !== acceptedNameKey,
-              );
-              const keptIds = new Set(kept.map((e) => e.team.id));
-              return {
-                ...c.brTier2,
-                teams: kept,
-                schedule: c.brTier2.schedule.filter(
-                  (s) => keptIds.has(s.teamAId) && keptIds.has(s.teamBId),
-                ),
-                recentMatches: c.brTier2.recentMatches.filter(
-                  (m) => keptIds.has(m.teamAId) && keptIds.has(m.teamBId),
-                ),
-              };
-            })()
+          ? applyTier2PromotionSwap({
+              brTier2: c.brTier2,
+              promotedTeamName: applicant.name,
+              outTeam,
+            })
           : undefined;
         const nextChamp: Championship = {
           ...c,
@@ -7108,8 +7098,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     toast.success(`🇧🇷 ${newTeam.name} entrou no CBLOL (Draft de Expansão)!`, {
       description: hadFinishedMatches
-        ? `Aporte $${annualRevM}M/ano · Assumiu a vaga de ${outTeam.name} e draftou: ${draftedNamesText}. Jogos já encerrados deste split permanecem com o clube anterior; o novo time estreia com calendário completo ao resetar ou no próximo split.`
-        : `Aporte $${annualRevM}M/ano · Assumiu a vaga de ${outTeam.name} e draftou: ${draftedNamesText}.`,
+        ? `${outTeam.name} desceu para o Tier 2 BR · Aporte $${annualRevM}M/ano · Draftou: ${draftedNamesText}. Jogos já encerrados permanecem com o clube anterior.`
+        : `${outTeam.name} desceu para o Tier 2 BR · Aporte $${annualRevM}M/ano · Draftou: ${draftedNamesText}.`,
       duration: 7500,
     });
     return true;

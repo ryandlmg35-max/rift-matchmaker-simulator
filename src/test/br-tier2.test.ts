@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BR_TIER2_EVAL_TOP_N,
   advanceBrTier2ToNextSplit,
+  applyTier2PromotionSwap,
   collectAllBrazilianOutsideCblolTeams,
   evaluateTier2PromotionComparison,
   evacuateBrazilianGuestsFromLcs,
@@ -442,5 +443,49 @@ describe("Hidden BR Tier 2", () => {
     expect(loudAcadRow.rankPos).toBe(1);
     expect(loudAcadRow.isAffiliated).toBe(true);
     expect(loudAcadRow.isEligible).toBe(false);
+  });
+
+  it("coloca imediatamente o time cortado do CBLOL dentro do Tier 2 BR no lugar do promovido", () => {
+    const promoted = makeTeam("t2-mibr", "MIBR", "MIBR", "CBLOL", { ovr: 84 });
+    const other = makeTeam("t2-intz", "INTZ", "ITZ", "CBLOL", { ovr: 79 });
+    const cutTeam = makeTeam("cb-cut", "RED Canids", "RED", "CBLOL", { ovr: 76 });
+
+    const swapped = applyTier2PromotionSwap({
+      brTier2: {
+        splitLabel: "2063 - 1",
+        totalRounds: 18,
+        currentRound: 5,
+        teams: [
+          { team: promoted, originLabel: "Gigante CS2", w: 5, l: 0, gameW: 10, gameL: 1, form: ["W"] },
+          { team: other, originLabel: "Org BR Histórica", w: 2, l: 3, gameW: 5, gameL: 7, form: ["L"] },
+        ],
+        recentMatches: [
+          { id: "rm1", round: 4, teamAId: promoted.id, teamBId: other.id, scoreA: 2, scoreB: 0, winnerId: promoted.id },
+        ],
+        schedule: [
+          { round: 4, teamAId: promoted.id, teamBId: other.id },
+          { round: 6, teamAId: promoted.id, teamBId: other.id },
+        ],
+        updatedAt: 1,
+      },
+      promotedTeamName: "MIBR",
+      outTeam: cutTeam,
+    });
+
+    const names = swapped.teams.map((e) => e.team.name);
+    expect(names).not.toContain("MIBR");
+    expect(names).toContain("RED Canids");
+    expect(names).toContain("INTZ");
+
+    const droppedEntry = swapped.teams.find((e) => e.team.name === "RED Canids")!;
+    expect(droppedEntry.originLabel).toBe("Corte do CBLOL");
+    expect(droppedEntry.team.roster).toHaveLength(5);
+    expect(droppedEntry.team.isPartner).toBe(false);
+    // Rodada futura (6 > 5) passou para o time cortado!
+    const r6 = swapped.schedule.find((s) => s.round === 6);
+    expect(r6).toBeTruthy();
+    expect([r6!.teamAId, r6!.teamBId]).toContain(cutTeam.id);
+    // Rodada antiga com o promovido saiu da agenda/recentes sem deixar referência quebrada
+    expect(swapped.recentMatches).toHaveLength(0);
   });
 });
