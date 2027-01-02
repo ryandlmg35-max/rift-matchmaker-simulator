@@ -261,24 +261,18 @@ describe("Hidden BR Tier 2", () => {
       championships: [{ ...cblolMidSplit, brTier2: midTier2 }],
       splitKey: "s1",
     });
-    const tier2Apps = apps.applications.filter((a) =>
-      a.originLabel.startsWith("Top 7 Tier 2 BR"),
-    );
-    expect(tier2Apps.length).toBeGreaterThan(0);
-    for (const a of tier2Apps) {
-      expect(eligibleNames.has(a.name)).toBe(true);
-    }
-    // Nenhum Academy / filiado ou fora das 7 vagas pode aparecer nos pedidos
+    // SOMENTE Tier 2 BR (zero empresas, zero megacorps, zero startups, zero Academies!)
+    expect(apps.applications).toHaveLength(7);
     for (const a of apps.applications) {
-      if (a.tier === "br_academy" || a.tier === "other_esports") {
-        expect(
-          isTier2TeamAffiliatedOrAcademy(
-            { team: makeTeam("chk", a.name, a.tag, "CBLOL"), originLabel: a.originLabel },
-            cblolMidSplit.teams,
-          ),
-        ).toBe(false);
-        expect(eligibleNames.has(a.name)).toBe(true);
-      }
+      expect(a.tier).toBe("br_academy");
+      expect(a.originLabel.startsWith("Top 7 Tier 2 BR")).toBe(true);
+      expect(eligibleNames.has(a.name)).toBe(true);
+      expect(
+        isTier2TeamAffiliatedOrAcademy(
+          { team: makeTeam("chk", a.name, a.tag, "CBLOL"), originLabel: a.originLabel },
+          cblolMidSplit.teams,
+        ),
+      ).toBe(false);
     }
 
     // Virada de split: encerra as 18 rodadas, evolui elencos, salva último split e zera tabela

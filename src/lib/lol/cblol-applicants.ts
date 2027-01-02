@@ -999,44 +999,17 @@ export function computeCblolDominanceProfile(params: {
   cblolIntlTitles = Math.max(cblolIntlTitles, titlesFromLedger);
   recentCblolTitles = Math.max(recentCblolTitles, Math.min(titlesFromLedger, 6));
 
-  // 3) Classifica a era do CBLOL
-  if (
-    cblolIntlTitles >= 2 ||
-    recentCblolTitles >= 2 ||
-    cblolRank === 1 ||
-    (cblolRank === 2 && cblolIntlTitles >= 1)
-  ) {
-    return {
-      eraTier: "dynasty",
-      cblolRank,
-      cblolIntlTitles,
-      recentCblolTitles,
-      maxApplicantsPerSplit: 10,
-      headline: `🔥 ERA DE OURO DO CBLOL · Corrida Mundial de Investidores!`,
-      subheadline: `Com ${cblolIntlTitles > 0 ? `${cblolIntlTitles} título(s) internacional(is)` : "liderança no ranking mundial"}${cblolRank ? ` (Rank #${cblolRank} Global)` : ""}, megacorporações globais, marcas brasileiras e gigantes de outros esports disputam espaço para investir pesado na liga!`,
-    };
-  }
-
-  if (cblolIntlTitles >= 1 || (cblolRank !== null && cblolRank <= 3)) {
-    return {
-      eraTier: "rising",
-      cblolRank,
-      cblolIntlTitles,
-      recentCblolTitles,
-      maxApplicantsPerSplit: 8,
-      headline: `📈 CBLOL EM ALTA GLOBAL · Forte Interesse de Investidores`,
-      subheadline: `O crescimento internacional da liga${cblolRank ? ` (Rank #${cblolRank})` : ""} atraiu grandes marcas, empresas nacionais e organizações de outros esports.`,
-    };
-  }
-
+  // Sistema atualizado: APENAS os 7 melhores clubes independentes do Tier 2 BR enviam pedido ao CBLOL.
+  // Nenhuma empresa/megacorp e nenhum time Academy/filiado pode entrar pela fila de pedidos.
   return {
-    eraTier: "normal",
+    eraTier: cblolIntlTitles >= 2 || cblolRank === 1 ? "dynasty" : cblolIntlTitles >= 1 ? "rising" : "normal",
     cblolRank,
     cblolIntlTitles,
     recentCblolTitles,
-    maxApplicantsPerSplit: 6,
-    headline: `💼 Janela de Expansão & Investidores do CBLOL`,
-    subheadline: `Empresas investidoras, organizações de outros esports, startups e equipes do Academy/Desafiante disputam vagas abertas nas conferências.`,
+    maxApplicantsPerSplit: 7,
+    headline: "🇧🇷 Acesso ao CBLOL · Apenas Top 7 Independente do Tier 2 BR",
+    subheadline:
+      "Somente clubes independentes classificados nas 7 vagas do Tier 2 BR enviam proposta. Empresas externas e equipes Academy/filiadas não podem disputar vaga.",
   };
 }
 
@@ -1167,218 +1140,36 @@ export function generateCblolApplications(params: {
     byTier[app.tier].push({ ...app, key: stem });
   };
 
-  const pushCatalog = (entries: CatalogEntry[]) => {
-    for (const e of entries) {
-      tryAdd({
-        key: orgStem(e.name),
-        name: e.name,
-        tag: e.tag,
-        tier: e.tier,
-        originLabel: e.originLabel,
-        color: e.color,
-        logo: getOfficialLogo(e.name, e.tag),
-        reason: e.reason,
-        pitchSummary: e.pitchSummary,
-        startingBudgetK: e.budgetK,
-        monthlyRevenueM: e.monthlyRevenueM,
-        draftOvrBonus: e.draftOvrBonus,
-        startingCulture: e.culture,
-      });
-    }
-  };
-
-  pushCatalog(MEGACORP_CATALOG);
-  pushCatalog(MID_COMPANY_CATALOG);
-  pushCatalog(OTHER_ESPORTS_CATALOG);
-  pushCatalog(SMALL_COMPANY_CATALOG);
-
-  // Apenas os 7 melhores clubes INDEPENDENTES do Tier 2 BR (Academies pulam e repassam a vaga!) podem ser avaliados!
-  if (eligibleTier2Top7.length > 0) {
-    for (const { entry, rankPos, evalSlot } of eligibleTier2Top7) {
-      const t = entry.team;
-      const wlLabel = entry.w + entry.l > 0 ? `${entry.w}V-${entry.l}D` : "Pré-temporada";
-      const cascadeNote =
-        rankPos > evalSlot ? ` (vaga #${evalSlot} herdada após Academies)` : "";
-      tryAdd({
-        key: orgStem(t.name),
-        name: t.name,
-        tag: t.tag || t.name.slice(0, 3).toUpperCase(),
-        tier: "br_academy",
-        originLabel: `Top 7 Tier 2 BR · #${rankPos} · Vaga ${evalSlot}/7 · ${wlLabel}`,
-        color: t.color || "#10b981",
-        logo: t.logo || getOfficialLogo(t.name, t.tag),
-        roster: t.roster,
-        reason: `Clube independente classificado na Vaga ${evalSlot}/7 do Tier 2 BR (${rankPos}º geral${cascadeNote} · ${wlLabel}${entry.lastSplitPos ? ` · ${entry.lastSplitPos}º no split anterior` : ""}) — elegível para avaliação direta contra o corte do CBLOL.`,
-        pitchSummary: `Vaga ${evalSlot}/7 (#${rankPos} Tier 2 BR · ${wlLabel}) · Clube independente`,
-        startingBudgetK: Math.max(14_500, t.budget ?? 14_500),
-        monthlyRevenueM: 8,
-        draftOvrBonus: 0,
-        startingCulture: Math.max(64, t.culture ?? 64),
-      });
-    }
-  }
-
-  // Times BR que ainda estejam jogando de favor na LCS (compatibilidade com saves antigos)
-  for (const other of championships) {
-    if (other.id === championship.id || (other.game ?? "lol") !== "lol") continue;
-    for (const gt of other.teams) {
-      if (!gt.guestInLeague) continue;
-      const isBrOrigin =
-        (gt.originRegion ?? "").trim().toUpperCase() === "BR" ||
-        normalizeRegion(gt.region ?? "", "lol") === "CBLOL";
-      if (!isBrOrigin) continue;
-      tryAdd({
-        key: orgStem(gt.name),
-        name: gt.name,
-        tag: gt.tag || gt.name.slice(0, 3).toUpperCase(),
-        tier: "br_academy",
-        originLabel: "Convidado BR na LCS",
-        color: gt.color || "#10b981",
-        logo: gt.logo || getOfficialLogo(gt.name, gt.tag),
-        roster: gt.roster,
-        reason:
-          "Clube brasileiro jogando atualmente de favor na LCS apenas para manter o elenco em atividade — mantém bandeira e jogadores BR e segue pedindo vaga definitiva no CBLOL!",
-        pitchSummary: "Elenco BR em ritmo de jogo · Ativo na LCS · Vaga definitiva no CBLOL",
-        startingBudgetK: Math.max(14_500, gt.budget ?? 14_500),
-        monthlyRevenueM: 8,
-        draftOvrBonus: 0,
-        startingCulture: Math.max(64, gt.culture ?? 64),
-      });
-    }
-  }
-
-  // Ex-times BR da Série B / arquivados
-  for (const ft of championship.formerTeams ?? []) {
-    tryAdd({
-      key: orgStem(ft.name),
-      name: ft.name,
-      tag: ft.tag || ft.name.slice(0, 3).toUpperCase(),
-      tier: "br_academy",
-      originLabel: "Ex-Série B / Liga BR",
-      color: ft.color || "#10b981",
-      logo: ft.logo,
-      roster: ft.roster,
-      reason:
-        "Clube com histórico recente no cenário brasileiro quer retomar sua vaga na elite com elenco entrosado e patrocinadores locais.",
-      pitchSummary: "Experiência na liga BR · Elenco já formado · Fome de retorno",
-      startingBudgetK: 14_500,
-      monthlyRevenueM: 8,
-      draftOvrBonus: 0,
-      startingCulture: 63,
-    });
-  }
-
-  for (const br of BR_ACADEMY_CATALOG) {
-    tryAdd({
-      key: orgStem(br.name),
-      name: br.name,
-      tag: br.tag,
-      tier: "br_academy",
-      originLabel: br.originLabel,
-      color: br.color,
-      logo: getOfficialLogo(br.name, br.tag),
-      reason:
-        br.originLabel === "CBLOL Academy"
-          ? "Destaque do cenário Academy buscando vaga independente na elite para manter sua geração de promessas brasileiras unida."
-          : "Organização tradicional brasileira com base formada e torcida fiel pronta para disputar espaço nas conferências.",
-      pitchSummary: "Base BR forte · Estrutura consolidada · Custo-benefício alto",
-      startingBudgetK: br.originLabel === "Org BR Histórica" ? 18_000 : 12_500,
-      monthlyRevenueM: 8,
-      draftOvrBonus: 0,
-      startingCulture: br.originLabel === "Org BR Histórica" ? 66 : 61,
-    });
-  }
-
-  // Catálogo local CBLOL adicional
-  const cblolLocal = LOCAL_REGIONS.find((r) => r.id === "CBLOL");
-  for (const lt of cblolLocal?.teams ?? []) {
-    tryAdd({
-      key: orgStem(lt.name),
-      name: lt.name,
-      tag: lt.tag,
-      tier: "br_academy",
-      originLabel: /\bacademy\b/i.test(lt.name) ? "CBLOL Academy" : "Circuito Desafiante",
-      color: "#10b981",
-      logo: lt.logo || getOfficialLogo(lt.name, lt.tag),
-      reason:
-        "Organização do circuito brasileiro quer dar o salto definitivo para a conferência principal aproveitando o auge do CBLOL.",
-      pitchSummary: "Talentos BR · Projeto competitivo · Baixo custo",
-      startingBudgetK: 13_000,
-      monthlyRevenueM: 8,
-      draftOvrBonus: 0,
-      startingCulture: 62,
-    });
-  }
-
-  // Cotas garantidas por perfil de acordo com o momento histórico do CBLOL:
-  // Dynasty (10 pedidos): 3 Megacorps + 2 Empresas Grandes + 2 Outros Esports + 1 Empresa Menor + 2 BR/Academy
-  // Rising  (8 pedidos):  2 Megacorps + 2 Empresas Grandes + 2 Outros Esports + 1 Empresa Menor + 1 BR/Academy
-  // Normal  (6 pedidos):  1 Megacorp  + 1 Empresa Grande   + 2 Outros Esports + 1 Empresa Menor + 1 BR/Academy
-  const quotas: Record<ApplicantTier, number> =
-    dominance.eraTier === "dynasty"
-      ? { megacorp: 3, mid_company: 2, other_esports: 2, small_company: 1, br_academy: 2 }
-      : dominance.eraTier === "rising"
-        ? { megacorp: 2, mid_company: 2, other_esports: 2, small_company: 1, br_academy: 1 }
-        : { megacorp: 1, mid_company: 1, other_esports: 2, small_company: 1, br_academy: 1 };
-
+  // Empresas externas (megacorps, empresas médias/menores) e catálogos diretos foram desativados:
+  // APENAS os 7 melhores clubes INDEPENDENTES do Tier 2 BR (com cascata pulando Academies!) enviam pedido.
   const picked: CblolApplicant[] = [];
-  const pickedKeys = new Set<string>();
-  const tierOrder: ApplicantTier[] = [
-    "megacorp",
-    "mid_company",
-    "other_esports",
-    "small_company",
-    "br_academy",
-  ];
-
-  for (const tier of tierOrder) {
-    const sorted = byTier[tier]
-      .slice()
-      .sort((a, b) => {
-        // Prioriza clubes independentes do Top 7 do Tier 2 BR na avaliação!
-        if (tier === "br_academy") {
-          const aActive =
-            a.originLabel.startsWith("Top 7 Tier 2 BR") ||
-            a.originLabel.startsWith("Top 6 Tier 2 BR") ||
-            a.originLabel.startsWith("Tier 2 BR") ||
-            a.originLabel === "Convidado BR na LCS"
-              ? 1
-              : 0;
-          const bActive =
-            b.originLabel.startsWith("Top 7 Tier 2 BR") ||
-            b.originLabel.startsWith("Top 6 Tier 2 BR") ||
-            b.originLabel.startsWith("Tier 2 BR") ||
-            b.originLabel === "Convidado BR na LCS"
-              ? 1
-              : 0;
-          if (aActive !== bActive) return bActive - aActive;
-        }
-        return (
-          hashSeed(`${splitKey}|${tier}|${a.key}`) -
-          hashSeed(`${splitKey}|${tier}|${b.key}`)
-        );
-      });
-    for (const item of sorted.slice(0, quotas[tier])) {
-      picked.push(item);
-      pickedKeys.add(item.key);
-    }
-  }
-
-  // Completa até maxApplicantsPerSplit se algum tier esgotou
-  if (picked.length < dominance.maxApplicantsPerSplit) {
-    const leftovers = tierOrder
-      .flatMap((t) => byTier[t])
-      .filter((a) => !pickedKeys.has(a.key))
-      .sort(
-        (a, b) =>
-          hashSeed(`${splitKey}|fill|${a.key}`) -
-          hashSeed(`${splitKey}|fill|${b.key}`),
-      );
-    for (const item of leftovers) {
-      if (picked.length >= dominance.maxApplicantsPerSplit) break;
-      picked.push(item);
-      pickedKeys.add(item.key);
-    }
+  for (const { entry, rankPos, evalSlot } of eligibleTier2Top7) {
+    const t = entry.team;
+    const wlLabel = entry.w + entry.l > 0 ? `${entry.w}V-${entry.l}D` : "Pré-temporada";
+    const cascadeNote =
+      rankPos > evalSlot ? ` (vaga #${evalSlot} herdada após Academies)` : "";
+    const cleanName = t.name.trim();
+    const cleanTag = (t.tag || cleanName.slice(0, 3)).trim().toUpperCase();
+    if (!cleanName || isAlreadyInCblol(cleanName, cleanTag)) continue;
+    const stem = orgStem(cleanName);
+    if (usedStems.has(stem)) continue;
+    usedStems.add(stem);
+    picked.push({
+      key: stem,
+      name: cleanName,
+      tag: cleanTag,
+      tier: "br_academy",
+      originLabel: `Top 7 Tier 2 BR · #${rankPos} · Vaga ${evalSlot}/7 · ${wlLabel}`,
+      color: t.color || "#10b981",
+      logo: t.logo || getOfficialLogo(cleanName, cleanTag),
+      roster: t.roster,
+      reason: `Clube independente classificado na Vaga ${evalSlot}/7 do Tier 2 BR (${rankPos}º geral${cascadeNote} · ${wlLabel}${entry.lastSplitPos ? ` · ${entry.lastSplitPos}º no split anterior` : ""}) — elegível para avaliação direta contra o corte do CBLOL.`,
+      pitchSummary: `Vaga ${evalSlot}/7 (#${rankPos} Tier 2 BR · ${wlLabel}) · Clube independente`,
+      startingBudgetK: Math.max(14_500, t.budget ?? 14_500),
+      monthlyRevenueM: 8,
+      draftOvrBonus: 0,
+      startingCulture: Math.max(64, t.culture ?? 64),
+    });
   }
 
   return {

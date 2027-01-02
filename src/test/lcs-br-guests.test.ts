@@ -106,18 +106,14 @@ describe("LCS Brazilian guest teams", () => {
       expect(resolveTeamFlag(gt.name, flagLookup, gt.originRegion ?? gt.region)).toBe("BR");
     }
 
-    // Os convidados BR na LCS continuam mandando pedido para entrar no CBLOL!
+    // Regra atual: apenas o Top 7 independente do Tier 2 BR envia pedido ao CBLOL (sem convidados diretos / empresas)
     const apps = generateCblolApplications({
       championship: cblol,
       career: {},
       championships: [cblol, expanded.updated],
       splitKey: "test-split",
     });
-    const lcsGuestApps = apps.applications.filter(
-      (a) => a.originLabel === "Convidado BR na LCS",
-    );
-    expect(lcsGuestApps.length).toBeGreaterThan(0);
-    expect(addedNames.has(lcsGuestApps[0].name.toLowerCase())).toBe(true);
+    expect(apps.applications).toHaveLength(0);
   });
 
   it("não reconstrói o calendário se a fase de grupos já tiver jogos disputados", () => {

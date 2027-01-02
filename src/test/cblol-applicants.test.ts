@@ -3,6 +3,7 @@ import {
   computeCblolDominanceProfile,
   generateCblolApplications,
 } from "@/lib/lol/cblol-applicants";
+import { syncBrTier2WithCblol } from "@/lib/lol/br-tier2";
 import type { CareerLedger, Championship } from "@/lib/lol/types";
 
 function makeCblolChamp(): Championship {
@@ -23,85 +24,38 @@ function makeCblolChamp(): Championship {
   };
 }
 
-describe("Expansão de investidores e pedidos de entrada no CBLOL", () => {
-  it("quando o CBLOL domina há anos (títulos internacionais), dispara era de dinastia com 10 propostas e megacorporações entrando pesado", () => {
-    const champ = makeCblolChamp();
-    const dynastyCareer: CareerLedger = {
-      lol: {
-        space: {
-          name: "Space",
-          tag: "SPC",
-          region: "CBLOL",
-          points: 900,
-          rating: 96,
-          wins: 80,
-          losses: 10,
-          played: 90,
-          titles: 8,
-        },
-      },
-      cs2: {},
-      seen: {},
-      titles: [
-        {
-          champName: "Mundial (Worlds) 2026",
-          label: "2026",
-          teamName: "Space",
-          teamTag: "SPC",
-          at: "2026-10-20",
-          game: "lol",
-        },
-        {
-          champName: "MSI 2027",
-          label: "2027",
-          teamName: "Space",
-          teamTag: "SPC",
-          at: "2027-06-20",
-          game: "lol",
-        },
-        {
-          champName: "Mundial (Worlds) 2028",
-          label: "2028",
-          teamName: "paiN Gaming",
-          teamTag: "PNG",
-          at: "2028-10-20",
-          game: "lol",
-        },
-      ],
-    };
+describe("Pedidos de entrada no CBLOL (somente Top 7 independente do Tier 2 BR)", () => {
+  it("retorna exatamente os 7 clubes independentes do Tier 2 BR, sem empresas externas nem Academies", () => {
+    const base = makeCblolChamp();
+    const brTier2 = syncBrTier2WithCblol({ cblolChamp: base });
+    const champ: Championship = { ...base, brTier2 };
+    const career: CareerLedger = { lol: {}, cs2: {}, seen: {} };
 
     const { dominance, applications } = generateCblolApplications({
       championship: champ,
-      career: dynastyCareer,
+      career,
       championships: [champ],
       splitKey: "cblol_2029|w0",
     });
 
-    expect(dominance.eraTier).toBe("dynasty");
-    expect(dominance.maxApplicantsPerSplit).toBe(10);
-    expect(applications.length).toBe(10);
+    expect(dominance.maxApplicantsPerSplit).toBe(7);
+    expect(applications).toHaveLength(7);
 
-    const megacorps = applications.filter((a) => a.tier === "megacorp");
-    const midCompanies = applications.filter((a) => a.tier === "mid_company");
-    const otherEsports = applications.filter((a) => a.tier === "other_esports");
-    const smallCompanies = applications.filter((a) => a.tier === "small_company");
-    const brAcademy = applications.filter((a) => a.tier === "br_academy");
+    // Zero empresas externas (megacorp / mid_company / small_company) e zero Academies
+    expect(applications.every((a) => a.tier === "br_academy")).toBe(true);
+    expect(applications.every((a) => a.originLabel.startsWith("Top 7 Tier 2 BR"))).toBe(true);
+    expect(applications.some((a) => /\b(academy|trainee)\b/i.test(a.name))).toBe(false);
 
-    expect(megacorps.length).toBe(3);
-    expect(midCompanies.length).toBe(2);
-    expect(otherEsports.length).toBe(2);
-    expect(smallCompanies.length).toBe(1);
-    expect(brAcademy.length).toBe(2);
-
-    // Megacorps chegam muito mais pesadas financeiramente e no Draft que empresas menores
-    const avgMegaBudget = megacorps.reduce((s, a) => s + a.startingBudgetK, 0) / megacorps.length;
-    const avgSmallBudget = smallCompanies.reduce((s, a) => s + a.startingBudgetK, 0) / smallCompanies.length;
-    expect(avgMegaBudget).toBeGreaterThanOrEqual(85_000);
-    expect(avgMegaBudget).toBeGreaterThan(avgSmallBudget * 4);
-    expect(megacorps.every((m) => m.monthlyRevenueM >= 18 && m.draftOvrBonus >= 3)).toBe(true);
+    // Sem duplicatas e sem clubes já presentes no CBLOL
+    const keys = applications.map((a) => a.key);
+    expect(new Set(keys).size).toBe(7);
+    const banned = ["space", "pain gaming", "loud", "furia"];
+    for (const app of applications) {
+      expect(banned).not.toContain(app.name.trim().toLowerCase());
+    }
   });
 
-  it("nunca sugere time que já está no CBLOL, não gera duplicatas e escala de 6 para 10 conforme prestígio", () => {
+  it("sem Tier 2 BR sincronizado, não inventa empresas nem pedidos externos", () => {
     const champ = makeCblolChamp();
     const normalCareer: CareerLedger = { lol: {}, cs2: {}, seen: {} };
 
@@ -109,8 +63,7 @@ describe("Expansão de investidores e pedidos de entrada no CBLOL", () => {
       career: normalCareer,
       championships: [champ],
     });
-    expect(normalProfile.eraTier).toBe("normal");
-    expect(normalProfile.maxApplicantsPerSplit).toBe(6);
+    expect(normalProfile.maxApplicantsPerSplit).toBe(7);
 
     const { applications } = generateCblolApplications({
       championship: champ,
@@ -118,15 +71,6 @@ describe("Expansão de investidores e pedidos de entrada no CBLOL", () => {
       championships: [champ],
       splitKey: "cblol_normal|w1",
     });
-
-    expect(applications.length).toBe(6);
-    const keys = applications.map((a) => a.key);
-    expect(new Set(keys).size).toBe(applications.length);
-
-    // Nenhum time já presente na liga (Space, paiN Gaming, LOUD, FURIA) aparece pedindo vaga
-    const banned = ["space", "pain gaming", "loud", "furia"];
-    for (const app of applications) {
-      expect(banned).not.toContain(app.name.trim().toLowerCase());
-    }
+    expect(applications).toHaveLength(0);
   });
 });

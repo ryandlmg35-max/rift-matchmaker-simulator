@@ -351,12 +351,7 @@ export function CblolConferencesModal({
   if (typeof document === "undefined") return null;
 
   const filterTiers: Array<{ id: ApplicantTier | "all"; label: string }> = [
-    { id: "all", label: `Todos (${totalPendingCount})` },
-    { id: "megacorp", label: "🏢 Megacorps" },
-    { id: "mid_company", label: "💼 Empresas" },
-    { id: "other_esports", label: "🎮 Outros Esports" },
-    { id: "small_company", label: "🚀 Menores" },
-    { id: "br_academy", label: "🇧🇷 Academy/BR" },
+    { id: "all", label: `🇧🇷 Top 7 Tier 2 BR (${totalPendingCount})` },
   ];
 
   return createPortal(
@@ -374,10 +369,10 @@ export function CblolConferencesModal({
         <div className="flex items-center justify-between border-b border-white/10 bg-gradient-to-r from-gold/15 via-transparent to-emerald-500/10 px-5 py-4">
           <div>
             <h2 className="font-display text-xl font-extrabold uppercase tracking-wider text-gold">
-              🏛️ Conferências, Parceiras &amp; Investidores · {championship.name}
+              🏛️ Conferências &amp; Acesso Tier 2 · {championship.name}
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Conferência Norte × Sul (estilo NFL) · Megacorporações, empresas, clubes de outros esports e orgs BR disputando vaga (mín. 3 brasileiros).
+              Conferência Norte × Sul (estilo NFL) · Apenas os 7 melhores clubes independentes do Tier 2 BR podem ser avaliados (sem empresas externas e sem Academies).
             </p>
           </div>
           <button
@@ -413,8 +408,7 @@ export function CblolConferencesModal({
                     : "border-transparent text-muted-foreground hover:text-white"
                 }`}
               >
-                <Building2 className="h-3.5 w-3.5" /> Investidores &amp; Pedidos ({totalPendingCount}/
-                {dominance.maxApplicantsPerSplit})
+                <Building2 className="h-3.5 w-3.5" /> Pedidos Tier 2 BR ({totalPendingCount}/7)
               </button>
             </>
           ) : (
@@ -834,22 +828,10 @@ export function CblolConferencesModal({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    const next = windowNonce + 1;
-                    setWindowNonce(next);
-                    setTierFilter("all");
-                    try {
-                      localStorage.setItem(nonceKey, String(next));
-                    } catch {
-                      /* ignore */
-                    }
-                    toast.success(
-                      `Nova rodada aberta com ${dominance.maxApplicantsPerSplit} propostas de investidores e organizações!`,
-                    );
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-gold/40 bg-gold/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gold hover:bg-gold/20"
+                  onClick={() => setTab("tier2")}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25"
                 >
-                  <RefreshCw className="h-3 w-3" /> Nova Onda ({dominance.maxApplicantsPerSplit})
+                  <EyeOff className="h-3 w-3" /> Comparar CBLOL × Top 7 (IA)
                 </button>
               </div>
 
