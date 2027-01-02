@@ -38,6 +38,7 @@ import {
   ensureTeamCoach,
   getAvailableCoachesForHire,
 } from "@/lib/lol/coaches";
+import { evaluateCoachObjective } from "@/lib/lol/coach-objectives";
 import { REAL_ROSTERS } from "@/lib/lol/real-rosters";
 import { CS2_ALL_TEAMS_DB, getCs2TeamRoster } from "@/lib/lol/cs2-seed";
 import {
@@ -2466,6 +2467,43 @@ export function TeamProfileDrawer({
                 const liveCoach = ensureTeamCoach(liveTeam, teamRegionEff);
                 const cOvr = coachOverall(liveCoach);
                 const styleMeta = COACH_STYLE_META[liveCoach.style];
+                const objectiveChamp =
+                  liveChamp &&
+                  (liveChamp.game ?? "lol") === "lol" &&
+                  !liveChamp.isInternational &&
+                  (!liveChamp.internationalLevel || liveChamp.internationalLevel === "none")
+                    ? liveChamp
+                    : storeChampionships.find(
+                        (c) =>
+                          (c.game ?? "lol") === "lol" &&
+                          !c.isInternational &&
+                          (!c.internationalLevel || c.internationalLevel === "none") &&
+                          (c.teams.some((t) => t.name.trim().toLowerCase() === normKey) ||
+                            (c.serieB?.teams ?? []).some(
+                              (t) => t.name.trim().toLowerCase() === normKey,
+                            )),
+                      );
+                const objectiveDivision: 1 | 2 =
+                  objectiveChamp?.serieB?.teams.some(
+                    (t) => t.name.trim().toLowerCase() === normKey,
+                  )
+                    ? 2
+                    : 1;
+                const coachObjective = objectiveChamp
+                  ? evaluateCoachObjective({
+                      team: liveTeam,
+                      championship: objectiveChamp,
+                      division: objectiveDivision,
+                    })
+                  : null;
+                const objectiveStatusClass =
+                  coachObjective?.status === "achieved"
+                    ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-300"
+                    : coachObjective?.status === "on_track"
+                      ? "border-sky-400/45 bg-sky-500/15 text-sky-300"
+                      : coachObjective?.status === "at_risk"
+                        ? "border-amber-400/50 bg-amber-500/15 text-amber-300"
+                        : "border-rose-400/50 bg-rose-500/15 text-rose-300";
                 const leagueAvgForCoach =
                   starters.length > 0
                     ? starters.reduce((s, p) => s + playerOverall(p), 0) / starters.length
@@ -2553,6 +2591,43 @@ export function TeamProfileDrawer({
                         </button>
                       ) : null}
                     </div>
+
+                    {coachObjective ? (
+                      <div className="mt-3 rounded-lg border border-gold/25 bg-[#0f131c]/85 px-3 py-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-[9px] font-bold uppercase tracking-widest text-gold/80">
+                              Objetivo do Coach
+                            </span>
+                            <span className="text-[11px] font-bold text-bone">
+                              {coachObjective.emoji} {coachObjective.label}
+                            </span>
+                            {objectiveChamp && objectiveChamp.id !== liveChamp?.id ? (
+                              <span className="rounded border border-slate-600/60 bg-slate-800/60 px-1.5 py-0.5 font-mono text-[8px] uppercase text-slate-300">
+                                {objectiveChamp.name}
+                              </span>
+                            ) : null}
+                          </div>
+                          <span
+                            className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider ${objectiveStatusClass}`}
+                          >
+                            {coachObjective.statusLabel}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[10px] leading-relaxed text-slate-300/95">
+                          {coachObjective.reasoning}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[9px] text-muted-foreground">
+                          <span className="text-sky-300/90">
+                            {coachObjective.scrimStrategyLabel}
+                          </span>
+                          <span className="hidden sm:inline">·</span>
+                          <span className="text-violet-300/90">
+                            Treino: {coachObjective.focusLabel}
+                          </span>
+                        </div>
+                      </div>
+                    ) : null}
 
                     {isEffectiveManage && showCoachMarket ? (
                       <div className="mt-3 space-y-2 border-t border-gold/25 pt-3">

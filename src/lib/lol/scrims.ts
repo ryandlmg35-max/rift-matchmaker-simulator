@@ -1,3 +1,8 @@
+import {
+  evaluateCoachObjective,
+  scoreCoachObjectiveScrimTarget,
+  type CoachObjectiveAssessment,
+} from "./coach-objectives";
 import { getOfficialRegionRanking, inferTeamRegion, normalizeRegion } from "./international";
 import { getMomentumState } from "./momentum";
 import {
@@ -302,6 +307,7 @@ function buildScrimDeltasForTeam(params: {
   isInternational: boolean;
   oppTop2Region: boolean;
   quality: "high" | "medium" | "low";
+  objective?: CoachObjectiveAssessment | null;
   rng: () => number;
 }): {
   deltas: Record<string, Partial<PlayerAttrs>>;
@@ -309,7 +315,7 @@ function buildScrimDeltasForTeam(params: {
   formDelta: number;
   gains: ScrimPlayerGain[];
 } {
-  const { roster, myOvr, oppOvr, wonBlock, isInternational, oppTop2Region, quality, rng } = params;
+  const { roster, myOvr, oppOvr, wonBlock, isInternational, oppTop2Region, quality, objective, rng } = params;
   const starters = pickStarters(roster);
   const deltas: Record<string, Partial<PlayerAttrs>> = {};
   const gains: ScrimPlayerGain[] = [];
@@ -354,6 +360,10 @@ function buildScrimDeltasForTeam(params: {
         if (isInternational && rng() < 0.5) {
           patch.intlExperience = 1;
         }
+        if (objective && objective.focusAttrs.length > 0 && rng() < objective.drillChance * 0.65) {
+          const drillAttr = objective.focusAttrs[Math.floor(rng() * objective.focusAttrs.length)];
+          patch[drillAttr] = (patch[drillAttr] ?? 0) + 1;
+        }
         add(p, patch);
       }
       continue;
@@ -394,6 +404,12 @@ function buildScrimDeltasForTeam(params: {
       if (oppTop2Region && base.clutch < 95 && rng() < 0.4) {
         patch.clutch = 1;
       }
+    }
+
+    // Foco tático do objetivo do coach: reforça os atributos prioritários para a meta do split
+    if (objective && objective.focusAttrs.length > 0 && rng() < objective.drillChance) {
+      const drillAttr = objective.focusAttrs[Math.floor(rng() * objective.focusAttrs.length)];
+      patch[drillAttr] = (patch[drillAttr] ?? 0) + 1;
     }
 
     add(p, patch);
@@ -466,13 +482,25 @@ function executeScrimPair(params: {
   isInternational: boolean;
   phases: Phase[];
   blockLabel?: string;
+  inviterObjective?: CoachObjectiveAssessment | null;
+  inviteeObjective?: CoachObjectiveAssessment | null;
   rng: () => number;
 }): {
   entry: ScrimLogEntry;
   updatedTeams: Map<string, Team>;
   momentumPatches: Map<string, number>;
 } {
-  const { inviter, invitee, division, isInternational, phases, blockLabel, rng } = params;
+  const {
+    inviter,
+    invitee,
+    division,
+    isInternational,
+    phases,
+    blockLabel,
+    inviterObjective,
+    inviteeObjective,
+    rng,
+  } = params;
   const evaluation = evaluateScrimInvite(inviter, invitee, { isInternational, phases });
   const accepted = rng() < evaluation.acceptProbability;
 
@@ -537,6 +565,7 @@ function executeScrimPair(params: {
     isInternational,
     oppTop2Region: invitee.isTop2Region,
     quality: evaluation.expectedQualityForInviter,
+    objective: inviterObjective,
     rng,
   });
 
@@ -548,6 +577,7 @@ function executeScrimPair(params: {
     isInternational,
     oppTop2Region: inviter.isTop2Region,
     quality: evaluation.expectedQualityForInvitee,
+    objective: inviteeObjective,
     rng,
   });
 
@@ -750,6 +780,22 @@ export function runChampionshipScrimBlock(params: {
   );
   const profileById = new Map(profiles.map((p) => [p.team.id, p]));
 
+  // Objetivos reais de cada coach (somente ligas locais de LoL; CS2 e internacionais intactos)
+  const objectiveById = new Map<string, CoachObjectiveAssessment | null>();
+  const ovrRankPctById = new Map<string, number>();
+  if (game === "lol" && !isInternational) {
+    const sortedByOvr = [...profiles].sort((a, b) => b.ovr - a.ovr);
+    sortedByOvr.forEach((p, idx) => {
+      ovrRankPctById.set(p.team.id, (idx + 1) / sortedByOvr.length);
+    });
+    for (const p of profiles) {
+      objectiveById.set(
+        p.team.id,
+        evaluateCoachObjective({ team: p.team, championship, division }),
+      );
+    }
+  }
+
   // Embaralha a ordem de iniciativa para variar quem convida primeiro
   const shuffledIds = [...profiles.map((p) => p.team.id)].sort(() => rng() - 0.5);
   const busy = new Set<string>();
@@ -780,6 +826,17 @@ export function runChampionshipScrimBlock(params: {
       // No internacional, times preferem treinar com regiões fortes no Hall da Fama
       if (isInternational && cand.regionRank !== null) {
         score += Math.max(0, (totalRegions + 1 - cand.regionRank) * 4);
+      }
+      // Estratégia de scrim guiada pelo objetivo real do coach nesta liga
+      const inviterObj = objectiveById.get(inviter.team.id) ?? null;
+      const candRankPct = ovrRankPctById.get(cand.team.id);
+      if (inviterObj && candRankPct !== undefined) {
+        score += scoreCoachObjectiveScrimTarget({
+          objective: inviterObj,
+          inviterOvr: inviter.ovr,
+          candOvr: cand.ovr,
+          candOvrRankPct: candRankPct,
+        });
       }
       // Leve penalidade se houver confronto direto pendente
       if (hasUpcomingDirectMatch(poolPhases, inviter.team.id, cand.team.id)) {
@@ -814,6 +871,8 @@ export function runChampionshipScrimBlock(params: {
         isInternational,
         phases: poolPhases,
         blockLabel,
+        inviterObjective: objectiveById.get(inviter.team.id) ?? null,
+        inviteeObjective: objectiveById.get(target.team.id) ?? null,
         rng,
       });
       entries.push(res.entry);
