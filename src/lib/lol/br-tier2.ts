@@ -4,6 +4,7 @@ import { LOCAL_REGIONS } from "./local-teams";
 import {
   BR_ACADEMY_CATALOG,
   OTHER_ESPORTS_CATALOG,
+  isAffiliatedAcademyOrBase,
   isNonBrazilianLegacyName,
   normPlain,
   orgStem,
@@ -817,7 +818,7 @@ export function getBrTier2TeamOvr(team: Team): number {
   return Math.round(teamAverageOvr(team));
 }
 
-export const BR_TIER2_EVAL_TOP_N = 6;
+export const BR_TIER2_EVAL_TOP_N = 7;
 
 export interface Tier2ComparisonMetric {
   id: string;
@@ -832,7 +833,9 @@ export interface Tier2ComparisonMetric {
 
 export interface Tier2PromotionEvaluation {
   eligible: boolean;
+  ineligibleReason?: string;
   tier2RankPos: number;
+  evalSlot?: number | null;
   cblolTeam: Team;
   tier2Team: Team;
   scoreCblol: number;
@@ -846,11 +849,87 @@ export interface Tier2PromotionEvaluation {
   tier2Stats: { w: number; l: number; gameW: number; gameL: number; wrPct: number; adjWrPct: number; ovr: number };
 }
 
-/** Retorna apenas o Top 6 elegível do Tier 2 BR para avaliação de entrada no CBLOL. */
-export function getBrTier2TopSix(teams: BrTier2Team[]): Array<BrTier2Team & { rankPos: number }> {
-  return sortBrTier2Standings(teams)
-    .slice(0, BR_TIER2_EVAL_TOP_N)
-    .map((entry, idx) => ({ ...entry, rankPos: idx + 1 }));
+/**
+ * Identifica se um clube do Tier 2 BR é Academy / base / trainee / filiado a algum
+ * clube principal do CBLOL. Esses times podem jogar o Tier 2 para formar talentos,
+ * mas NÃO podem pedir vaga nem subir ao CBLOL — a vaga desce para o próximo independente.
+ */
+export function isTier2TeamAffiliatedOrAcademy(
+  entry: Pick<BrTier2Team, "team" | "originLabel">,
+  cblolTeams: Team[] = [],
+): boolean {
+  return isAffiliatedAcademyOrBase({
+    name: entry.team.name,
+    tag: entry.team.tag,
+    originLabel: entry.originLabel,
+    cblolTeamNames: cblolTeams.map((t) => t.name),
+  });
+}
+
+export interface BrTier2StandingRow {
+  entry: BrTier2Team;
+  /** Posição real na tabela do Tier 2 BR (1º, 2º, 3º...). */
+  rankPos: number;
+  /** True quando é Academy/Trainee/base filiada a um time do CBLOL (sem direito a vaga). */
+  isAffiliated: boolean;
+  /** True quando está dentro das 7 vagas independentes elegíveis para avaliação (após cascata). */
+  isEligible: boolean;
+  /** Número da vaga elegível (1..7) quando `isEligible` é true. */
+  evalSlot: number | null;
+}
+
+/**
+ * Classificação completa do Tier 2 BR aplicando a regra de cascata:
+ * Academies/filiados jogam normalmente, mas se terminarem no Top 7 a vaga desce
+ * automaticamente para o próximo clube independente abaixo — até completar 7 elegíveis!
+ */
+export function getBrTier2StandingsWithEligibility(
+  teams: BrTier2Team[],
+  cblolTeams: Team[] = [],
+  topN = BR_TIER2_EVAL_TOP_N,
+): BrTier2StandingRow[] {
+  const sorted = sortBrTier2Standings(teams);
+  let assignedSlots = 0;
+  return sorted.map((entry, idx) => {
+    const isAffiliated = isTier2TeamAffiliatedOrAcademy(entry, cblolTeams);
+    let isEligible = false;
+    let evalSlot: number | null = null;
+    if (!isAffiliated && assignedSlots < topN) {
+      assignedSlots += 1;
+      isEligible = true;
+      evalSlot = assignedSlots;
+    }
+    return {
+      entry,
+      rankPos: idx + 1,
+      isAffiliated,
+      isEligible,
+      evalSlot,
+    };
+  });
+}
+
+/** Retorna apenas os 7 times independentes elegíveis (com cascata pulando Academies/filiados). */
+export function getBrTier2TopEligible(
+  teams: BrTier2Team[],
+  cblolTeams: Team[] = [],
+  topN = BR_TIER2_EVAL_TOP_N,
+): Array<BrTier2Team & { rankPos: number; evalSlot: number }> {
+  return getBrTier2StandingsWithEligibility(teams, cblolTeams, topN)
+    .filter((row) => row.isEligible && row.evalSlot !== null)
+    .map((row) => ({
+      ...row.entry,
+      rankPos: row.rankPos,
+      evalSlot: row.evalSlot!,
+    }));
+}
+
+/** Alias retrocompatível: agora retorna os 7 elegíveis independentes com cascata. */
+export function getBrTier2TopSix(
+  teams: BrTier2Team[],
+  cblolTeams: Team[] = [],
+): Array<BrTier2Team & { rankPos: number; evalSlot: number }> {
+  return getBrTier2TopEligible(teams, cblolTeams, BR_TIER2_EVAL_TOP_N);
 }
 
 /** Coleta estatísticas reais do time de corte do CBLOL (split atual + fallback histórico recente). */
@@ -916,9 +995,20 @@ export function evaluateTier2PromotionComparison(params: {
   cblolTeam: Team;
   tier2Entry: BrTier2Team;
   tier2RankPos: number;
+  evalSlot?: number | null;
 }): Tier2PromotionEvaluation {
-  const { championship, cblolTeam, tier2Entry, tier2RankPos } = params;
-  const eligible = tier2RankPos >= 1 && tier2RankPos <= BR_TIER2_EVAL_TOP_N;
+  const { championship, cblolTeam, tier2Entry, tier2RankPos, evalSlot } = params;
+  const isAffiliated = isTier2TeamAffiliatedOrAcademy(tier2Entry, championship.teams);
+  const inEligibleRange =
+    typeof evalSlot === "number"
+      ? evalSlot >= 1 && evalSlot <= BR_TIER2_EVAL_TOP_N
+      : tier2RankPos >= 1 && tier2RankPos <= BR_TIER2_EVAL_TOP_N;
+  const eligible = !isAffiliated && inEligibleRange;
+  const ineligibleReason = isAffiliated
+    ? "Time Academy/filiado (base de clube do CBLOL) — não pode subir; vaga repassada ao próximo independente."
+    : !inEligibleRange
+      ? `Fora das ${BR_TIER2_EVAL_TOP_N} vagas elegíveis do Tier 2 BR.`
+      : undefined;
 
   const cStats = computeCblolTeamSplitStats(championship, cblolTeam);
   const t2Total = tier2Entry.w + tier2Entry.l;
@@ -1046,12 +1136,16 @@ export function evaluateTier2PromotionComparison(params: {
 
   if (!eligible) {
     verdict = "ineligible";
-    headline = `Bloqueado: ${tier2Entry.team.name} está fora do Top 6 (${tier2RankPos}º)`;
-    summary = `Apenas os ${BR_TIER2_EVAL_TOP_N} melhores times do Tier 2 BR podem ser avaliados para entrar no CBLOL.`;
+    headline = isAffiliated
+      ? `Bloqueado: ${tier2Entry.team.name} é base/filiado`
+      : `Bloqueado: ${tier2Entry.team.name} fora das ${BR_TIER2_EVAL_TOP_N} vagas (${tier2RankPos}º)`;
+    summary =
+      ineligibleReason ??
+      `Apenas os ${BR_TIER2_EVAL_TOP_N} melhores clubes independentes do Tier 2 BR podem ser avaliados.`;
   } else if (delta >= 2.0) {
     verdict = "promote";
     headline = `IA recomenda: ACEITAR ${tier2Entry.team.name}`;
-    summary = `${tier2Entry.team.name} (#${tier2RankPos} do Tier 2 BR) superou ${cblolTeam.name} por ${delta.toFixed(1)} pts na nota geral (vencendo em ${winsT2}/5 critérios). Faz sentido esportivo aprovar a troca.`;
+    summary = `${tier2Entry.team.name} (${tier2RankPos}º no Tier 2 BR${evalSlot ? ` · Vaga #${evalSlot}` : ""}) superou ${cblolTeam.name} por ${delta.toFixed(1)} pts na nota geral (vencendo em ${winsT2}/5 critérios). Faz sentido esportivo aprovar a troca.`;
   } else if (delta <= -2.0) {
     verdict = "keep";
     headline = `IA recomenda: MANTER ${cblolTeam.name}`;
@@ -1064,7 +1158,9 @@ export function evaluateTier2PromotionComparison(params: {
 
   return {
     eligible,
+    ineligibleReason,
     tier2RankPos,
+    evalSlot: evalSlot ?? null,
     cblolTeam,
     tier2Team: tier2Entry.team,
     scoreCblol,

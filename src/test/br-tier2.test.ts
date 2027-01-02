@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  BR_TIER2_EVAL_TOP_N,
   advanceBrTier2ToNextSplit,
   collectAllBrazilianOutsideCblolTeams,
   evaluateTier2PromotionComparison,
   evacuateBrazilianGuestsFromLcs,
-  getBrTier2TopSix,
+  getBrTier2StandingsWithEligibility,
+  getBrTier2TopEligible,
+  isTier2TeamAffiliatedOrAcademy,
   sortBrTier2Standings,
   syncBrTier2WithCblol,
 } from "@/lib/lol/br-tier2";
@@ -243,8 +246,15 @@ describe("Hidden BR Tier 2", () => {
     // Sem título registrado no CBLOL!
     expect(cblolMidSplit.history).toHaveLength(0);
 
-    // Pedidos de vaga no CBLOL passam a puxar SOMENTE times do Top 6 do Tier 2 BR
-    const top6Names = new Set(getBrTier2TopSix(midTier2.teams).map((e) => e.team.name));
+    // Pedidos de vaga no CBLOL passam a puxar SOMENTE os 7 independentes elegíveis (sem Academies!)
+    expect(BR_TIER2_EVAL_TOP_N).toBe(7);
+    const eligibleTop7 = getBrTier2TopEligible(midTier2.teams, cblolMidSplit.teams);
+    expect(eligibleTop7).toHaveLength(7);
+    const eligibleNames = new Set(eligibleTop7.map((e) => e.team.name));
+    for (const e of eligibleTop7) {
+      expect(isTier2TeamAffiliatedOrAcademy(e, cblolMidSplit.teams)).toBe(false);
+    }
+
     const apps = generateCblolApplications({
       championship: { ...cblolMidSplit, brTier2: midTier2 },
       career: {},
@@ -252,21 +262,22 @@ describe("Hidden BR Tier 2", () => {
       splitKey: "s1",
     });
     const tier2Apps = apps.applications.filter((a) =>
-      a.originLabel.startsWith("Top 6 Tier 2 BR"),
+      a.originLabel.startsWith("Top 7 Tier 2 BR"),
     );
     expect(tier2Apps.length).toBeGreaterThan(0);
     for (const a of tier2Apps) {
-      expect(top6Names.has(a.name)).toBe(true);
+      expect(eligibleNames.has(a.name)).toBe(true);
     }
-    // Nenhum clube fora do Top 6 pode aparecer nos pedidos de br_academy / other_esports
-    const outsideTop6Names = new Set(
-      sortBrTier2Standings(midTier2.teams)
-        .slice(6)
-        .map((e) => e.team.name),
-    );
+    // Nenhum Academy / filiado ou fora das 7 vagas pode aparecer nos pedidos
     for (const a of apps.applications) {
       if (a.tier === "br_academy" || a.tier === "other_esports") {
-        expect(outsideTop6Names.has(a.name)).toBe(false);
+        expect(
+          isTier2TeamAffiliatedOrAcademy(
+            { team: makeTeam("chk", a.name, a.tag, "CBLOL"), originLabel: a.originLabel },
+            cblolMidSplit.teams,
+          ),
+        ).toBe(false);
+        expect(eligibleNames.has(a.name)).toBe(true);
       }
     }
 
@@ -353,14 +364,89 @@ describe("Hidden BR Tier 2", () => {
     expect(evKeep.verdict).toBe("keep");
     expect(evKeep.scoreCblol).toBeGreaterThan(evKeep.scoreTier2);
 
-    // Caso 3: 7º colocado do Tier 2 -> ineligible
+    // Caso 3: 8º colocado fora das 7 vagas -> ineligible
     const evIneligible = evaluateTier2PromotionComparison({
       championship: cblol,
       cblolTeam: weakCutoff,
       tier2Entry: t2Entry,
-      tier2RankPos: 7,
+      tier2RankPos: 8,
     });
     expect(evIneligible.eligible).toBe(false);
     expect(evIneligible.verdict).toBe("ineligible");
+
+    // Caso 4: Academy terminando em #1 -> ineligible (vaga desce em cascata!)
+    const loudAcad = {
+      team: makeTeam("t2-ac", "LOUD Academy", "LLL.A", "CBLOL", { ovr: 90 }),
+      originLabel: "CBLOL Academy",
+      w: 18,
+      l: 0,
+      gameW: 36,
+      gameL: 2,
+      form: ["W", "W", "W", "W", "W"] as ("W" | "L")[],
+    };
+    const evAcad = evaluateTier2PromotionComparison({
+      championship: cblol,
+      cblolTeam: weakCutoff,
+      tier2Entry: loudAcad,
+      tier2RankPos: 1,
+    });
+    expect(evAcad.eligible).toBe(false);
+    expect(evAcad.verdict).toBe("ineligible");
+  });
+
+  it("repassa automaticamente a vaga em cascata quando Academies terminam no topo até completar 7 independentes", () => {
+    const cblolTeams = [
+      makeTeam("cb-1", "LOUD", "LLL", "CBLOL"),
+      makeTeam("cb-2", "Fluxo W7M", "FX", "CBLOL"),
+      makeTeam("cb-3", "FURIA", "FUR", "CBLOL"),
+    ];
+    const mk = (id: string, name: string, tag: string, originLabel: string, w: number) => ({
+      team: makeTeam(id, name, tag, "CBLOL"),
+      originLabel,
+      w,
+      l: 18 - w,
+      gameW: w * 2,
+      gameL: (18 - w) * 2,
+      form: [] as ("W" | "L")[],
+    });
+
+    const table = [
+      mk("1", "LOUD Academy", "LLL.A", "CBLOL Academy", 17),       // 1º -> base (pula!)
+      mk("2", "Fluxo Academy", "FX.A", "CBLOL Academy", 16),       // 2º -> base (pula!)
+      mk("3", "FURIA Academy", "FUR.A", "CBLOL Academy", 15),      // 3º -> base (pula!)
+      mk("4", "MIBR", "MIBR", "Gigante CS2", 14),                  // 4º -> Vaga #1
+      mk("5", "paiN Academy", "PNG.A", "CBLOL Academy", 13),       // 5º -> base (pula!)
+      mk("6", "INTZ", "ITZ", "Org BR Histórica", 12),              // 6º -> Vaga #2
+      mk("7", "Rensga Esports", "RNS", "Circuito Desafiante", 11), // 7º -> Vaga #3
+      mk("8", "Liberty", "LBR", "Circuito Desafiante", 10),        // 8º -> Vaga #4
+      mk("9", "CNB e-Sports Club", "CNB", "Org BR Histórica", 9),  // 9º -> Vaga #5
+      mk("10", "Team oNe", "ONE", "Org BR Histórica", 8),          // 10º -> Vaga #6
+      mk("11", "Sharks Esports", "SHK", "Org de CS2", 7),          // 11º -> Vaga #7!
+      mk("12", "Case Esports", "CSE", "Org de CS2", 6),            // 12º -> fora!
+    ];
+
+    const rows = getBrTier2StandingsWithEligibility(table, cblolTeams, 7);
+    const eligible = rows.filter((r) => r.isEligible);
+    expect(eligible).toHaveLength(7);
+    expect(eligible.map((r) => r.entry.team.tag)).toEqual([
+      "MIBR",
+      "ITZ",
+      "RNS",
+      "LBR",
+      "CNB",
+      "ONE",
+      "SHK",
+    ]);
+    // Sharks ficou em 11º na tabela mas herdou a Vaga #7 após 4 Academies!
+    const sharksRow = rows.find((r) => r.entry.team.tag === "SHK")!;
+    expect(sharksRow.rankPos).toBe(11);
+    expect(sharksRow.evalSlot).toBe(7);
+    // Case ficou em 12º -> fora!
+    expect(rows.find((r) => r.entry.team.tag === "CSE")!.isEligible).toBe(false);
+    // LOUD Academy em 1º -> base, inelegível!
+    const loudAcadRow = rows.find((r) => r.entry.team.tag === "LLL.A")!;
+    expect(loudAcadRow.rankPos).toBe(1);
+    expect(loudAcadRow.isAffiliated).toBe(true);
+    expect(loudAcadRow.isEligible).toBe(false);
   });
 });

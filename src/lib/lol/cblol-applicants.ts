@@ -2,6 +2,7 @@ import type { CareerLedger, Championship, Team } from "./types";
 import { LOCAL_REGIONS } from "./local-teams";
 import { getOfficialLogo } from "./official-logos";
 import { getOfficialRegionRanking, normalizeRegion } from "./international";
+import { playerOverall } from "./players";
 
 export type ApplicantTier =
   | "megacorp"
@@ -903,6 +904,38 @@ export function isNonBrazilianLegacyName(name: string): boolean {
 }
 
 /**
+ * Identifica clubes Academy / Trainee / Base ou filiados a algum clube principal do CBLOL.
+ * Podem jogar o Tier 2 BR para desenvolver talentos, mas NÃO podem enviar convite nem subir.
+ */
+export function isAffiliatedAcademyOrBase(params: {
+  name: string;
+  tag?: string;
+  originLabel?: string;
+  cblolTeamNames?: string[];
+}): boolean {
+  const name = (params.name ?? "").trim();
+  const tag = (params.tag ?? "").trim().toUpperCase();
+  const origin = (params.originLabel ?? "").toLowerCase();
+
+  if (origin.includes("academy")) return true;
+  if (/\b(academy|trainee|youth|junior|jr\.?|acad)\b/i.test(name)) return true;
+  if (/\.(a|t|b)$/i.test(tag)) return true;
+
+  if (params.cblolTeamNames?.length) {
+    const myParent = orgStem(name).replace(/::academy$/, "").trim();
+    if (myParent.length >= 3) {
+      for (const ctName of params.cblolTeamNames) {
+        const cblolStem = orgStem(ctName).replace(/::academy$/, "").trim();
+        if (cblolStem.length >= 3 && myParent === cblolStem) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * Mede o prestígio e a hegemonia real do CBLOL no universo do simulador:
  * quanto mais títulos internacionais (Worlds, MSI, First Stand, Intercontinental)
  * e melhor a posição no Ranking Oficial de Regiões, maior o boom de investidores e megacorporações!
@@ -1068,25 +1101,61 @@ export function generateCblolApplications(params: {
     br_academy: [],
   };
 
-  const blockedOutsideTop6Stems = new Set<string>();
+  const cblolMainNames = championship.teams.map((t) => t.name);
+  const blockedOutsideTop7Stems = new Set<string>();
+  const eligibleTier2Top7: Array<{ entry: NonNullable<Championship["brTier2"]>["teams"][number]; rankPos: number; evalSlot: number }> = [];
+  const avgOvrOf = (t: Team) => {
+    const starters = (t.roster ?? []).filter((p) => !p.sub);
+    const pool = starters.length > 0 ? starters : t.roster ?? [];
+    if (pool.length === 0) return 75;
+    return pool.reduce((s, p) => s + playerOverall(p), 0) / pool.length;
+  };
   const rankedTier2 = championship.brTier2?.teams?.length
     ? [...championship.brTier2.teams].sort(
-        (a, b) => b.w - a.w || b.gameW - b.gameL - (a.gameW - a.gameL),
+        (a, b) =>
+          b.w - a.w ||
+          b.gameW - b.gameL - (a.gameW - a.gameL) ||
+          avgOvrOf(b.team) - avgOvrOf(a.team) ||
+          a.team.name.localeCompare(b.team.name),
       )
     : [];
-  for (const excluded of rankedTier2.slice(6)) {
-    blockedOutsideTop6Stems.add(orgStem(excluded.team.name));
-  }
+  let assignedTier2Slots = 0;
+  rankedTier2.forEach((entry, idx) => {
+    const affiliated = isAffiliatedAcademyOrBase({
+      name: entry.team.name,
+      tag: entry.team.tag,
+      originLabel: entry.originLabel,
+      cblolTeamNames: cblolMainNames,
+    });
+    if (!affiliated && assignedTier2Slots < 7) {
+      assignedTier2Slots += 1;
+      eligibleTier2Top7.push({ entry, rankPos: idx + 1, evalSlot: assignedTier2Slots });
+    } else {
+      blockedOutsideTop7Stems.add(orgStem(entry.team.name));
+    }
+  });
 
   const tryAdd = (app: CblolApplicant) => {
     if (!app.name.trim()) return;
     if (app.tier === "br_academy" && isNonBrazilianLegacyName(app.name)) return;
     if (isAlreadyInCblol(app.name, app.tag)) return;
-    const stem = orgStem(app.name);
-    // Times que estão ativos no Tier 2 BR fora do Top 6 NÃO podem ser avaliados pra entrar no CBLOL!
+    // Times Academy / Trainee / Base nunca podem enviar convite nem entrar no CBLOL!
     if (
       (app.tier === "br_academy" || app.tier === "other_esports") &&
-      blockedOutsideTop6Stems.has(stem)
+      isAffiliatedAcademyOrBase({
+        name: app.name,
+        tag: app.tag,
+        originLabel: app.originLabel,
+        cblolTeamNames: cblolMainNames,
+      })
+    ) {
+      return;
+    }
+    const stem = orgStem(app.name);
+    // Times do Tier 2 BR fora das 7 vagas independentes (com cascata) NÃO podem ser avaliados!
+    if (
+      (app.tier === "br_academy" || app.tier === "other_esports") &&
+      blockedOutsideTop7Stems.has(stem)
     ) {
       return;
     }
@@ -1123,29 +1192,30 @@ export function generateCblolApplications(params: {
   pushCatalog(OTHER_ESPORTS_CATALOG);
   pushCatalog(SMALL_COMPANY_CATALOG);
 
-  // Apenas o TOP 6 do Tier 2 BR oculto pode ser avaliado para entrar no CBLOL!
-  if (rankedTier2.length > 0) {
-    rankedTier2.slice(0, 6).forEach((entry, idx) => {
+  // Apenas os 7 melhores clubes INDEPENDENTES do Tier 2 BR (Academies pulam e repassam a vaga!) podem ser avaliados!
+  if (eligibleTier2Top7.length > 0) {
+    for (const { entry, rankPos, evalSlot } of eligibleTier2Top7) {
       const t = entry.team;
-      const rankPos = idx + 1;
       const wlLabel = entry.w + entry.l > 0 ? `${entry.w}V-${entry.l}D` : "Pré-temporada";
+      const cascadeNote =
+        rankPos > evalSlot ? ` (vaga #${evalSlot} herdada após Academies)` : "";
       tryAdd({
         key: orgStem(t.name),
         name: t.name,
         tag: t.tag || t.name.slice(0, 3).toUpperCase(),
         tier: "br_academy",
-        originLabel: `Top 6 Tier 2 BR · #${rankPos} · ${wlLabel}`,
+        originLabel: `Top 7 Tier 2 BR · #${rankPos} · Vaga ${evalSlot}/7 · ${wlLabel}`,
         color: t.color || "#10b981",
         logo: t.logo || getOfficialLogo(t.name, t.tag),
         roster: t.roster,
-        reason: `Classificado no Top 6 do Tier 2 BR (${rankPos}º lugar · ${wlLabel}${entry.lastSplitPos ? ` · ${entry.lastSplitPos}º no split anterior` : ""}) — elegível para avaliação direta contra o time de corte do CBLOL.`,
-        pitchSummary: `#${rankPos} no Tier 2 BR (${wlLabel}) · Elegível à avaliação`,
+        reason: `Clube independente classificado na Vaga ${evalSlot}/7 do Tier 2 BR (${rankPos}º geral${cascadeNote} · ${wlLabel}${entry.lastSplitPos ? ` · ${entry.lastSplitPos}º no split anterior` : ""}) — elegível para avaliação direta contra o corte do CBLOL.`,
+        pitchSummary: `Vaga ${evalSlot}/7 (#${rankPos} Tier 2 BR · ${wlLabel}) · Clube independente`,
         startingBudgetK: Math.max(14_500, t.budget ?? 14_500),
         monthlyRevenueM: 8,
         draftOvrBonus: 0,
         startingCulture: Math.max(64, t.culture ?? 64),
       });
-    });
+    }
   }
 
   // Times BR que ainda estejam jogando de favor na LCS (compatibilidade com saves antigos)
@@ -1265,15 +1335,17 @@ export function generateCblolApplications(params: {
     const sorted = byTier[tier]
       .slice()
       .sort((a, b) => {
-        // Prioriza times do Top 6 do Tier 2 BR (ou convidados antigos da LCS) na avaliação!
+        // Prioriza clubes independentes do Top 7 do Tier 2 BR na avaliação!
         if (tier === "br_academy") {
           const aActive =
+            a.originLabel.startsWith("Top 7 Tier 2 BR") ||
             a.originLabel.startsWith("Top 6 Tier 2 BR") ||
             a.originLabel.startsWith("Tier 2 BR") ||
             a.originLabel === "Convidado BR na LCS"
               ? 1
               : 0;
           const bActive =
+            b.originLabel.startsWith("Top 7 Tier 2 BR") ||
             b.originLabel.startsWith("Top 6 Tier 2 BR") ||
             b.originLabel.startsWith("Tier 2 BR") ||
             b.originLabel === "Convidado BR na LCS"

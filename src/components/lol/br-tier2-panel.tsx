@@ -18,9 +18,9 @@ import {
   BR_TIER2_EVAL_TOP_N,
   computeCblolTeamSplitStats,
   evaluateTier2PromotionComparison,
+  getBrTier2StandingsWithEligibility,
   getBrTier2TeamOvr,
-  getBrTier2TopSix,
-  sortBrTier2Standings,
+  getBrTier2TopEligible,
 } from "@/lib/lol/br-tier2";
 import { isBrazilianGuestTeam, isLcsChampionship } from "@/lib/lol/lcs-br-guests";
 import { getOfficialLogo } from "@/lib/lol/official-logos";
@@ -60,15 +60,36 @@ export function BrTier2Panel({
     [championships],
   );
 
-  const ranked = useMemo(
-    () => sortBrTier2Standings(tier2?.teams ?? []),
-    [tier2?.teams],
+  const standingsRows = useMemo(
+    () =>
+      getBrTier2StandingsWithEligibility(
+        tier2?.teams ?? [],
+        championship.teams,
+        BR_TIER2_EVAL_TOP_N,
+      ),
+    [tier2?.teams, championship.teams],
   );
 
-  const topSix = useMemo(
-    () => getBrTier2TopSix(tier2?.teams ?? []),
-    [tier2?.teams],
+  const rowByTeamId = useMemo(() => {
+    const map = new Map<string, (typeof standingsRows)[number]>();
+    for (const r of standingsRows) map.set(r.entry.team.id, r);
+    return map;
+  }, [standingsRows]);
+
+  const topEligible = useMemo(
+    () =>
+      getBrTier2TopEligible(
+        tier2?.teams ?? [],
+        championship.teams,
+        BR_TIER2_EVAL_TOP_N,
+      ),
+    [tier2?.teams, championship.teams],
   );
+
+  const skippedAcademiesCount = useMemo(() => {
+    const seventhSlotRank = topEligible[topEligible.length - 1]?.rankPos ?? 0;
+    return standingsRows.filter((r) => r.isAffiliated && r.rankPos < seventhSlotRank).length;
+  }, [standingsRows, topEligible]);
 
   // Times de corte elegíveis no CBLOL (não-parceiros, ordenados do PIOR para o melhor)
   const cblolCutoffCandidates = useMemo(() => {
@@ -98,13 +119,13 @@ export function BrTier2Panel({
   }, [cblolCutoffCandidates, selectedCutoffId]);
 
   const activeTier2Candidate = useMemo(() => {
-    if (topSix.length === 0) return null;
+    if (topEligible.length === 0) return null;
     return (
-      topSix.find((e) => e.team.id === selectedTier2Id) ??
-      topSix.find((e) => !rejectedIds.has(e.team.id)) ??
-      topSix[0]
+      topEligible.find((e) => e.team.id === selectedTier2Id) ??
+      topEligible.find((e) => !rejectedIds.has(e.team.id)) ??
+      topEligible[0]
     );
-  }, [topSix, selectedTier2Id, rejectedIds]);
+  }, [topEligible, selectedTier2Id, rejectedIds]);
 
   const activeEvaluation = useMemo(() => {
     if (!activeCutoff || !activeTier2Candidate) return null;
@@ -113,13 +134,14 @@ export function BrTier2Panel({
       cblolTeam: activeCutoff.team,
       tier2Entry: activeTier2Candidate,
       tier2RankPos: activeTier2Candidate.rankPos,
+      evalSlot: activeTier2Candidate.evalSlot,
     });
   }, [championship, activeCutoff, activeTier2Candidate]);
 
-  const topSixEvaluations = useMemo(() => {
+  const topEligibleEvaluations = useMemo(() => {
     if (!activeCutoff) return new Map<string, ReturnType<typeof evaluateTier2PromotionComparison>>();
     const map = new Map<string, ReturnType<typeof evaluateTier2PromotionComparison>>();
-    for (const entry of topSix) {
+    for (const entry of topEligible) {
       map.set(
         entry.team.id,
         evaluateTier2PromotionComparison({
@@ -127,22 +149,23 @@ export function BrTier2Panel({
           cblolTeam: activeCutoff.team,
           tier2Entry: entry,
           tier2RankPos: entry.rankPos,
+          evalSlot: entry.evalSlot,
         }),
       );
     }
     return map;
-  }, [championship, activeCutoff, topSix]);
+  }, [championship, activeCutoff, topEligible]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return ranked;
-    return ranked.filter(
-      (e) =>
-        e.team.name.toLowerCase().includes(q) ||
-        e.team.tag.toLowerCase().includes(q) ||
-        e.originLabel.toLowerCase().includes(q),
+    if (!q) return standingsRows;
+    return standingsRows.filter(
+      (r) =>
+        r.entry.team.name.toLowerCase().includes(q) ||
+        r.entry.team.tag.toLowerCase().includes(q) ||
+        r.entry.originLabel.toLowerCase().includes(q),
     );
-  }, [ranked, search]);
+  }, [standingsRows, search]);
 
   const teamById = useMemo(() => {
     const map = new Map<string, Team>();
@@ -192,7 +215,7 @@ export function BrTier2Panel({
     toast.info(`${activeTier2Candidate.team.name} recusado nesta avaliação.`, {
       description: `${activeCutoff?.team.name ?? "O time do CBLOL"} mantém a vaga na elite.`,
     });
-    const nextCand = topSix.find(
+    const nextCand = topEligible.find(
       (e) => e.team.id !== activeTier2Candidate.team.id && !rejectedIds.has(e.team.id),
     );
     if (nextCand) setSelectedTier2Id(nextCand.team.id);
@@ -217,9 +240,9 @@ export function BrTier2Panel({
               </span>
             </div>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Todos os clubes BR fora do CBLOL jogam durante o split. Apenas o{" "}
-              <strong className="text-gold">Top {BR_TIER2_EVAL_TOP_N}</strong> pode ser comparado com
-              o time de corte do CBLOL para você decidir quem fica com a vaga.
+              Todos os clubes BR fora do CBLOL jogam durante o split. As{" "}
+              <strong className="text-gold">{BR_TIER2_EVAL_TOP_N} vagas independentes</strong>{" "}
+              (Academies/filiados ficam fora e repassam a vaga) são comparadas com o corte do CBLOL.
             </p>
           </div>
         </div>
@@ -350,11 +373,10 @@ export function BrTier2Panel({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
-                  {filtered.map((entry, idx) => {
-                    const rankPos = ranked.findIndex((r) => r.team.id === entry.team.id) + 1;
-                    const isTop6 = rankPos <= BR_TIER2_EVAL_TOP_N;
+                  {filtered.map((row, idx) => {
+                    const { entry, rankPos, isAffiliated, isEligible, evalSlot } = row;
                     const showDivider =
-                      !search.trim() && rankPos === BR_TIER2_EVAL_TOP_N && idx < filtered.length - 1;
+                      !search.trim() && evalSlot === BR_TIER2_EVAL_TOP_N && idx < filtered.length - 1;
                     const sg = entry.gameW - entry.gameL;
                     const ovr = getBrTier2TeamOvr(entry.team);
                     return (
@@ -362,10 +384,22 @@ export function BrTier2Panel({
                         <tr
                           onClick={() => onSelectTeam?.(entry.team)}
                           className={`transition-colors hover:bg-white/[0.04] ${
-                            isTop6 ? "bg-gold/[0.03] border-l-2 border-l-gold/60" : ""
+                            isEligible
+                              ? "bg-gold/[0.03] border-l-2 border-l-gold/60"
+                              : isAffiliated
+                                ? "bg-white/[0.015] opacity-75"
+                                : ""
                           } ${onSelectTeam ? "cursor-pointer" : ""}`}
                         >
-                          <td className={`px-3 py-2 font-mono text-[11px] font-bold ${isTop6 ? "text-gold" : "text-muted-foreground"}`}>
+                          <td
+                            className={`px-3 py-2 font-mono text-[11px] font-bold ${
+                              isEligible
+                                ? "text-gold"
+                                : isAffiliated
+                                  ? "text-sky-300/70"
+                                  : "text-muted-foreground"
+                            }`}
+                          >
                             {rankPos}º
                           </td>
                           <td className="px-3 py-2">
@@ -378,7 +412,14 @@ export function BrTier2Panel({
                                   <span className="font-mono text-[10px] text-muted-foreground">
                                     {entry.team.tag}
                                   </span>
-                                  {isTop6 ? (
+                                  {isAffiliated ? (
+                                    <span
+                                      title="Equipe Academy / base filiada a clube do CBLOL — pode jogar o Tier 2, mas não pode enviar convite. A vaga passa para o próximo independente abaixo."
+                                      className="rounded border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-sky-300"
+                                    >
+                                      Base · Sem Vaga
+                                    </span>
+                                  ) : isEligible ? (
                                     <button
                                       type="button"
                                       onClick={(e) => {
@@ -388,7 +429,7 @@ export function BrTier2Panel({
                                       }}
                                       className="rounded border border-gold/50 bg-gold/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-gold transition hover:bg-gold/30"
                                     >
-                                      Avaliar
+                                      Vaga #{evalSlot} · Avaliar
                                     </button>
                                   ) : null}
                                 </div>
@@ -450,7 +491,10 @@ export function BrTier2Panel({
                               colSpan={8}
                               className="px-3 py-1.5 text-center font-mono text-[10px] font-bold uppercase tracking-widest text-gold"
                             >
-                              ★ Fim do Top {BR_TIER2_EVAL_TOP_N} · Apenas os 6 acima podem ser avaliados para entrar no CBLOL
+                              ★ Fim das {BR_TIER2_EVAL_TOP_N} vagas elegíveis · Academies/filiados repassam a vaga automaticamente
+                              {skippedAcademiesCount > 0
+                                ? ` (${skippedAcademiesCount} base${skippedAcademiesCount === 1 ? "" : "s"} pulada${skippedAcademiesCount === 1 ? "" : "s"})`
+                                : ""}
                             </td>
                           </tr>
                         ) : null}
@@ -501,12 +545,19 @@ export function BrTier2Panel({
                     </div>
 
                     <div className="md:col-span-7 rounded-xl border border-gold/30 bg-gold/[0.04] p-3">
-                      <div className="mb-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-gold">
-                        Top {BR_TIER2_EVAL_TOP_N} Elegível do Tier 2 BR
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-gold">
+                          {BR_TIER2_EVAL_TOP_N} Vagas Independentes Elegíveis
+                        </span>
+                        {skippedAcademiesCount > 0 ? (
+                          <span className="font-mono text-[9px] text-sky-300/90">
+                            {skippedAcademiesCount} Academy{skippedAcademiesCount === 1 ? "" : "s"} pulada{skippedAcademiesCount === 1 ? "" : "s"} na cascata
+                          </span>
+                        ) : null}
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                        {topSix.map((entry) => {
-                          const ev = topSixEvaluations.get(entry.team.id);
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                        {topEligible.map((entry) => {
+                          const ev = topEligibleEvaluations.get(entry.team.id);
                           const isSelected = activeTier2Candidate?.team.id === entry.team.id;
                           const isRejected = rejectedIds.has(entry.team.id);
                           return (
@@ -526,7 +577,7 @@ export function BrTier2Panel({
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center justify-between gap-1">
                                   <span className="truncate font-mono text-[10px] font-bold text-bone">
-                                    #{entry.rankPos} {entry.team.tag}
+                                    V{entry.evalSlot} {entry.team.tag}
                                   </span>
                                   {ev ? (
                                     <span
@@ -544,7 +595,7 @@ export function BrTier2Panel({
                                   ) : null}
                                 </div>
                                 <div className="truncate font-mono text-[9px] text-muted-foreground">
-                                  {entry.w}V-{entry.l}D · OVR {getBrTier2TeamOvr(entry.team)}
+                                  #{entry.rankPos} · {entry.w}V-{entry.l}D · OVR {getBrTier2TeamOvr(entry.team)}
                                 </div>
                               </div>
                             </button>
@@ -603,7 +654,7 @@ export function BrTier2Panel({
                         <div className="flex items-center justify-end gap-3 text-right sm:col-span-5">
                           <div className="min-w-0">
                             <div className="font-mono text-[9px] font-bold uppercase tracking-wider text-emerald-400">
-                              #{activeEvaluation.tier2RankPos} Tier 2 BR (Top {BR_TIER2_EVAL_TOP_N})
+                              #{activeEvaluation.tier2RankPos} Tier 2 BR · Vaga {activeEvaluation.evalSlot ?? "—"}/{BR_TIER2_EVAL_TOP_N}
                             </div>
                             <div className="flex items-center justify-end gap-1.5 font-display text-base font-bold text-bone truncate">
                               <span className="truncate">{activeEvaluation.tier2Team.name}</span>
