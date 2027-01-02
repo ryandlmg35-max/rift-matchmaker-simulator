@@ -215,7 +215,57 @@ describe("coach-objectives", () => {
     expect(obj!.id).not.toBe("avoid_last");
   });
 
-  it("returns null for CS2 and international championships", () => {
+  it("applies international objectives with intlExperience focus for Worlds and Demacia Cup", () => {
+    const teams = [
+      makeTeam("t1", "KR Giant", 95),
+      makeTeam("t2", "CN Contender", 92),
+      makeTeam("t3", "EU Solid", 86),
+      makeTeam("t4", "BR Challenger", 82),
+      makeTeam("t5", "NA Mid", 78),
+      makeTeam("t6", "Underdog A", 68),
+      makeTeam("t7", "Underdog B", 64),
+      makeTeam("t8", "Underdog C", 60),
+    ];
+    const worlds = makeLeague(teams, {
+      name: "World Championship",
+      internationalLevel: "major",
+    });
+
+    const fav = evaluateCoachObjective({ team: teams[0], championship: worlds });
+    expect(fav).not.toBeNull();
+    expect(fav!.id).toBe("title_defense");
+    expect(fav!.metrics.isInternational).toBe(true);
+    expect(fav!.focusAttrs).toContain("intlExperience");
+
+    const zebra = evaluateCoachObjective({ team: teams[7], championship: worlds });
+    expect(zebra).not.toBeNull();
+    expect(zebra!.id).toBe("avoid_last");
+    expect(zebra!.focusAttrs).toContain("intlExperience");
+
+    const demacia = makeLeague(teams, {
+      name: "Demacia Cup",
+      internationalLevel: "minor",
+    });
+    const demaciaLow = evaluateCoachObjective({ team: teams[7], championship: demacia });
+    expect(demaciaLow).not.toBeNull();
+    expect(demaciaLow!.label).toBe("Redenção na Demacia Cup");
+
+    let seed = 99;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed / 4294967296;
+    };
+    const intlScrim = runChampionshipScrimBlock({
+      championship: worlds,
+      division: 1,
+      isInternational: true,
+      blockLabel: "Fase Suíça R1",
+      rng,
+    });
+    expect(intlScrim.entries.length).toBeGreaterThan(0);
+  });
+
+  it("returns null for CS2 championships", () => {
     const teams = [
       makeTeam("t1", "A", 90),
       makeTeam("t2", "B", 85),
@@ -231,7 +281,7 @@ describe("coach-objectives", () => {
     expect(
       evaluateCoachObjective({
         team: teams[0],
-        championship: makeLeague(teams, { internationalLevel: "major" }),
+        championship: makeLeague(teams, { game: "cs2", internationalLevel: "major" }),
       }),
     ).toBeNull();
   });

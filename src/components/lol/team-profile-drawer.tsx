@@ -2468,10 +2468,7 @@ export function TeamProfileDrawer({
                 const cOvr = coachOverall(liveCoach);
                 const styleMeta = COACH_STYLE_META[liveCoach.style];
                 const objectiveChamp =
-                  liveChamp &&
-                  (liveChamp.game ?? "lol") === "lol" &&
-                  !liveChamp.isInternational &&
-                  (!liveChamp.internationalLevel || liveChamp.internationalLevel === "none")
+                  liveChamp && (liveChamp.game ?? "lol") === "lol"
                     ? liveChamp
                     : storeChampionships.find(
                         (c) =>
@@ -2494,6 +2491,7 @@ export function TeamProfileDrawer({
                       team: liveTeam,
                       championship: objectiveChamp,
                       division: objectiveDivision,
+                      career,
                     })
                   : null;
                 const objectiveStatusClass =

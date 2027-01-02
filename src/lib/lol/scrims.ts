@@ -780,10 +780,10 @@ export function runChampionshipScrimBlock(params: {
   );
   const profileById = new Map(profiles.map((p) => [p.team.id, p]));
 
-  // Objetivos reais de cada coach (somente ligas locais de LoL; CS2 e internacionais intactos)
+  // Objetivos reais de cada coach em ligas locais E torneios internacionais de LoL (CS2 intacto)
   const objectiveById = new Map<string, CoachObjectiveAssessment | null>();
   const ovrRankPctById = new Map<string, number>();
-  if (game === "lol" && !isInternational) {
+  if (game === "lol") {
     const sortedByOvr = [...profiles].sort((a, b) => b.ovr - a.ovr);
     sortedByOvr.forEach((p, idx) => {
       ovrRankPctById.set(p.team.id, (idx + 1) / sortedByOvr.length);
@@ -791,7 +791,7 @@ export function runChampionshipScrimBlock(params: {
     for (const p of profiles) {
       objectiveById.set(
         p.team.id,
-        evaluateCoachObjective({ team: p.team, championship, division }),
+        evaluateCoachObjective({ team: p.team, championship, division, career }),
       );
     }
   }
@@ -836,6 +836,7 @@ export function runChampionshipScrimBlock(params: {
           inviterOvr: inviter.ovr,
           candOvr: cand.ovr,
           candOvrRankPct: candRankPct,
+          candIsTop2Region: cand.isTop2Region,
         });
       }
       // Leve penalidade se houver confronto direto pendente
