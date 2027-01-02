@@ -5,9 +5,17 @@ import type { Championship, Team } from "@/lib/lol/types";
 import { useStore } from "@/lib/lol/store";
 import { getBrTier2TeamOvr, sortBrTier2Standings } from "@/lib/lol/br-tier2";
 import { isBrazilianGuestTeam, isLcsChampionship } from "@/lib/lol/lcs-br-guests";
+import { getOfficialLogo } from "@/lib/lol/official-logos";
 import { CountryFlag } from "./country-flag";
 import { TeamLogo } from "./team-logo";
 import { toast } from "sonner";
+
+function withOfficialLogo(team?: Team): Team | undefined {
+  if (!team) return undefined;
+  if (team.logo?.startsWith("data:")) return team;
+  const official = getOfficialLogo(team.name, team.tag);
+  return official && official !== team.logo ? { ...team, logo: official } : team;
+}
 
 export function BrTier2Panel({
   championship,
@@ -216,7 +224,7 @@ export function BrTier2Panel({
                         </td>
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-2">
-                            <TeamLogo team={entry.team} size={24} />
+                            <TeamLogo team={withOfficialLogo(entry.team)} size={24} />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 font-semibold text-bone truncate">
                                 <CountryFlag code="BR" size="xs" />
@@ -313,13 +321,13 @@ export function BrTier2Panel({
                         <span className={`truncate font-semibold ${aWon ? "text-bone" : "text-muted-foreground"}`}>
                           {a?.name ?? "?"}
                         </span>
-                        <TeamLogo team={a} size={18} />
+                        <TeamLogo team={withOfficialLogo(a)} size={18} />
                       </div>
                       <div className="shrink-0 rounded border border-gold/25 bg-black/60 px-2 py-0.5 font-mono text-[11px] font-bold text-gold">
                         {m.scoreA} × {m.scoreB}
                       </div>
                       <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <TeamLogo team={b} size={18} />
+                        <TeamLogo team={withOfficialLogo(b)} size={18} />
                         <span className={`truncate font-semibold ${!aWon ? "text-bone" : "text-muted-foreground"}`}>
                           {b?.name ?? "?"}
                         </span>

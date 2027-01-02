@@ -65,7 +65,7 @@ const LEGACY_CBLOL_TEAMS: CatalogTeam[] = [
     "name": "Clã NKZ Vórax",
     "tag": "NKZV",
     "region": "CBLOL",
-    "logo": "https://wsrv.nl/?url=static.wikia.nocookie.net/lolesports_gamepedia_en/images/6/69/Cl%C3%A3_NKZ_V%C3%93RAXlogo_square.png&w=100"
+    "logo": "/logos/br/nkz-vorax.png"
   },
   {
     "name": "Coscu Army",
@@ -89,7 +89,7 @@ const LEGACY_CBLOL_TEAMS: CatalogTeam[] = [
     "name": "e-Champ Gaming Trainee",
     "tag": "ECG.T",
     "region": "CBLOL",
-    "logo": "https://wsrv.nl/?url=static.wikia.nocookie.net/lolesports_gamepedia_en/images/d/d9/E-Champ_Gaming_Traineelogo_square.png&w=100"
+    "logo": "/logos/br/e-champ.png"
   },
   {
     "name": "Ei Nerd Esports",
@@ -119,7 +119,7 @@ const LEGACY_CBLOL_TEAMS: CatalogTeam[] = [
     "name": "Farenvehn Fem",
     "tag": "FVN.F",
     "region": "CBLOL",
-    "logo": "https://wsrv.nl/?url=static.wikia.nocookie.net/lolesports_gamepedia_en/images/0/08/Farenvehn_Femlogo_square.png&w=100"
+    "logo": "/logos/br/farenvehn.png"
   },
   {
     "name": "Filhos do Moita",

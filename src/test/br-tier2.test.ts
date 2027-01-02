@@ -177,6 +177,23 @@ describe("Hidden BR Tier 2", () => {
       4,
     );
     expect(intz.originLabel).toBe("Ex-Convidado LCS");
+
+    // TODOS os times do Tier 2 BR precisam ter logo oficial válida (sem colisões erradas)
+    for (const entry of collected) {
+      expect(entry.team.logo, `Logo faltando para ${entry.team.name}`).toBeTruthy();
+    }
+    expect(collected.find((e) => e.team.name === "Uppercut Esports")!.team.logo).toBe(
+      "/logos/br/uppercut.png",
+    );
+    expect(collected.find((e) => e.team.name === "Legacy BR")!.team.logo).toBe(
+      "/logos/br/legacy-br.png",
+    );
+    expect(collected.find((e) => e.team.name === "Black Dragons")!.team.logo).toBe(
+      "/logos/br/black-dragons.png",
+    );
+    expect(collected.find((e) => e.team.name === "Corinthians Esports")!.team.logo).toBe(
+      "/logos/br/corinthians.png",
+    );
   });
 
   it("sincroniza rodadas estritamente com o split do CBLOL, evolui elencos na virada e alimenta pedidos sem gerar títulos", () => {

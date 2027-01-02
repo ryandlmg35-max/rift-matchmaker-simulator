@@ -279,6 +279,13 @@ export function collectAllBrazilianOutsideCblolTeams(params: {
       usedIgns,
     });
 
+    const officialLogo = getOfficialLogo(cleanName, tg);
+    const prevLogo = prev?.team.logo;
+    const resolvedLogo =
+      prevLogo && prevLogo.startsWith("data:")
+        ? prevLogo
+        : officialLogo || prevLogo || params2.logo;
+
     const team: Team = {
       id: prev?.team.id || params2.id || uid(),
       game: "lol",
@@ -288,7 +295,7 @@ export function collectAllBrazilianOutsideCblolTeams(params: {
       originRegion: "BR",
       guestInLeague: false,
       isPartner: false,
-      logo: prev?.team.logo || params2.logo || getOfficialLogo(cleanName, tg),
+      logo: resolvedLogo,
       color: prev?.team.color || params2.color || "#10b981",
       roster,
       manualRoster: true,
